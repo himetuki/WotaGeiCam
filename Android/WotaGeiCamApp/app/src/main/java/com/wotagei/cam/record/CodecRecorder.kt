@@ -3043,17 +3043,29 @@ internal class CodecRecorder(
 
     private fun sealCurrent(durationMs: Long, keep: Boolean) {
         val sink = currentSink ?: return
-        // 输出句柄先关，再发布（写完才清 IS_PENDING）。**两步都有界**：关 fd / 查 SIZE、DATA /
-        // 清 IS_PENDING 全走 MediaProvider，这台机在 33MB 级 pending 文件收尾上会长时间不返回
-        closeTargetBounded()
-        currentSink = null
         // 段号/起点在**泵线程**上取好再交给发布线程（发布线程稍后跑，字段可能已被下一轮改写）
         val index = partIndex
         val startMs = partStartMs
+        // 输出句柄的**所有权**在此摘走（泵线程不再持有 target/currentSink），关闭动作整体交给
+        // 发布线程：关闭与发布（查 SIZE/DATA、清 IS_PENDING）必须同一枚线程按序完成——旧实现
+        // `closeTargetBounded()` 超时返回后 fd 还开着，发布线程就去清 IS_PENDING 了（与 close
+        // 赛跑）。close 走 [BoundedStore]（storeIo），卡死的 Provider 不拖垮泵线程；抛错按
+        // 发布失败分类，绝不在未关闭的句柄上发布。
+        val targetToClose = target
+        target = null
+        currentSink = null
         // R06：发布走独立路——不吃换段腿预算，预算为 0 也照发；等待窗内拿到结论就直接落盘清单，
         // 超时返回 null = 结论稍后经 [onLatePublished] 补发（发布不可取消，晚到 commit 仍会落地）。
         val draft = SealedDraft(index, startMs, durationMs, keep)
-        val part = sealedPublisher.publish(draft) { sealOnPublisher(sink, index, startMs, durationMs, keep) }
+        val part = sealedPublisher.publish(draft, close = {
+            // 发布线程上的有界关闭（固定收摊预算）：超时只留痕，**不写** rotateStoreTimedOut——
+            // 那枚标记是泵线程腿内的记账（普通 var，跨线程写没有可见性契约），发布超时与否
+            // 自有 seal 的真实结论（UNPUBLISHED/FAILED）承担。close 本身失败不抛
+            // （OutputTarget.close 内吞），发布照常走，Provider 自会以 fd 已关与否给结论。
+            val r = storeIo.run(cleanupBudgetMs(0L)) { targetToClose?.close() }
+            if (r is Bounded.TimedOut) Log.w(TAG, "发布线程关 fd 超时（${CLEANUP_MIN_BUDGET_MS}ms），close 留在后台自收 part=$index")
+            else Log.i(TAG, "output target closed（发布线程内完成）part=$index")
+        }) { sealOnPublisher(sink, index, startMs, durationMs, keep) }
         // 每段最终 committed 状态要能在日志里逐段看见（R06 验收：长录换段时分辨"发布了没有"）
         Log.i(
             TAG,
@@ -3126,7 +3138,11 @@ internal class CodecRecorder(
         // 否则会把"文件已在盘上"报成零产物失败
         val out = when {
             mergedParts().isEmpty() ->
+                // 空首段仍属于本会话：系列的归属来自 store，不取决于这次有没有封出段。
+                // 丢了它，stopInternal 会按 seriesId=0 登记，迟到的发布/终态（真实系列号）
+                // 永远合并不进来（R06/R07 的收尾身份必须与引擎 bindSession 同源）。
                 RecordResult.fail(error ?: RecordError.TOO_SHORT, clock.elapsedMs(), lost, muxFailDetail)
+                    .copy(seriesId = store.seriesId)
             // 降级呈现：有产物 + 降级码 ⇒ 按成功呈现（error 置空、ok==true、degradedCode 带诊断原文），
             // UI 走"已保存 + 末尾可能不完整"文案——文件确实在盘上、moov 已写完，说成"失败"是骗人。
             // **只在错误就是那条降级码时成立**：engineError 是首错优先、不会换码，相等即同一回事；

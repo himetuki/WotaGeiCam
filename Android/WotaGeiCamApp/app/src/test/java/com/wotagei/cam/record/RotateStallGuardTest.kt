@@ -62,11 +62,16 @@ class RotateStallGuardTest {
         assertFalse("nextSegment 不许直接调 store.discard", next.contains("store.discard("))
 
         val seal = bodyOf(codec, "sealCurrent")
-        assertTrue("sealCurrent 必须经有界关 fd", seal.contains("closeTargetBounded()"))
+        // fd 关闭权随段移交发布线程（2026-11-20 收尾守卫）：泵线程不许自己关——有界 close 超时
+        // 返回后 fd 还开着，发布线程就去清 IS_PENDING 了（与 close 赛跑）。关闭仍在发布线程上
+        // 经 BoundedStore 有偿执行（见 close lambda 的 storeIo.run）。
+        assertFalse("sealCurrent 不许在泵线程上直接关 fd（关闭归发布线程先关后发布）", seal.contains("closeTargetBounded()"))
+        assertTrue("sealCurrent 必须把输出目标从字段摘走（所有权交发布线程）", seal.contains("target = null"))
+        assertTrue("sealCurrent 的发布路关闭动作仍要有界（close lambda 内走 storeIo.run）", seal.contains("storeIo.run("))
         // R06：封口段的发布改走独立发布路（不吃换段腿预算），执行体拆成 sealOnPublisher
         assertTrue(
-            "sealCurrent 必须把封口段交给独立发布路（同步等待窗 + 迟到补发）",
-            seal.contains("sealedPublisher.publish(draft) { sealOnPublisher(")
+            "sealCurrent 必须把关闭动作与封口段一并交给独立发布路（close 先于 publish）",
+            seal.contains("sealedPublisher.publish(draft, close = {") && seal.contains("sealOnPublisher(")
         )
         assertFalse("sealCurrent 不许直接 target?.close()（关 fd 也走 MediaProvider）", seal.contains("target?.close()"))
         assertFalse("sealCurrent 不许直接 store.seal（发布执行体只在发布线程上跑）", seal.contains("store.seal("))

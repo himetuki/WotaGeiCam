@@ -16,8 +16,9 @@ import java.util.concurrent.TimeUnit
  * # 本文件的职责
  * - [PUBLISH_WAIT_MS]：发布**自己的**等待窗，与换段预算完全无关——**即使预算为 0 也照样启动**
  *   （R06 路径一：不许"没预算就不发布"）；
- * - [SealedPublisher]：把 `store.seal` 放到一枚守护线程上跑，预算内完成就直接交回真实结果；
- *   超时则**不取消**那枚调用（binder 无取消接口），完成时经 [SealedPublisher] 的迟到回调补发；
+ * - [SealedPublisher]：把 fd 关闭与 `store.seal` 放到**同一枚**守护线程上按序跑（先关后发布），
+ *   预算内完成就直接交回真实结果；超时则**不取消**那枚调用（binder 无取消接口），完成时经
+ *   [SealedPublisher] 的迟到回调补发；同一段重复提交幂等早退；
  * - [PublishedPart] / [PublishClass]：**发布者实际返回什么就记什么**，不许按"看着成功"反推。
  *   特别注意 `store.seal(keep=false)` 的返回值是 `committed=true`（它删了记录）——旧口径会把
  *   废片误当"已发布"，这里用 [PublishClass.DISCARDED] 独立分类，废片绝不进 `parts`/系列结算。
@@ -86,10 +87,13 @@ internal fun classifyPublished(
  *
  * 线程协议（确定性，见 `SealedPublicationTest`）：
  * 1. 调用线程 `publish` 启动工作线程后，按 [waitMs] 等 [CountDownLatch]；
- * 2. 工作线程先写结果、再 `countDown`；迟到回调只在调用方**确实已放弃等待**时发一次
- *    （`givenUp` 集合由调用线程在超时后置入；两端都在锁内改，见 [publish]）；
+ * 2. 工作线程先执行 [publish] 的 `close`（关 fd）、再跑发布 `block`，最后写结果、`countDown`；
+ *    迟到回调只在调用方**确实已放弃等待**时发一次（`givenUp` 集合由调用线程在超时后置入；
+ *    两端都在锁内改，见 [publish]）；
  * 3. 结果台账（[publishedSegments]）保留每一段的真实结论，供收尾时取"已落地但迟到"的段；
- * 4. 迟到回调抛异常只吞掉留痕——不许把发布线程的栈炸掉（结果已经落账）。
+ * 4. 迟到回调抛异常只吞掉留痕——不许把发布线程的栈炸掉（结果已经落账）；
+ * 5. 同一段（`partIndex` 相同）重复提交是**幂等早退**：只许一枚发布线程，fd 关闭与
+ *    清 IS_PENDING 各至多一次（重复提交回 null，结论仍经台账/迟到回调带出）。
  */
 internal class SealedPublisher(
     private val waitMs: Long = PUBLISH_WAIT_MS,
@@ -104,34 +108,56 @@ internal class SealedPublisher(
     /** 调用线程已放弃等待的段序：工作线程完成时据此决定是否走迟到回调 */
     private val givenUp = HashSet<Int>()
 
+    /** 已启动发布线程的段序：同一段不许起第二枚发布线程（fd 关闭/清 IS_PENDING 只该走一次） */
+    private val submitted = HashSet<Int>()
+
     /**
      * 提交一段发布。
      *
+     * @param close 输出句柄的关闭动作（生产 = `target.close()`，走 MediaProvider）。**由发布线程
+     *   在 [block] 之前执行**：关闭与发布在同一枚线程上按序完成，调用线程不许先关（旧实现
+     *   `closeTargetBounded()` 超时返回后，fd 还开着，发布线程就去查 SIZE/清 IS_PENDING 了）。
+     *   null = 无需关闭（纯行为测试用）。
      * @param block 真正会走 MediaProvider 的发布动作（生产 = `VideoStore.seal`）
-     * @return 预算内完成 = 真实结论；null = 仍在发布路（**不是失败**，结论稍后经 [onLate] 补发）
+     * @return 预算内完成 = 真实结论；null = 仍在发布路（**不是失败**，结论稍后经 [onLate] 补发；
+     *   同一段重复提交也回 null——首次提交已占住发布权，结论仍会经台账/迟到回调带出）
      */
-    fun publish(draft: SealedDraft, block: () -> VideoSegment): PublishedPart? {
+    fun publish(draft: SealedDraft, close: (() -> Unit)? = null, block: () -> VideoSegment): PublishedPart? {
+        synchronized(lock) {
+            // 幂等闸：同一段只许一枚发布线程。重入（迟到对账把同一段又交上来）直接早退——
+            // 不另起线程、不重复关 fd、不重复清 IS_PENDING；结论由首次提交统一落账补发。
+            if (!submitted.add(draft.partIndex)) return null
+        }
         // 预算为 0 也照样启动：R06 路径一修的就是"没预算就不发布"。此时直接按"已放弃等待"记。
         if (waitMs <= 0L) synchronized(lock) { givenUp.add(draft.partIndex) }
         val done = CountDownLatch(1)
         var value: VideoSegment? = null
         var failure: Throwable? = null
         val worker = Thread({
-            try {
-                value = block()
-            } catch (t: Throwable) {
-                failure = t
-            } finally {
-                val part = classifyPublished(draft, value, failure)
-                var notify = false
-                synchronized(lock) {
-                    results[draft.partIndex] = part
-                    if (givenUp.remove(draft.partIndex)) notify = true
+            // 先关后发布（同一枚线程按序）：close 抛错同样按失败分类，绝不在未关闭的句柄上清 IS_PENDING
+            if (close != null) {
+                try {
+                    close()
+                } catch (t: Throwable) {
+                    failure = t
                 }
-                done.countDown()
-                // 回调自己抛错只吞掉：结果已落账，不许把发布线程的栈炸掉（纯 Kotlin 文件，不引 android.util.Log）
-                if (notify) runCatching { onLate(part) }
             }
+            if (failure == null) {
+                try {
+                    value = block()
+                } catch (t: Throwable) {
+                    failure = t
+                }
+            }
+            val part = classifyPublished(draft, value, failure)
+            var notify = false
+            synchronized(lock) {
+                results[draft.partIndex] = part
+                if (givenUp.remove(draft.partIndex)) notify = true
+            }
+            done.countDown()
+            // 回调自己抛错只吞掉：结果已落账，不许把发布线程的栈炸掉（纯 Kotlin 文件，不引 android.util.Log）
+            if (notify) runCatching { onLate(part) }
         }, "WotaSealPub-${draft.partIndex}")
         worker.isDaemon = true
         worker.start()
