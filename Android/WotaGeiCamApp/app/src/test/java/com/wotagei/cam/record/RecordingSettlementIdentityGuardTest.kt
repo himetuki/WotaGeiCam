@@ -2,6 +2,7 @@ package com.wotagei.cam.record
 
 import com.wotagei.cam.source.KotlinSourceScan.bodyOf
 import com.wotagei.cam.source.KotlinSourceScan.codeOnly
+import com.wotagei.cam.source.KotlinSourceScan.flatten
 import com.wotagei.cam.source.KotlinSourceScan.mainSourceText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -56,11 +57,11 @@ class RecordingSettlementIdentityGuardTest {
     fun `空段失败出口保留系列身份且停录登记用会话身份`() {
         assertTrue(
             "sealedPartsResult 的空段出口必须补回 seriesId",
-            bodyOf(recorder, "sealedPartsResult").contains(".copy(seriesId = seriesId)")
+            flatten(bodyOf(recorder, "sealedPartsResult")).contains(".copy( seriesId = seriesId,")
         )
         assertTrue(
             "CodecRecorder.finish 的空段出口必须补回 store.seriesId",
-            bodyOf(codec, "finish").contains(".copy(seriesId = store.seriesId)")
+            flatten(bodyOf(codec, "finish")).contains(".copy( seriesId = store.seriesId,")
         )
         assertTrue(
             "停录登记必须以会话系列号为准（不依赖本次结果有没有段）",
@@ -99,7 +100,11 @@ class RecordingSettlementIdentityGuardTest {
         assertTrue("输出目标必须先从字段摘走，由发布线程独占", seal.contains("target = null"))
         assertTrue(
             "发布调用必须把 close 动作交给 SealedPublisher（同线程、先关后发布）",
-            seal.contains("sealedPublisher.publish(draft, close = {")
+            seal.contains("sealedPublisher.publish(") && seal.contains("closeStrict()")
+        )
+        assertFalse(
+            "关闭不许再套 BoundedStore（超时后发布线程会与仍在关闭的 fd 赛跑）",
+            seal.contains("storeIo.run(")
         )
     }
 }

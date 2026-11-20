@@ -297,7 +297,9 @@ class MrRecorder(
         val prev = state
         if (prev == EngineState.IDLE) {
             if (parts.isNotEmpty()) return buildResult(engineError)
+            // 空首段仍属本会话：系列归属来自 store，不取决于这次有没有封出段（与 Codec 路同口径）。
             return RecordResult.fail(engineError ?: RecordError.BAD_STATE, clock.elapsedMs())
+                .copy(seriesId = store.seriesId)
         }
         state = EngineState.STOPPING
         // err 一律在收口之后再取：一帧没写时 stop 会抛异常，本段只能当废片
@@ -344,6 +346,7 @@ class MrRecorder(
         // 无产物也要把换段丢帧账带上（与 CodecRecorder.finish 同口径：换段受阻时用户唯一能看到的
         // 解释就是"整段丢了 N 秒"，不能因为没成片就把账抹掉）
         val out = if (parts.isEmpty()) RecordResult.fail(effective ?: RecordError.TOO_SHORT, total, rotateLoss.totalMs)
+            .copy(seriesId = store.seriesId)
         else buildResult(effective)
         Log.i(TAG, "mr stop total=${total}ms parts=${parts.size} code=${out.error}")
         state = EngineState.IDLE

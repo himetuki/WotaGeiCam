@@ -161,7 +161,10 @@ class SealedPublicationTest {
 
     @Test
     fun `迟到回调抛错不许炸发布线程`() {
-        val publisher = SealedPublisher(waitMs = 0L) { throw IllegalStateException("callback bug") }
+        val publisher = SealedPublisher(
+            waitMs = 0L,
+            onLate = { _: PublishedPart -> throw IllegalStateException("callback bug") }
+        )
         val taken = publisher.publish(draft(6)) { seg(6) }
         assertNull(taken)
         awaitUntil("迟到的结果仍然落账") { publisher.publishedSegments().any { it.partIndex == 6 } }
@@ -242,6 +245,92 @@ class SealedPublicationTest {
         assertEquals("close 失败绝不能继续发布", 0, publishRan.get())
         assertTrue("失败结论同样留档", publisher.outcomes().any { it.draft.partIndex == 10 })
         assertTrue(publisher.publishedSegments().isEmpty())
+    }
+
+    /**
+     * 严格关闭被 Provider 闩住时：发布块**一步都不许跑**，直到 close 返回。
+     * 这是旧缺陷的直接回归（close 超时返回后发布线程已去查 SIZE/清 IS_PENDING）。
+     */
+    @Test
+    fun `关闭被闩住时发布块绝不先跑_释放后才开始`() {
+        val publisher = SealedPublisher(waitMs = 0L)
+        val closeEntered = CountDownLatch(1)
+        val releaseClose = CountDownLatch(1)
+        val publishRan = AtomicInteger(0)
+        val publishDone = CountDownLatch(1)
+        try {
+            val taken = publisher.publish(draft(12), waitMs = 0L, close = {
+                closeEntered.countDown()
+                // 模拟卡住的 fd 关闭：闩住直到测试放行（永不释放就会挂住发布线程，用例自带 finally 兜底）
+                releaseClose.await(3, TimeUnit.SECONDS)
+            }) {
+                publishRan.incrementAndGet()
+                publishDone.countDown()
+                seg(12)
+            }
+            assertNull("零等待只提交、不冒充结论", taken)
+            assertTrue("close 必须真的在发布线程上开跑", closeEntered.await(2, TimeUnit.SECONDS))
+            assertEquals("close 未返回 ⇒ 发布块绝不许先跑", 0, publishRan.get())
+            assertEquals("close 未返回 ⇒ 结论不许落账", 0, publisher.outcomes().size)
+        } finally {
+            releaseClose.countDown()
+        }
+        assertTrue("释放后发布必须继续（close 超时/挂起不取消发布）", publishDone.await(2, TimeUnit.SECONDS))
+        awaitUntil("释放后结论落账") { publisher.outcomes().any { it.draft.partIndex == 12 } }
+        assertEquals("close 恰好一次、发布恰好一次", 1, publishRan.get())
+    }
+
+    /**
+     * 发布 Provider 被闩住时，换段路径的零等待提交必须**立即返回**：换段腿不许把下一段的
+     * insert/open 预算耗在等待发布上（旧实现内联等 3s）。
+     */
+    @Test
+    fun `发布被闩住时零等待提交立即返回_不拖住换段腿`() {
+        val publisher = SealedPublisher(waitMs = 0L)
+        val blockEntered = CountDownLatch(1)
+        val releaseBlock = CountDownLatch(1)
+        val publishDone = CountDownLatch(1)
+        try {
+            val startedNs = System.nanoTime()
+            val taken = publisher.publish(draft(13)) {
+                blockEntered.countDown()
+                releaseBlock.await(3, TimeUnit.SECONDS)
+                publishDone.countDown()
+                seg(13)
+            }
+            val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNs)
+            assertNull("零等待提交不交回结论", taken)
+            assertTrue(
+                "零等待提交必须立即返回（实测 ${elapsedMs}ms，发布被闩住也不许等）",
+                elapsedMs < 500L
+            )
+            assertTrue("发布线程仍必须真的开跑", blockEntered.await(2, TimeUnit.SECONDS))
+            assertEquals("发布未落地前 pendingCount 必须如实报 1", 1, publisher.pendingCount())
+        } finally {
+            releaseBlock.countDown()
+        }
+        assertTrue("释放后发布完成", publishDone.await(2, TimeUnit.SECONDS))
+        awaitUntil("释放后 pending 归零") { publisher.pendingCount() == 0 }
+    }
+
+    @Test
+    fun `关闭被闩住时迟到的剩余pending数按提交台账计算`() {
+        val late = ArrayList<Pair<Int, Int>>()
+        // 双参构造：第二参是"本次结论落账后还剩几段"（会话所有者据此判断发布路是否静默）
+        val withRemaining = SealedPublisher(waitMs = 0L) { part, remaining ->
+            synchronized(late) { late.add(part.draft.partIndex to remaining) }
+        }
+        val closeGate = CountDownLatch(1)
+        withRemaining.publish(draft(14), waitMs = 0L, close = { closeGate.await(2, TimeUnit.SECONDS) }) { seg(14) }
+        withRemaining.publish(draft(15), waitMs = 0L) { seg(15) }
+        awaitUntil("第二段先落账并报 remaining=1") {
+            synchronized(late) { late.contains(15 to 1) }
+        }
+        closeGate.countDown()
+        awaitUntil("第一段随后落账并报 remaining=0") {
+            synchronized(late) { late.contains(14 to 0) }
+        }
+        awaitUntil("发布路静默后 pendingCount 必须为 0") { withRemaining.pendingCount() == 0 }
     }
 
     /** 同一段重复提交幂等早退：不起第二枚发布线程、close/发布各至多一次 */
