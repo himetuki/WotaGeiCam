@@ -598,7 +598,9 @@ fun CameraScreen(
                 // 落库与交付——对比页回程读 ComparePractice.pendingRightId，不依赖本页存活。
                 val settlement = TakeSettlement.settle(
                     db = repo.db(),
-                    seriesId = result.seriesId,
+                    // 系列身份来自本会话的 store（与引擎 bindSession 同源），不取决于结果里
+                    // 有没有段；空首段失败结果即使丢了 seriesId 也不会让结算键退化成 0。
+                    seriesId = runner.sessionSeriesId.takeIf { it != 0L } ?: result.seriesId,
                     startedAtMs = runner.sessionStartedAtMs,
                     parts = result.parts,
                     resultOk = result.ok,
@@ -3144,6 +3146,14 @@ private class RecordRunner(
         private set
 
     /**
+     * 本会话的系列归属（与 [sessionStore] 同生，重录不换）。
+     *
+     * **不依赖结果里有没有段**：空首段/零产物失败也用同一个系列号登记结算与迟到对账；
+     * 否则引擎按 `store.seriesId` 交付、页面按 0 登记，两边永远不是同一个键（R06/R07）。
+     */
+    val sessionSeriesId: Long get() = sessionStore?.seriesId ?: 0L
+
+    /**
      * 当前尝试创建的输出 sink：重录时作为丢弃兜底（引擎 discardCurrent 已删，重复删幂等）。
      *
      * ⚠ **只在 [beginSession] 赋值一次**，引擎发生分段轮转后它指向的仍是**首段**——那时首段已封段
@@ -3151,8 +3161,18 @@ private class RecordRunner(
      */
     private var sessionSink: OutputSink? = null
 
-    /** 自检已自动重录次数（0 = 首次尝试）；触顶 [MAX_RESTART_ATTEMPTS] 即明确失败 */
+    /**
+     * 自检已自动重录次数（0 = 首次尝试）；触顶 [MAX_RESTART_ATTEMPTS] 即明确失败。
+     * **这是引擎身份，不是重试预算**：同一会话内只增不减（R07 迟到终态的结算键靠它隔离
+     * 被判废那次与重录成功那次）。健康检查通过后也不许归零，否则会话键会与旧尝试撞车。
+     */
     private var attempt = 0
+
+    /**
+     * 当前自检窗口内已用掉的重录次数（只服务 [retryActionOf] 的预算判定）。
+     * 健康检查通过后可以归零（自检链结束），绝不影响 [attempt] 的引擎身份。
+     */
+    private var healthRestartCount = 0
 
     val status = MutableStateFlow(RecordStatus.IDLE)
     val elapsedMs = MutableStateFlow(0L)
@@ -3332,6 +3352,7 @@ private class RecordRunner(
             activeArcConvert = arcConvert
             activeArcDstFps = if (arcConvert != null) fps else 0
             attempt = 0
+            healthRestartCount = 0
             sessionArgs = SessionArgs(width, height, fps, sensorOrientation, deviceDegrees, front, arcConvert, captureAudio)
             sessionStore = VideoStore(app)
             // 系列起始时刻：与 sessionStore 同一刻打点（重录沿用同一会话，不刷新）
@@ -3806,7 +3827,8 @@ private class RecordRunner(
     /**
      * 起录自检：起录后**两档窗口**内问引擎"真在产出吗"（三格见 [com.wotagei.cam.record.healthVerdict]）。
      * 判废且还有机会就 [abandonAndRestart] 从零重录；触顶走 [RecordError.SELF_CHECK_FAILED]。
-     * 健康即停检查（attempt 归零）。全部在 handler 线程执行，与 [beginSession] 同一线程无竞争。
+     * 健康即停检查（只清自检重试预算 [healthRestartCount]；[attempt] 是引擎会话身份，单调不回退）。
+     * 全部在 handler 线程执行，与 [beginSession] 同一线程无竞争。
      *
      * 【窗口口径】视频路（`videoTrackAdded`）吃短窗 [VIDEO_WINDOW_MS]：编码器 1.2s 都没建起来
      * （EGL_BAD_ALLOC 那次）短窗即抓。含音轨就绪的完整三格吃长窗 [FULL_WINDOW_MS]：`muxer` 启动要等
@@ -3875,12 +3897,15 @@ private class RecordRunner(
         when (verdict) {
             HealthVerdict.WAIT -> handler.postDelayed(healthCheckTask, HEALTH_TICK_MS)
             HealthVerdict.HEALTHY -> {
-                attempt = 0
+                // 只清自检重试预算；`attempt` 是当前引擎的会话身份，**不许回退**：
+                // 重录到 attempt 1 后若归零，停录登记会与 attempt 0 的迟到终态撞键，
+                // 缓冲里的失败结论会把这次成功会话洗成失败（R07/Y21 漏交付）。
+                healthRestartCount = 0
                 // 起录窗口内的健全性已确认：从这里起交给录制中途看门狗（引擎中途判废不再无声）。
                 // 自检链自身到此结束（不再重投），看门狗是**另一条**自续链，只认错误码。
                 handler.post(engineWatchdogTask)
             }
-            HealthVerdict.UNHEALTHY -> when (retryActionOf(attempt, window, verdict)) {
+            HealthVerdict.UNHEALTHY -> when (retryActionOf(healthRestartCount, window, verdict)) {
                 RetryAction.RESTART -> abandonAndRestart()
                 RetryAction.GIVE_UP -> {
                     Log.w(TAG_UI, "录制自检未过且重录触顶（attempt=$attempt code=${h.errorCode}）")
@@ -3924,6 +3949,7 @@ private class RecordRunner(
         Log.i(TAG_UI, "录制自检未过，丢弃本段并自动重录（第 ${attempt + 1} 次重录）")
         teardownAbandonedSession(rec)
         attempt++
+        healthRestartCount++
         retryNotice.value = R.string.record_auto_retry
         // 返回 false = 重录途中被停止请求打断（检查点①②③已收走半成品），补状态收尾
         if (!beginSession()) stopInternal()
@@ -3982,6 +4008,9 @@ private class RecordRunner(
         }
         polling = false
         status.value = RecordStatus.STOPPING
+        // 收尾身份由会话持有：系列号来自本会话 store（空首段也有身份），练习武装取"停录那一刻"
+        // 的快照——release/迟到收尾再久，也不许拿后来变过的桥态给同一场录制二次交付。
+        val practiceArmedAtStop = ComparePractice.armed
         // 停止期先于一切拆解动作置位：此后 GL 侧任何编码失败都是「面已死」的拆解伪影而非
         // 会话中真失败，引擎侧 degradeArcConvert 看到该位不再清账换模式——否则晚到的帧撞死面
         // （codec.stop 即输入面失效 → swap EGL_BAD_ALLOC）会触发降级，把已记好的位次账/实测帧率
@@ -3994,7 +4023,8 @@ private class RecordRunner(
             if (flushed > 0) Log.i(TAG_UI, "arc pending flushed=$flushed")
         }
         val out = rec.stop()
-        rec.release()
+        // release 失败不许吞掉会话登记：登记与迟到对账是泵线程终态的唯一认领口。
+        runCatching { rec.release() }.onFailure { Log.w(TAG_UI, "停录 release 失败（泵线程/资源自收）：${it.message}") }
         recorder = null
         // R06/R07 收尾责任：停录线程在结果交出前**登记会话并发起首次结算**（不依赖页面 collect——
         // 退页/取消会让那条协程整段消失）。页面的 result.collect 仍按既有接线再调一次
@@ -4003,10 +4033,10 @@ private class RecordRunner(
         runCatching {
             RecordSession.record(
                 backend = AndroidTakeSettlementBackend(dbProvider()),
-                seriesId = out.seriesId,
+                seriesId = sessionSeriesId,
                 startedAtMs = sessionStartedAtMs,
                 result = out,
-                practiceArmed = ComparePractice.armed,
+                practiceArmed = practiceArmedAtStop,
                 attempt = attempt
             )
         }.onFailure { Log.w(TAG_UI, "会话登记失败（归组/练习交付走页面路径兜底）：${it.message}") }

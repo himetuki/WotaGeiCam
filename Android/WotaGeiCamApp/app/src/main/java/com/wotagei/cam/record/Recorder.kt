@@ -232,7 +232,9 @@ internal fun sealedPartsResult(
     latePending: Long
 ): RecordResult {
     val first = sealed.firstOrNull()
-        ?: return RecordResult.fail(err, durationMs, lostMs, muxDiag)
+        // 空首段不是"没有会话"：失败结果仍要带系列归属，否则停录线程按 0 登记、发布线程按
+        // 真实 seriesId 交付，两边永远不是同一个会话键（R06 迟到 commit 的段无人认领）。
+        ?: return RecordResult.fail(err, durationMs, lostMs, muxDiag).copy(seriesId = seriesId)
     return RecordResult(
         uri = first.uri,
         path = first.path,
