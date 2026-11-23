@@ -93,6 +93,13 @@ int g_stRotDeg = 0;
 bool g_mirrored = false;
 int g_geomKey = -1;
 /**
+ * 上屏画面的**净显示旋转**（0/90/180/270）：着色器实际施加 `uTexMatrix ∘ 手写UV旋转` 后的
+ * 旋转分量。ArkTS 侧 letterbox 几何（画面矩形/参考线/点按映射）只认这一个数——此前 ArkTS
+ * 自算 `sensor − display`，与 native v2–v4 标定后的净旋转（`display + 前摄270`）不一致，
+ * 后摄在横竖屏都会把内容塞进错误的宽高比盒子（画面被压扁）。GL 线程写、UI 线程读。
+ */
+std::atomic<int> g_netDisplayDeg{0};
+/**
  * WLB 批（letterbox）：上屏四边形的等比收缩因子（NDC 半域，1,1 = 铺满 = 旧行为逐字相同）。
  * 由 ArkTS 侧按「预览档尺寸 vs 表面尺寸 vs 旋转」算好后经 setDisplayFit 下发；
  * **编码面恒传 (1,1)**——成片是满幅画面，黑边只属于预览显示。
@@ -459,8 +466,42 @@ int StRotationFromMatrix(const float matrix[16])
 }
 
 /**
+ * 净显示旋转：把「手写 UV 旋转 manual」与着色器里的 `uTexMatrix` 复合后，取旋转分量。
+ * 上屏最终变换 = M ∘ Rot(manual)；`StRotationFromMatrix` 的候选判定正是
+ * 「N ∘ Rot(r) = 典型翻转」，所以对 N 再跑一次即可得到净旋转 r。
+ * 非典型矩阵（含裁切缩放等）退化为**主轴判据**：fit 只需要「是否交换宽高轴」这一位。
+ */
+int NetDisplayDegFromMatrix(int manualDeg)
+{
+    const float* m = g_texMatrix;
+    float rot[6];
+    RotationMap(manualDeg, rot);
+    const float n11 = m[0] * rot[0] + m[4] * rot[3];
+    const float n12 = m[0] * rot[1] + m[4] * rot[4];
+    const float nb1 = m[0] * rot[2] + m[4] * rot[5] + m[12];
+    const float n21 = m[1] * rot[0] + m[5] * rot[3];
+    const float n22 = m[1] * rot[1] + m[5] * rot[4];
+    const float nb2 = m[1] * rot[2] + m[5] * rot[5] + m[13];
+    if (std::fabs(n11) < kCanonicalEps && std::fabs(n12) < kCanonicalEps &&
+        std::fabs(n21) < kCanonicalEps && std::fabs(n22) < kCanonicalEps &&
+        std::fabs(nb1) < kCanonicalEps && std::fabs(nb2) < kCanonicalEps) {
+        return WotaNormalizeDeg(manualDeg); // 矩阵未知：手写旋转就是净旋转
+    }
+    const int candidates[4] = {0, 90, 180, 270};
+    for (int i = 0; i < 4; i++) {
+        float cand[6];
+        RotationMap(candidates[i], cand);
+        if (MatchesCanonical(n11, n12, nb1, n21, n22, nb2, cand)) {
+            return candidates[i];
+        }
+    }
+    // 含缩放/裁剪的非典型矩阵：只看主轴交换（90/270 ↔ 交换，0/180 ↔ 不换）
+    return std::fabs(n11) < std::fabs(n12) ? 90 : 0;
+}
+
+/**
  * buildTexCoords 逐行移植（GlRenderEngine.kt 1841 行）：
- * deg = normalize(sensor − display + stRot)；mirror 作用在屏幕空间（先 x=-x）；
+ * deg = normalize(display + stRot + (前摄?270:0))；mirror 作用在屏幕空间（先 x=-x）；
  * X=u-0.5、Y=0.5-v（Y 向下），内容顺时针转 θ 等价取样逆旋 -θ：X0=c·X+s·Y、Y0=-s·X+c·Y；
  * 写回属性 t=1-v 抵消顶点 Y 轴方向。
  *
@@ -468,12 +509,17 @@ int StRotationFromMatrix(const float matrix[16])
  * **前后摄各再 +180°**（用户报两路同时颠倒）：`deg = display + (rear ? 0 : 270)`、
  * `mirror = !front`。横屏（display=270）锚点：后摄 270、前摄 180。sensor 仍不参与（模拟器
  * webcam HAL 缓冲随显示旋转）；真机须按 SENSOR 语义复测重新标定（登记待真机批）。
+ *
+ * 注意：着色器随后还会乘 `uTexMatrix`，其旋转分量与手写 stRot 互相抵消；给 ArkTS 的
+ * letterbox 角度必须是**抵消后的净旋转**（`g_netDisplayDeg`），不能再用 sensor 复算。
  */
 void RebuildTexCoords()
 {
     const int deg = WotaNormalizeDeg(g_displayDeg + g_stRotDeg +
         (g_mirrored ? 0 : 270));
     const int key = (deg << 1) | (g_mirrored ? 1 : 0);
+    // 净旋转随矩阵/几何变化，即使 UV 键未变也要刷新（矩阵可能晚于几何到达）
+    g_netDisplayDeg.store(NetDisplayDegFromMatrix(deg));
     if (key == g_geomKey) {
         return;
     }
@@ -3634,9 +3680,19 @@ void WotaGlSetDisplayGeometry(int sensorDeg, int displayDeg, bool mirrored)
         g_stRotDeg = WotaNormalizeDeg(sensorDeg);
     }
     g_geomKey = -1;
+    // ArkTS 紧接着 applyPreviewFit 会读净旋转：这里同步算一次（纯 CPU，不碰 GL 状态），
+    // 不能等下一帧 RebuildTexCoords——首帧前读到的旧值会把画面塞进上一方向的盒子里。
+    g_netDisplayDeg.store(NetDisplayDegFromMatrix(
+        WotaNormalizeDeg(g_displayDeg + g_stRotDeg + (g_mirrored ? 0 : 270))));
     OH_LOG_Print(LOG_APP, LOG_INFO, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
-        "geometry sensor=%{public}d display=%{public}d mirror=%{public}d",
-        sensorDeg, displayDeg, mirrored ? 1 : 0);
+        "geometry sensor=%{public}d display=%{public}d mirror=%{public}d net=%{public}d",
+        sensorDeg, displayDeg, mirrored ? 1 : 0, g_netDisplayDeg.load());
+}
+
+/** 上屏净显示旋转（0/90/180/270）：ArkTS letterbox 的唯一真源（理由见 g_netDisplayDeg 头注） */
+int WotaGlDisplayAxisDeg()
+{
+    return g_netDisplayDeg.load();
 }
 
 /**

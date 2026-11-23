@@ -10,6 +10,8 @@ export const enableYuvFeed: (width: number, height: number) => string;
 export const getYuvDiag: () => string;
 export const getNativeImageError: () => string;
 export const setDisplayGeometry: (sensorDeg: number, displayDeg: number, mirrored: boolean) => void;
+/** 上屏净显示旋转（0/90/180/270）：letterbox/参考线/点按映射的唯一真源（缓冲矩阵与手写 UV 抵消后） */
+export const getDisplayAxisDeg: () => number;
 /** WLB：上屏 letterbox 等比收缩因子（NDC 半域，1,1 = 铺满；编码面恒满幅） */
 export const setDisplayFit: (fitX: number, fitY: number) => void;
 export const setEffect: (effect: number) => void;

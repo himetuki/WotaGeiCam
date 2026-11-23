@@ -43,6 +43,11 @@ export function setDisplayGeometry(sensorDeg: number, displayDeg: number, mirror
   glLib.setDisplayGeometry(sensorDeg, displayDeg, mirrored);
 }
 
+/** 上屏净显示旋转（0/90/180/270）：letterbox/参考线/点按映射的唯一真源 */
+export function getDisplayAxisDeg(): number {
+  return glLib.getDisplayAxisDeg();
+}
+
 /** WLB：上屏 letterbox 等比收缩因子（1,1 = 铺满；编码面满幅不受影响） */
 export function setDisplayFit(fitX: number, fitY: number): void {
   glLib.setDisplayFit(fitX, fitY);

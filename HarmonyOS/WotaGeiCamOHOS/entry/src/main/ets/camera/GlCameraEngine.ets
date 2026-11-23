@@ -118,6 +118,8 @@ export class GlCameraEngine {
   private input: camera.CameraInput | undefined = undefined;
   /** 起镜成功时落值的镜头方向信息（供页面 setDisplayGeometry；stop 清空） */
   private lensInfo: GlLensInfo | undefined = undefined;
+  /** 预览帧节拍监听（letterbox 净旋转/矩阵晚到后的重算触发；页面注入，销毁时清） */
+  private frameListener: (() => void) | undefined = undefined;
   /** 设备态：AutoStop 的相机丢失检测按非 CLOSE → CLOSE 转移判定 */
   private status: DeviceStatus = DeviceStatus.CLOSE;
   private lostListener: (() => void) | undefined = undefined;
@@ -206,14 +208,27 @@ export class GlCameraEngine {
 
   /**
    * 预览帧到达（frameStart 回调面）：计数 + 等号档读出探测。回调无 err 时才算有效帧。
+   * 帧监听与参数总线解耦：letterbox 净旋转/相机缓冲矩阵可能晚于起镜首帧才就绪，
+   * 页面必须能在总线下发前收到帧节拍（否则画面矩阵停在旧方向）。
    */
   private onPreviewFrame(): void {
-    const params: WotaParams | undefined = this.params;
-    if (params === undefined || this.status !== DeviceStatus.OPEN_SUCCEED) {
+    if (this.status !== DeviceStatus.OPEN_SUCCEED) {
       return;
     }
     this.camFrameCount++;
     this.feedExposureProbe(Date.now());
+    if (this.frameListener !== undefined) {
+      try {
+        this.frameListener();
+      } catch (e) {
+        Diag.w(WotaTag.ABILITY, `gl camera frame listener failed: ${e}`);
+      }
+    }
+  }
+
+  /** 预览帧节拍监听（页面用于在缓冲矩阵/净旋转变化后重算画面矩形；每帧调用，回调内需自行去重） */
+  setOnPreviewFrameListener(listener: (() => void) | undefined): void {
+    this.frameListener = listener;
   }
 
   /**

@@ -127,6 +127,8 @@ interface GlLibApi extends GlRecordLib {
   getYuvDiag: () => string;
   getNativeImageError: () => string;
   setDisplayGeometry: (sensorDeg: number, displayDeg: number, mirrored: boolean) => void;
+  /** 上屏净显示旋转（0/90/180/270）：letterbox/参考线/点按映射的唯一真源 */
+  getDisplayAxisDeg: () => number;
   setDisplayFit: (fitX: number, fitY: number) => void;
   setEffect: (effect: number) => void;
   setCurveEnabled: (on: boolean) => void;
@@ -480,6 +482,8 @@ struct CameraPage {
   private engine: GlCameraEngine = new GlCameraEngine();
   private recorder: GlRecorder = new GlRecorder();
   private glLib: GlLibApi | undefined = undefined;
+  /** 最近一次 native 净显示旋转（-1 = 尚未取到）：帧回调只在变化时重算画面矩形 */
+  private fitDegCache: number = -1;
   private ctx: common.Context | undefined = undefined;
   private settings: CameraSettings = new CameraSettings();
   private settingsLoaded: boolean = false;
@@ -602,6 +606,10 @@ struct CameraPage {
     this.bindExposureTelemetry();
     // 等号档探测与实测遥测（r42）：引擎要读写参数总线（帧到达采样/探测闩锁/下发真值回写）
     this.engine.attachParams(this.params);
+    // letterbox 净旋转：缓冲矩阵可能晚于首帧到达，帧节拍里变化时重算画面矩形
+    this.engine.setOnPreviewFrameListener((): void => {
+      this.onPreviewFrameForFit();
+    });
     // 「对着左片练」动线（上游 2026-10-04）：对比页 primeWith 过参考片 ⇒ 首次组合即切分屏
     // 对比并自动挂参考片循环播放；取即清（之后用户自己切分屏/退出不被旧意图拉回）
     const practiceId: number | undefined = comparePractice.takeLeftId();
@@ -848,6 +856,7 @@ struct CameraPage {
     if (this.recorder.isRecording()) {
       this.finishRecord();
     }
+    this.engine.setOnPreviewFrameListener(undefined);
     this.engine.stop();
     this.stopPolling();
     this.setKeepScreenOn(false);
@@ -1863,17 +1872,15 @@ struct CameraPage {
   }
 
   /**
-   * WLB：按「预览档尺寸 × 表面尺寸 × 旋转」算画面矩形，并下发 native 上屏收缩因子。
-   * 旋转 = native 上屏 UV 旋转的同一复合角 normalize(sensorDeg − displayDeg)（gl_render
-   * buildTexCoords 同式；缓冲矩阵分量 stRotDeg ArkTS 不可读，按 0 处理——登记）。竖屏典型
-   * sensor=90/display=0 → 90 → 内容轴交换，矩形才是竖档；用 displayDeg 单侧会把画面压成横带
-   * （2026-10-26 真机取证）。几何/尺寸/视口任一变化都重算。
+   * WLB：按「预览档尺寸 × 表面尺寸 × 净旋转」算画面矩形，并下发 native 上屏收缩因子。
+   * 旋转只认 native 的净显示旋转（缓冲矩阵 ∘ 手写UV 抵消后的真值）——此前 ArkTS 自算
+   * `sensor − display` 与 native v2–v4 标定后的实际净旋转不一致，后摄会把内容塞进错误的
+   * 宽高比盒子（真机「画面被压缩」的根因之一）。缓冲矩阵可能晚于首帧到达，帧回调里变化时重算。
    */
   private applyPreviewFit(): void {
     const size: Size | undefined = this.engine.currentSize();
     const info: GlLensInfo | undefined = this.engine.lastLensInfo();
-    const raw: number = info === undefined ? this.displayDeg() : info.sensorDeg - this.displayDeg();
-    const rotation: number = ((raw % 360) + 360) % 360;
+    const rotation: number = this.effectiveFitDeg(info);
     this.previewBox = PreviewFit.rectOf(this.winWvp, this.winHvp,
       size === undefined ? 0 : size.width, size === undefined ? 0 : size.height, rotation);
     const lib: GlLibApi | undefined = this.glLib;
@@ -1883,6 +1890,45 @@ struct CameraPage {
     try {
       lib.setDisplayFit(PreviewFit.ndcScaleX(this.previewBox, this.winWvp),
         PreviewFit.ndcScaleY(this.previewBox, this.winHvp));
+    } catch (e) {
+    }
+  }
+
+  /**
+   * 净显示旋转的唯一取值口：优先 native 真值；glLib 未装载时按 native v4 同式回退
+   * （`display + 前摄270`），保证首帧前也有正确答案而不是用 sensor 复算。
+   */
+  private effectiveFitDeg(info: GlLensInfo | undefined): number {
+    const lib: GlLibApi | undefined = this.glLib;
+    if (lib !== undefined) {
+      try {
+        const d: number = lib.getDisplayAxisDeg();
+        if (d >= 0) {
+          this.fitDegCache = d;
+          return d;
+        }
+      } catch (e) {
+      }
+    }
+    const raw: number = this.displayDeg() + (info !== undefined && info.front ? 270 : 0);
+    return ((raw % 360) + 360) % 360;
+  }
+
+  /** 预览帧节拍：native 净旋转晚到/变化才重算（每帧只读一个原子 int，不变不动作） */
+  private onPreviewFrameForFit(): void {
+    if (this.disposed) {
+      return;
+    }
+    const lib: GlLibApi | undefined = this.glLib;
+    if (lib === undefined) {
+      return;
+    }
+    try {
+      const d: number = lib.getDisplayAxisDeg();
+      if (d >= 0 && d !== this.fitDegCache) {
+        this.fitDegCache = d;
+        this.applyPreviewFit();
+      }
     } catch (e) {
     }
   }

@@ -132,10 +132,18 @@ static napi_value GetYuvDiag(napi_env env, napi_callback_info info)
     return result;
 }
 
-/** ArkTS 出口：NativeImage 失败原因（空串 = 正常/尚未失败；页面据此结束轮询并显示原因） */
-static napi_value GetNativeImageError(napi_env env, napi_callback_info info)
+/** 上屏净显示旋转（0/90/180/270）：ArkTS letterbox/参考线/点按映射的唯一真源 */
+static napi_value GetDisplayAxisDeg(napi_env env, napi_callback_info info)
 {
     (void)info;
+    napi_value result = nullptr;
+    napi_create_int32(env, WotaGlDisplayAxisDeg(), &result);
+    return result;
+}
+
+/** ArkTS 出口：NativeImage 失败原因（空串 = 正常/尚未失败；页面据此结束轮询并显示原因） */
+static napi_value GetNativeImageError(napi_env env, napi_callback_info info)
+{    (void)info;
     std::string error = WotaGlGetNativeImageError();
     napi_value result = nullptr;
     napi_create_string_utf8(env, error.c_str(), error.size(), &result);
@@ -758,6 +766,7 @@ static napi_value Init(napi_env env, napi_value exports)
         {"getInputSurfaceId", nullptr, GetInputSurfaceId, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"enableYuvFeed", nullptr, EnableYuvFeed, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"getYuvDiag", nullptr, GetYuvDiag, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"getDisplayAxisDeg", nullptr, GetDisplayAxisDeg, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"getNativeImageError", nullptr, GetNativeImageError, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setDisplayGeometry", nullptr, SetDisplayGeometry, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setDisplayFit", nullptr, SetDisplayFit, nullptr, nullptr, nullptr, napi_default, nullptr},
