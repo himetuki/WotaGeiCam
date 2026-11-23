@@ -48,7 +48,7 @@
 | 安卓 | 鸿蒙 | verdict |
 |---|---|---|
 | camera/Camera2Engine.kt (1899) | camera/GlCameraEngine.ets + KitAbility | ✅ 等价面（OHOS 会话模型不同，RequestApplier 头注登记） |
-| camera/GlRenderEngine.kt (3271) | native gl_render.cpp | ✅ 双 program 槽/降噪/Glow/霜链在册 |
+| camera/GlRenderEngine.kt (3271) | native gl_render.cpp | 🔶 双 program 槽/降噪/Glow/霜链在册；**Echo 残影链未移植**（EchoChain/EchoProvider/SceneExportGl 的 echo 维、播放器后渲染导出 echo 三路均缺，2026-11-23 登记） |
 | player/SceneExportRunner.kt (453) + SceneExportGl.kt (677) | native scene_exporter.cpp | ✅（GL→CPU 同式偏离登记，ca51f6e） |
 | record/CodecRecorder.kt (2790) | native codec_recorder.cpp | ✅ GPU 录制链 |
 | player/PlayerEngine.kt (616) | player/PlayerEngine.ets | ✅ |
@@ -70,3 +70,33 @@
    - 标签/文案族：CameraDialogs 的 label 函数族 ✅（ParamFormat.ets 同源）
 5. **CameraDialogs.kt**：label 函数族 + PlayerScreen 工厂面——label 族已对齐（ParamFormat），
    rememberPlayerEngine 工厂=N/A（生命周期模型不同，PlayerEngine.ets 直构），✅。
+
+## 五、2026-11-23 鸿蒙专工修复轮（本地提交，未推送）
+
+**已根治（逐项带守卫，纯测 974/974、clean release ArkTS 0 error/0 warn）**
+
+| 面 | 根因 | 修法 | 提交 |
+|---|---|---|---|
+| 画面压缩/letterbox | ArkTS 用 `sensor−display` 推算旋转，与 native 合成 UV 矩阵的净旋转分叉（前摄/镜像/裁剪组合必错） | native `WotaGlDisplayAxisDeg` 单一真源，letterbox 只读它 | `8dc9f8a` |
+| 录制画面漂移 | CodecRecorder 输出 PTS 用墙钟直取，24/25/30 NTSC 步长与帧号不同步 | `GridStepNs`（24/25/30/60 有理步长）+ 自适应接管 + 单调护栏 | `ec30777` |
+| 变焦/闪光被打回 | Dock 循环直写 engine，总线仍是旧值；下一次任意下发按总线回写 1x/OFF | 页面动作写总线；engine 下发后读回会话真值回写总线 | `ff13af3` |
+| 点按对焦永久改策略 | 上游 4.5s 恢复区域，本侧 focusPoint 永久留总线；锁定/解锁只改总线不 apply；锁定分支仍消费旧 tapPoint | 4.5s 定时回中 + 锁定竞态让位；锁定/解锁即刻 apply；RequestApplier 锁定时跳过 tapPoint；解锁释放区域 | `1678874` |
+| 手动白平衡越界 | 产品滑杆域直送 HAL，设备域更窄时抛错/改写，读数与画面分叉 | `getWhiteBalanceRange` 钳制 + 下发后 `getWhiteBalance` 回写（保留产品 range） | `ff59535` |
+| 补弧死区无入口 | 总线/持久化键在册但无 UI，用户改不了 D | 设置页补「补弧死区」滑杆（仅 MEND 显示，同键单一真源，回页发布总线） | `e8175f9` |
+| 竖屏 Dock 截字 / 竖屏 HUD 抢高 / 弹层吞触摸 | 单行「名:值」挤进 39vp；顶区固定高 + Blank + 底簇固定高；PillPopup 显形前仍吃命中 | 两行胶囊（值+名）；顶部 `layoutWeight(1).clip` 让位录制簇；`hitTestBehavior` 未显形 None + 安全区摆放 | `ec30777`/`5b98ce8` |
+| 设置页/对比页不等价 | 斑马阈值/密度、峰值强度/颜色、毛玻璃、补弧死区无入口；对比页无镜像/旋转/倍率角标 | 设置页四参数+毛玻璃+死区；对比页双窗镜/右窗转/倍率角标 | `5b98ce8`/`e8175f9` |
+| 平台告警 | 音频 `read()` 已 deprecated；ACCELEROMETER 未声明；两处 may-throw | `readData` 事件（录制/电平表）；补权限；try/catch 收口；clean build 0 ArkTS warn | `ff13af3`/`5b98ce8` |
+
+**仍未完成（不得在本轮宣称 0 bug）**
+
+1. **Echo 残影三路**（预览/成片/播放器后渲染导出）：Android 有完整链（EchoChain/EchoProvider/
+   ProgramKey 第 5 维/SceneExportGl echo），鸿蒙 native 侧零实现。属独立大特性，需单独批次+真机。
+2. **hud_pills 掩码消费**：常量与 HudLayout 命名空间在册，但固定 Dock 不读掩码；上游可按位隐藏
+   控件胶囊，鸿蒙无此开关（产品形态裁定待定）。
+3. **跨五容器自由布局拖拽**：编辑页已支持换区，但录制 HUD 是固定结构，真机视觉验收未做。
+4. **编码旋转语义/预览 fps 档位**：容器 rotation hint 已下发，但真机横向/前摄成片方向、
+   预览档 fps 与录制档不一致仍待真机取证（桌面构建无法验证）。
+5. **点按对焦长按坐标**：OHOS LongPressGesture 无坐标字段，解锁后由连续 AF 接管（平台偏离已登记）。
+6. **真机未验证**：本轮全部结论来自源码对拍+纯逻辑测试+构建/签名回验；相机/编码/音频行为
+   必须主上真机走查后才能销项。
+
