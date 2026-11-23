@@ -1,0 +1,2 @@
+7d0aad4da3e1dddadbee34b21982bc4bfb3dd8009c4190d9e6c3d98a5a40bea7 *WotaGeiCam-0.0.12-r17-harmony-echo-signed-local.hap
+4e052b052977e526cdcd24313cc8637b69222b889bc176af8ee59c4446b4da1c *WotaGeiCam-0.0.12-r17-harmony-echo-unsigned.hap

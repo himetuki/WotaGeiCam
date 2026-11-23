@@ -73,10 +73,11 @@
 
 ## 五、2026-11-23 鸿蒙专工修复轮（本地提交，未推送）
 
-**已根治（逐项带守卫，纯测 992/992、clean release ArkTS 0 error/0 warn）**
+**已根治（逐项带守卫，纯测 1001/1001、clean release ArkTS 0 error/0 warn）**
 
 | 面 | 根因 | 修法 | 提交 |
 |---|---|---|---|
+| **真机全镜头方向错误（2026-11-23 晚）** | v2–v4 方向常数是模拟器 webcam 标定：上屏角只算 `display + stK`（漏 `cameraOrientation`）、`mirror=!front`（后摄镜像/前摄不镜像，整体反了）；真机竖屏后摄因此少 90° 且多一次水平翻转，用户口述「逆时针90°+水平翻转才正常」逐项吻合 | ①上屏角改鸿蒙官方公式 `cameraOrientation + displayRotation + stK`（恒等族 +180°、不镜像）；②完整移植 `PreviewOrientation` 双族矩阵识别（课本族/恒等族），编码 UV 与容器角同步；③镜像语义改 `front`；④letterbox 净角改纯函数（恒等族 +180°），不再从矩阵反解；⑤点按坐标补「显示→缓冲」反变换（官方 `calCameraPoint` 四例 + 镜像），净角/镜像统一读 native | 见下方 `8e913d7` |
 | 画面压缩/letterbox | ArkTS 用 `sensor−display` 推算旋转，与 native 合成 UV 矩阵的净旋转分叉（前摄/镜像/裁剪组合必错） | native `WotaGlDisplayAxisDeg` 单一真源，letterbox 只读它 | `8dc9f8a` |
 | 录制画面漂移 | CodecRecorder 输出 PTS 用墙钟直取，24/25/30 NTSC 步长与帧号不同步 | `GridStepNs`（24/25/30/60 有理步长）+ 自适应接管 + 单调护栏 | `ec30777` |
 | 变焦/闪光被打回 | Dock 循环直写 engine，总线仍是旧值；下一次任意下发按总线回写 1x/OFF | 页面动作写总线；engine 下发后读回会话真值回写总线 | `ff13af3` |
@@ -86,8 +87,12 @@
 | 竖屏 Dock 截字 / 竖屏 HUD 抢高 / 弹层吞触摸 | 单行「名:值」挤进 39vp；顶区固定高 + Blank + 底簇固定高；PillPopup 显形前仍吃命中 | 两行胶囊（值+名）；顶部 `layoutWeight(1).clip` 让位录制簇；`hitTestBehavior` 未显形 None + 安全区摆放 | `ec30777`/`5b98ce8` |
 | 设置页/对比页不等价 | 斑马阈值/密度、峰值强度/颜色、毛玻璃、补弧死区无入口；对比页无镜像/旋转/倍率角标 | 设置页四参数+毛玻璃+死区；对比页双窗镜/右窗转/倍率角标 | `5b98ce8`/`e8175f9` |
 | 平台告警 | 音频 `read()` 已 deprecated；ACCELEROMETER 未声明；两处 may-throw | `readData` 事件（录制/电平表）；补权限；try/catch 收口；clean build 0 ArkTS warn | `ff13af3`/`5b98ce8` |
+| **分层图标资源损坏** | `AppScope`/`entry` 的 background/foreground/startIcon.png 被文本编辑写入 UTF-8 BOM 与 U+FFFD 替换字节，restool `ScaleImage failed: IMAGE_ERROR`（启动图标可能空白） | 用 Android 已验证的发射器前景 + 深空蓝渐变重建 1024 分层图标；图标只放 AppScope、entry 只留 startIcon，消除同名重复；restool 不再报 ScaleImage 失败 | 见下方 `8e913d7` |
 | 窄屏工具组被裁 | 播放顶栏 5 枚中文钮、媒体库工具组/动作行、对比顶栏与控制条都是固定 Row，360vp 溢出部分直接不可点 | 统一横向 `Scroll`：返回/关闭/标题常驻，其余可滚（上游用 30dp 图标+horizontalScroll 达成同一目的） | `b08f379` |
 | Echo 残影缺失 | 鸿蒙零实现 | 完整移植：`core/Echo.ets` 纯逻辑（双模式/倍数衰减/四模式补丁/编解码）+ 原生双 UV 乒乓累积链（每新帧一次、方向/模式变化清面、失败绑黑）+ 主 pass 条件注入（关着源码逐字不变）+ 成片编码槽同源 + 导出 CPU 累积合成 + 竖屏 Dock「残影」胶囊/横屏芯片/面板 + `echo_params` 持久化 | `3f4af53`/`338d50a` |
+
+**本轮提交**：`8e913d7`（方向链/图标/版本 1001218；r18 自测包见
+`deliverable/v0.0.12/r18-harmony-orient/`）。
 
 **仍未完成（不得在本轮宣称 0 bug）**
 
@@ -97,9 +102,13 @@
 2. **hud_pills 掩码消费**：常量与 HudLayout 命名空间在册，但固定 Dock 不读掩码；上游可按位隐藏
    控件胶囊，鸿蒙无此开关（产品形态裁定待定）。
 3. **跨五容器自由布局拖拽**：编辑页已支持换区，但录制 HUD 是固定结构，真机视觉验收未做。
-4. **编码旋转语义/预览 fps 档位**：容器 rotation hint 已下发，但真机横向/前摄成片方向、
-   预览档 fps 与录制档不一致仍待真机取证（桌面构建无法验证）。
-5. **点按对焦长按坐标**：OHOS LongPressGesture 无坐标字段，解锁后由连续 AF 接管（平台偏离已登记）。
-6. **真机未验证**：本轮全部结论来自源码对拍+纯逻辑测试+构建/签名回验；相机/编码/音频行为
-   必须主上真机走查后才能销项。
+4. **编码旋转语义/预览 fps 档位**：容器 rotation hint 已按官方公式 + 前摄 180° 重写（本轮），
+   但真机横向/前摄成片方向、预览档 fps 与录制档不一致仍待真机取证（桌面构建无法验证）。
+5. **点按对焦长按坐标**：OHOS LongPressGesture 无坐标字段，解锁后由连续 AF 接管（平台偏离已登记）；
+   普通点按已补「显示→缓冲」反变换（本轮），仍需真机点按四角验证。
+6. **restool 图标检查信息性警告**：`base/media` 的 1024 分层图标会触发 restool `--icon-check` 的
+   sdpi 尺寸表上限（41/144）与「layered_image.json is not png format」提示；`ScaleImage` 已不再失败，
+   属于 restool 对分层图标的静态表判定，不是 ArkTS 编译告警。
+7. **真机未验证**：本轮全部结论来自官方文档对拍 + 源码推导 + 纯逻辑测试 + 构建/签名回验；相机/
+   编码/音频行为必须主上真机走查后才能销项。
 

@@ -1,0 +1,2 @@
+699a04297ba97be26d6eea24b3036286fe747abe42d0818d3e42c99dbef9ef66 *WotaGeiCam-0.0.12-r16-harmony-noai-signed-local.hap
+919d2b4bb007f14144978556ef1418f40a10865b4f4be640ba542e82d34ac1b7 *WotaGeiCam-0.0.12-r16-harmony-noai-unsigned.hap
