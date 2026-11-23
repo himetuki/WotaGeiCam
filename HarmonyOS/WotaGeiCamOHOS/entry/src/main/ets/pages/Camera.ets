@@ -239,6 +239,9 @@ const LAND_CLUSTER_H: number = 88;
 const LAND_READOUT_W: number = 226;
 /** 横屏右侧竖排容器宽：内宽必须容下「俯仰 +12.3°」数值模式与「常亮」闪光值（旧 68 只剩 52，必截） */
 const LAND_SIDE_W: number = 76;
+/** 点按对焦的区域保持时长（上游 Camera2Engine.TAP_RESTORE_MS=4500，逐字）：
+ *  超时后对焦/测光点回画面中心，否则一次点按会永久改掉焦点策略。 */
+const FOCUS_RESTORE_MS: number = 4500;
 
 /**
  * 横屏文本芯片（照 r03 截图：34vp 高、全圆角、白字 12fp）。
@@ -551,6 +554,8 @@ struct CameraPage {
    */
   private previewBox: PreviewBox = new PreviewBox(0, 0, 0, 0, 0);
   private focusMarkTimer: number = -1;
+  /** 点按对焦区域恢复计时（4.5s；上游 scheduleTapRestore 的 OHOS 对应物） */
+  private focusRestoreTimer: number = -1;
   /** FL 批：点按/双击/长按三击派发仲裁（单击=对焦、双击=锁定、长按=解锁重对焦） */
   private tapArbiter: FocusTapArbiter = new FocusTapArbiter(280);
   /** 锁定期首次轻触提示已给（每次上锁重置，对齐上游 lockedTapTipShown） */
@@ -829,6 +834,7 @@ struct CameraPage {
   aboutToDisappear(): void {
     this.disposed = true;
     this.hideFocusMark();
+    this.cancelFocusRestore();
     this.pageVisible = false;
     // 销毁即停探针（disposed 已在 want 里收口，这里给幂等兜底）
     this.syncAudioProbe();
@@ -2210,9 +2216,42 @@ struct CameraPage {
     this.params.focusPoint.value = undefined;
     this.params.focusPoint.value = pt;
     this.applyParamsFromPills();
+    this.scheduleFocusRestore();
     // 诊断留痕：点按对焦的归一化坐标（真机取证/排查"点了没反应"的第一现场）
     Diag.i(WOTA_RECORD_TAG, `focus tap norm=(${pt.x.toFixed(3)},${pt.y.toFixed(3)})`);
     this.showFocusMark(windowX, windowY);
+  }
+
+  /**
+   * 点按对焦区域保持 4.5s（上游 `scheduleTapRestore` 逐值）：超时后清总线点并把
+   * 对焦/测光区域回中——否则一次点按会永久改掉焦点策略（连续对焦不再跟画面）。
+   * 锁定竞态双保险：窗口内上锁则超时动作让位（上游同款 `focusLocked` 早退）。
+   */
+  private scheduleFocusRestore(): void {
+    this.cancelFocusRestore();
+    this.focusRestoreTimer = setTimeout((): void => {
+      this.focusRestoreTimer = -1;
+      if (this.params.focusLocked.value) {
+        return;
+      }
+      this.params.focusPoint.value = undefined;
+      this.engine.resetTapFocus();
+      Diag.i(WOTA_RECORD_TAG, 'focus tap restored (timeout)');
+    }, FOCUS_RESTORE_MS);
+  }
+
+  private cancelFocusRestore(): void {
+    if (this.focusRestoreTimer >= 0) {
+      clearTimeout(this.focusRestoreTimer);
+      this.focusRestoreTimer = -1;
+    }
+  }
+
+  /** 解锁/上锁共用：清掉点按区域并让硬件回中（上锁紧随其后写锚点，回中不冲突） */
+  private releaseFocusRegion(): void {
+    this.cancelFocusRestore();
+    this.params.focusPoint.value = undefined;
+    this.engine.resetTapFocus();
   }
 
   /**
@@ -2232,6 +2271,11 @@ struct CameraPage {
     this.params.focusLockPoint.value = pt;
     this.params.focusLocked.value = true;
     this.lockedTapTipShown = false;
+    // 上锁即接管区域：取消 4.5s 超时、清掉旧点按点（否则 RequestApplier 锁后仍会读它），
+    // 并立即下发——旧实现只改总线不 apply，双击后要等下一次参数变更才真正锁定（假开关）。
+    this.cancelFocusRestore();
+    this.params.focusPoint.value = undefined;
+    this.applyParamsFromPills();
     this.message = '对焦已锁定，轻触画面不会重新对焦';
     this.showFocusMark(windowX, windowY);
   }
@@ -2245,6 +2289,10 @@ struct CameraPage {
   private onPreviewLongPress(): void {
     if (this.params.focusLocked.value) {
       this.params.focusLocked.value = false;
+      // 解锁必须立即下发并释放锚点区域（上游 releaseFocusLock → restoreTapFocusNow）；
+      // 只改总线会让镜头停在锁定区域，直到下一次参数变更才恢复。
+      this.releaseFocusRegion();
+      this.applyParamsFromPills();
       this.message = '对焦锁定已解除';
     }
     this.tapArbiter.reset();
@@ -2257,6 +2305,8 @@ struct CameraPage {
   private toggleFocusLock(): void {
     if (this.params.focusLocked.value) {
       this.params.focusLocked.value = false;
+      this.releaseFocusRegion();
+      this.applyParamsFromPills();
       this.message = '对焦锁定已解除';
       return;
     }

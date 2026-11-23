@@ -646,7 +646,9 @@ export function applySnapshot(session: camera.PhotoSession, state: State, p: Sna
     }
   }
   }
-    if (p.tapPoint !== undefined) {
+    // 锁定时 tapPoint 必须让位：否则上一枚点按点会在锁定锚点之后再次覆盖区域，
+    // 表现为「双击锁在 A、镜头却回到旧点 B」——顺序敏感，守卫见 focus-restore.test。
+    if (p.tapPoint !== undefined && !p.focusLocked) {
       const pt: camera.Point = { x: p.tapPoint.x, y: p.tapPoint.y };
       try {
         session.setFocusPoint(pt);

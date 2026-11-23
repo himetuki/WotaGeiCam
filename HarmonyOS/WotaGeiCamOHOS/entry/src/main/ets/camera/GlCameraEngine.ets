@@ -584,6 +584,30 @@ export class GlCameraEngine {
   }
 
   /**
+   * 点按对焦超时恢复（上游 `restoreTapFocusNow` 的 OHOS 对应物）：
+   * 把对焦/测光点复位到画面中心——OHOS 无「清除区域」API，中心点即平台默认的
+   * 中央测光语义（等价物，不是降级补丁）。AF 模式不在这里动：模式由参数总线决定，
+   * 下一次 applyParams 会照常下发。失败只记 W，不阻塞取景。
+   */
+  resetTapFocus(): void {
+    const session: camera.PhotoSession | undefined = this.session;
+    if (session === undefined) {
+      return;
+    }
+    const center: camera.Point = { x: 0.5, y: 0.5 };
+    try {
+      session.setFocusPoint(center);
+    } catch (e) {
+      Diag.w(WotaTag.ABILITY, `gl camera focus point reset failed: ${e}`);
+    }
+    try {
+      session.setMeteringPoint(center);
+    } catch (e) {
+      Diag.w(WotaTag.ABILITY, `gl camera metering point reset failed: ${e}`);
+    }
+  }
+
+  /**
    * 会话期能力真值（T21 高级参数批）：复用 KitAbility.abilityRefineWithSession
    * 补会话期字段（iso/曝光/ev/evStep/zoom/af/awb/flash/focusDistance/ois）。
    * 每次现算（会话域查询本身便宜，免缓存失效问题）；session 未启动返回 undefined。
