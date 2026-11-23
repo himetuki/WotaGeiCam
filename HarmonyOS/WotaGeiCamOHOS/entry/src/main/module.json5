@@ -54,6 +54,11 @@
         "name": "ohos.permission.VIBRATE"
       },
       {
+        // 水平仪/俯仰仪（camera/LevelSensor 的 sensor.on ACCELEROMETER/GRAVITY）：
+        // 未声明时传感器 API 在真机上会失败（ArkTS 编译器也会报权限警告）
+        "name": "ohos.permission.ACCELEROMETER"
+      },
+      {
         "name": "ohos.permission.KEEP_BACKGROUND_RUNNING",
         "reason": "$string:keep_bg_perm_reason",
         "usedScene": {

@@ -77,6 +77,10 @@ const BITRATE_OPTIONS: Array<BitrateOption> = [
 
 /** 取景效果四档（下标即 settings.effect 的取值；「屏幕监看」与录制卡共用同一标签表） */
 const EFFECT_LABELS: Array<string> = ['直通', '曲线', '斑马', '峰值'];
+/** 斑马密度三档（上游 1..3） */
+const ZEBRA_DENSITY_LABELS: Array<string> = ['稀疏', '标准', '密集'];
+/** 峰值颜色五档（下标即 PeakingColor 序号） */
+const PEAKING_COLOR_LABELS: Array<string> = ['白', '绿', '蓝', '橙', '红'];
 
 const DEV_UNLOCK_TAPS: number = 7;
 const DEV_UNLOCK_WINDOW_MS: number = 2000;
@@ -740,6 +744,26 @@ struct Settings {
     .alignItems(VerticalAlign.Center)
   }
 
+  /** 滑杆行：标题/说明/右值 + 整宽滑杆（监看参数用；label 是格式化后的右值） */
+  @Builder
+  private sliderRow(title: string, desc: string, value: number, min: number, max: number,
+    step: number, label: string, onChange: (v: number) => void) {
+    Column() {
+      this.rowHeader(title, desc, label)
+      Slider({ value: value, min: min, max: max, step: step })
+        .width('100%')
+        .blockColor(HudColor.TEXT_PRIMARY)
+        .selectedColor(SettingsVisual.BLUE_ACTIVE)
+        .trackColor(SettingsVisual.PILL_BG)
+        .margin({ top: 8 })
+        .onChange((v: number): void => {
+          onChange(Math.round(v));
+        })
+    }
+    .width('100%')
+    .padding({ top: 12, bottom: 6 })
+  }
+
   /** 纯值行（权限状态 / 版本等）：左侧白 15fp，右侧蓝 13fp */
   @Builder
   private valueRow(title: string, value: string) {
@@ -1114,6 +1138,34 @@ struct Settings {
           this.effectLabel(), EFFECT_LABELS, this.settings.effect,
           (index: number): void => {
             this.settings.effect = index;
+            this.persist();
+          })
+        this.cardDivider()
+        this.sliderRow('斑马阈值', '超过该亮度的像素显示斑马纹（% 表示画面最亮像素的比例）',
+          this.settings.zebraThresholdPct, 60, 100, 1, `${this.settings.zebraThresholdPct}%`,
+          (v: number): void => {
+            this.settings.zebraThresholdPct = v;
+            this.persist();
+          })
+        this.cardDivider()
+        this.optionRow('斑马密度', '条纹疏密档，只影响监看观感', `${this.settings.zebraDensity}`,
+          ZEBRA_DENSITY_LABELS, this.settings.zebraDensity - 1,
+          (index: number): void => {
+            this.settings.zebraDensity = index + 1;
+            this.persist();
+          })
+        this.cardDivider()
+        this.sliderRow('峰值强度', '对焦峰值叠加的强度（%），只上屏不进成片',
+          this.settings.peakingStrengthPct, 5, 95, 5, `${this.settings.peakingStrengthPct}%`,
+          (v: number): void => {
+            this.settings.peakingStrengthPct = v;
+            this.persist();
+          })
+        this.cardDivider()
+        this.optionRow('峰值颜色', '对焦峰值高亮的颜色', PEAKING_COLOR_LABELS[this.settings.peakingColor],
+          PEAKING_COLOR_LABELS, this.settings.peakingColor,
+          (index: number): void => {
+            this.settings.peakingColor = index;
             this.persist();
           })
         this.cardDivider()

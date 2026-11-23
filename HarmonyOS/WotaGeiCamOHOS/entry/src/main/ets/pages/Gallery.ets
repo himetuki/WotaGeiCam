@@ -596,7 +596,10 @@ struct Gallery {
   /** G3b：全屏页底部「对比」入口（与播放页顶栏同参路由） */
   private openCompareFromFs(clip: VideoClip): void {
     const params: FsCompareParams = { leftId: clip.id, leftPath: clip.path };
-    this.getUIContext().getRouter().pushUrl({ url: 'pages/Compare', params: params });
+    this.getUIContext().getRouter().pushUrl({ url: 'pages/Compare', params: params })
+      .catch((e: Object): void => {
+        this.message = `打开对比失败: ${e}`;
+      });
   }
 
   /**

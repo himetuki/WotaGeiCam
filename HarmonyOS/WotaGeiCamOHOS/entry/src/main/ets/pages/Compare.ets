@@ -137,6 +137,10 @@ struct Compare {
   @State private panLY: number = 0;
   @State private panRX: number = 0;
   @State private panRY: number = 0;
+  /** 镜像/右窗旋转（上游 MirrorPopup 三选与 rotateR 的本侧等价入口；仅显示变换，不改素材） */
+  @State private mirrorL: boolean = false;
+  @State private mirrorR: boolean = false;
+  @State private rotateR: number = 0;
   private baseZoomL: number = 1;
   private baseZoomR: number = 1;
   private basePanLX: number = 0;
@@ -150,8 +154,8 @@ struct Compare {
   private leftXc: XComponentController = new XComponentController();
   private rightXc: XComponentController = new XComponentController();
 
-  private paneTransform(zoom: number, px: number, py: number): ScaleOptions {
-    return { x: zoom, y: zoom, centerX: '50%', centerY: '50%' };
+  private paneTransform(zoom: number, px: number, py: number, mirror: boolean): ScaleOptions {
+    return { x: mirror ? -zoom : zoom, y: zoom, centerX: '50%', centerY: '50%' };
   }
 
   private paneTranslate(px: number, py: number): TranslateOptions {
@@ -1370,7 +1374,7 @@ struct Compare {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%')
-      Stack() {
+      Stack({ alignContent: Alignment.TopEnd }) {
         XComponent({ type: XComponentType.SURFACE, controller: this.leftXc })
           .accessibilityText('左片画面')
           .accessibilityDescription('播放控制见底部控制条；双指缩放平移')
@@ -1379,7 +1383,7 @@ struct Compare {
           })
           .width('100%')
           .height('100%')
-          .scale(this.paneTransform(this.zoomL, this.panLX, this.panLY))
+          .scale(this.paneTransform(this.zoomL, this.panLX, this.panLY, this.mirrorL))
           .translate(this.paneTranslate(this.panLX, this.panLY))
           .gesture(
             PinchGesture({ fingers: 2 })
@@ -1411,6 +1415,30 @@ struct Compare {
               this.paneH = h;
             }
           })
+        // 上游 ZoomBadge + MirrorPopup 的本侧等价入口：倍率角标 + 单窗镜像开关（仅显示变换）
+        Row({ space: 4 }) {
+          if (this.zoomL !== 1) {
+            Text(`${this.zoomL.toFixed(1)}×`)
+              .fontSize(10)
+              .fontColor(Color.White)
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+              .backgroundColor('#66000000')
+              .borderRadius(8)
+          }
+          Text('镜')
+            .fontSize(11)
+            .fontColor(Color.White)
+            .width(28)
+            .height(28)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.mirrorL ? PageColor.ACCENT_BLUE : '#66000000')
+            .borderRadius(14)
+            .accessibilityText(this.mirrorL ? '取消左片镜像' : '镜像左片')
+            .onClick((): void => {
+              this.mirrorL = !this.mirrorL;
+            })
+        }
+        .margin({ top: 4, right: 4 })
         // T25 dormant 黑层：常驻透明层，只在左独播域外/左独播时由 decide 写回；不拦触摸
         if (BLACK_LAYER_ENABLED) {
           Column()
@@ -1474,7 +1502,7 @@ struct Compare {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%')
-      Stack() {
+      Stack({ alignContent: Alignment.TopEnd }) {
         XComponent({ type: XComponentType.SURFACE, controller: this.rightXc })
           .accessibilityText('右片画面')
           .accessibilityDescription('播放控制见底部控制条；双指缩放平移')
@@ -1483,7 +1511,8 @@ struct Compare {
           })
           .width('100%')
           .height('100%')
-          .scale(this.paneTransform(this.zoomR, this.panRX, this.panRY))
+          .rotate({ angle: this.rotateR })
+          .scale(this.paneTransform(this.zoomR, this.panRX, this.panRY, this.mirrorR))
           .translate(this.paneTranslate(this.panRX, this.panRY))
           .gesture(
             PinchGesture({ fingers: 2 })
@@ -1515,6 +1544,42 @@ struct Compare {
               this.paneH = h;
             }
           })
+        // 右窗：倍率角标 + 镜像 + 旋转 90°（上游 rotateR 的四分之一圈循环）
+        Row({ space: 4 }) {
+          if (this.zoomR !== 1) {
+            Text(`${this.zoomR.toFixed(1)}×`)
+              .fontSize(10)
+              .fontColor(Color.White)
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+              .backgroundColor('#66000000')
+              .borderRadius(8)
+          }
+          Text('镜')
+            .fontSize(11)
+            .fontColor(Color.White)
+            .width(28)
+            .height(28)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.mirrorR ? PageColor.ACCENT_BLUE : '#66000000')
+            .borderRadius(14)
+            .accessibilityText(this.mirrorR ? '取消右片镜像' : '镜像右片')
+            .onClick((): void => {
+              this.mirrorR = !this.mirrorR;
+            })
+          Text('转')
+            .fontSize(11)
+            .fontColor(Color.White)
+            .width(28)
+            .height(28)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.rotateR !== 0 ? PageColor.ACCENT_BLUE : '#66000000')
+            .borderRadius(14)
+            .accessibilityText('旋转右片 90 度')
+            .onClick((): void => {
+              this.rotateR = (this.rotateR + 90) % 360;
+            })
+        }
+        .margin({ top: 4, right: 4 })
         // T25 dormant 黑层（右）
         if (BLACK_LAYER_ENABLED) {
           Column()

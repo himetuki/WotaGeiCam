@@ -63,7 +63,7 @@ import { GlRecordLib, GlRecorder } from '../camera/GlRecorder';
 import { requestCameraPermission } from '../camera/PermGate';
 import { CurveStack } from '../core/CurveModel';
 import { ContentPoint, PreviewBox, PreviewFit } from '../core/PreviewFit';
-import { AeMode, AfMode, ArcMergeDeadband, Flash, FrameEffect, HudItem, HudItems, PeakingColor, Size, WotaTiers, segmentCapApproached } from '../core/Constants';
+import { AeMode, AfMode, ArcMergeDeadband, Flash, FrameEffect, HudItem, HudItems, Size, WotaTiers, segmentCapApproached } from '../core/Constants';
 import { CameraAbility, FpsDecision, forcedShutterOutOfRange } from '../core/CameraAbility';
 import { ParamState, WotaParams } from '../core/WotaParams';
 import { ApplyReport } from '../camera/RequestApplier';
@@ -2306,8 +2306,9 @@ struct CameraPage {
       const ab: ArrayBuffer = new ArrayBuffer(lut.length);
       new Uint8Array(ab).set(lut);
       lib.uploadCurveLut(ab);
-      lib.setZebraParams(0.6, 1);
-      lib.setPeakingParams(0.6, PeakingColor.RED as number);
+      // 监看参数走设置页真值（上游 MonitorPill 四可调项）；此前硬编码 0.6/1 与上游默认 80/2 分叉
+      lib.setZebraParams(this.settings.zebraThresholdPct / 100, this.settings.zebraDensity);
+      lib.setPeakingParams(this.settings.peakingStrengthPct / 100, this.settings.peakingColor);
       // 毛玻璃背板（上游 frost_blur）：T31 重做后生产页丢了开关，只剩开发者试验页。
       // 设置页改值 → 本函数即唯一复位点（冷启/native 装载/设置页往返都走这里）。
       try {
@@ -3050,7 +3051,9 @@ struct CameraPage {
     if (this.recording || this.stopPending) {
       return;
     }
-    this.getUIContext().getRouter().pushUrl({ url: 'pages/Gallery' });
+    this.getUIContext().getRouter().pushUrl({ url: 'pages/Gallery' }).catch((e: Object): void => {
+      this.message = `打开图库失败: ${e}`;
+    });
   }
 
   /** 横屏设置入口（口径同竖屏「设」钮） */
@@ -3058,7 +3061,9 @@ struct CameraPage {
     if (this.recording || this.stopPending) {
       return;
     }
-    this.getUIContext().getRouter().pushUrl({ url: 'pages/Settings' });
+    this.getUIContext().getRouter().pushUrl({ url: 'pages/Settings' }).catch((e: Object): void => {
+      this.message = `打开设置失败: ${e}`;
+    });
   }
 
   // ---------------------------------------------------------------- 分屏（上游第 3 项）

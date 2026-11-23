@@ -582,7 +582,12 @@ export class WotaDb {
       ['UPDATE series_part SET mediaId = ?, uri = ? WHERE uri = ?',
         [newMediaId, newUri, oldUri]]
     ];
-    this.store.beginTransaction();
+    try {
+      this.store.beginTransaction();
+    } catch (e) {
+      Diag.e(TAG, `renameMedia beginTransaction failed: ${e}`);
+      throw e as Error;
+    }
     try {
       for (const item of stmts) {
         await this.store.executeSql(item[0] as string, item[1] as Array<relationalStore.ValueType>);

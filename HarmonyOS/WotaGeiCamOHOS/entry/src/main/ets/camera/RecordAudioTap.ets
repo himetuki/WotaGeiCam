@@ -1,7 +1,10 @@
 /**
  * 录制音轨麦克风采集（平台件）——上游 AudioFeeder 的 OHOS 面（2026-11-02）：
- * AudioCapturer(MIC) 48kHz 立体声 S16LE → 20ms 一拍读块 → NAPI pushAudioPcm →
+ * AudioCapturer(MIC) 48kHz 立体声 S16LE → **readData 事件**逐块 → NAPI pushAudioPcm →
  * native AAC 编码 + muxer 音轨（codec_recorder 的 PushAudioPcm）。
+ *
+ * 采集面用 `on('readData')`（API 11 起的正式面）而不是 20ms 定时 `read()`：
+ * 后者自 API 11 起 deprecated，且轮询在块到达不均匀时会漏块/堆积。
  *
  * 边界：只做采集与喂入；编码/封装全在 native。启动失败/未授权静默（音量表同姿态）——
  * 音轨是增益功能，绝不阻塞录制（视频照录，无音轨）。stop 幂等。
@@ -16,15 +19,12 @@ type PushFn = (pcm: ArrayBuffer) => string;
 let pushFn: PushFn | undefined = undefined;
 
 const TAG: string = 'WotaRecordAudio';
-/** 单拍读块：48kHz × 立体声 × 2B × 20ms = 3840B */
-const READ_BYTES: number = 3840;
-const TICK_MS: number = 20;
 
 export class RecordAudioTap {
   private static capturer: audio.AudioCapturer | undefined = undefined;
-  private static timer: number = -1;
-  private static reading: boolean = false;
   private static enabled: boolean = false;
+  /** readData 监听器（off 必须用同一引用） */
+  private static dataHandler: ((buf: ArrayBuffer) => void) | undefined = undefined;
 
   private static options(): audio.AudioCapturerOptions {
     return {
@@ -61,10 +61,30 @@ export class RecordAudioTap {
         return;
       }
       RecordAudioTap.capturer = cap;
+      const handler: (buf: ArrayBuffer) => void = (buf: ArrayBuffer): void => {
+        if (!RecordAudioTap.enabled || RecordAudioTap.capturer !== cap) {
+          return;
+        }
+        const fn: PushFn | undefined = pushFn;
+        if (fn === undefined) {
+          return; // 桥未就绪（首个块前动态加载未落地）：丢一块，不致命
+        }
+        try {
+          fn(buf);
+        } catch (e) {
+          Diag.w(TAG, `record audio push failed: ${e}`);
+        }
+      };
+      RecordAudioTap.dataHandler = handler;
+      try {
+        cap.on('readData', handler);
+      } catch (e) {
+        Diag.w(TAG, `record audio readData listener failed: ${e}`);
+        RecordAudioTap.teardown();
+        return;
+      }
       cap.start().then((): void => {
-        RecordAudioTap.timer = setInterval((): void => {
-          RecordAudioTap.readOnce();
-        }, TICK_MS);
+        // start 在途时 stop 已收口：capturer 已被清空并 teardown
       }).catch((e: BusinessError): void => {
         Diag.w(TAG, `record audio start failed: ${e.code} ${e.message}`);
         RecordAudioTap.teardown();
@@ -75,32 +95,6 @@ export class RecordAudioTap {
     });
   }
 
-  private static readOnce(): void {
-    const cap: audio.AudioCapturer | undefined = RecordAudioTap.capturer;
-    if (cap === undefined || RecordAudioTap.reading || !RecordAudioTap.enabled) {
-      return;
-    }
-    RecordAudioTap.reading = true;
-    cap.read(READ_BYTES, false).then((buf: ArrayBuffer): void => {
-      RecordAudioTap.reading = false;
-      const len: number = buf.byteLength;
-      if (len > 0) {
-        const fn: PushFn | undefined = pushFn;
-        if (fn === undefined) {
-          return; // 桥未就绪（首个 tick 前动态加载未落地）：丢一拍 <20ms，不致命
-        }
-        try {
-          fn(buf);
-        } catch (e) {
-          Diag.w(TAG, `record audio push failed: ${e}`);
-        }
-      }
-    }).catch((e: BusinessError): void => {
-      RecordAudioTap.reading = false;
-      Diag.w(TAG, `record audio read failed: ${e.code} ${e.message}`);
-    });
-  }
-
   /** 停采集（幂等；与起路竞争也收口，不压录制收尾） */
   static stop(): void {
     RecordAudioTap.enabled = false;
@@ -108,13 +102,18 @@ export class RecordAudioTap {
   }
 
   private static teardown(): void {
-    if (RecordAudioTap.timer >= 0) {
-      clearInterval(RecordAudioTap.timer);
-      RecordAudioTap.timer = -1;
-    }
     const cap: audio.AudioCapturer | undefined = RecordAudioTap.capturer;
+    const handler: ((buf: ArrayBuffer) => void) | undefined = RecordAudioTap.dataHandler;
     RecordAudioTap.capturer = undefined;
+    RecordAudioTap.dataHandler = undefined;
     if (cap !== undefined) {
+      if (handler !== undefined) {
+        try {
+          cap.off('readData', handler);
+        } catch (e) {
+          // 已释放/未注册：忽略
+        }
+      }
       cap.stop().catch((): void => {
       });
       cap.release().catch((): void => {

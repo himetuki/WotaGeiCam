@@ -165,6 +165,17 @@ const KEY_LENS_KEY: string = 'lens_key';
 const KEY_VIDEO_DENOISE: string = 'video_denoise';
 /** 毛玻璃背板开关（上游 frost_blur；霜链本体在 native gl_render，生产页此前无入口） */
 const KEY_FROST_BLUR: string = 'frost_blur';
+/** 监看参数（斑马阈值/密度、峰值强度/颜色）：上游四个可调项在本侧此前硬编码 */
+const KEY_ZEBRA_THRESHOLD_PCT: string = 'zebra_threshold_pct';
+const KEY_ZEBRA_DENSITY: string = 'zebra_density';
+const KEY_PEAKING_STRENGTH_PCT: string = 'peaking_strength_pct';
+const KEY_PEAKING_COLOR: string = 'peaking_color';
+
+/** 整数域钳制（监看四参数；坏值不让设置页崩，界面上限即域上限） */
+function clampPct(value: number, lo: number, hi: number): number {
+  const n: number = Number.isFinite(value) ? Math.round(value) : lo;
+  return n < lo ? lo : (n > hi ? hi : n);
+}
 // ---- 迁移读的旧键名（只在 load 回退路径出现；save 不再写它们）----
 const LEGACY_KEY_SIZE_W: string = 'sizeW';
 const LEGACY_KEY_SIZE_H: string = 'sizeH';
@@ -232,6 +243,14 @@ export class CameraSettings {
   videoDenoise: boolean = false;
   /** 毛玻璃背板（上屏专属霜链；关 = 直出清晰画面，不进成片） */
   frostBlur: boolean = false;
+  /** 斑马阈值（%，60..100；上游默认 80） */
+  zebraThresholdPct: number = 80;
+  /** 斑马密度档（1..3；上游默认 2） */
+  zebraDensity: number = 2;
+  /** 峰值强度（%，5..95；上游默认 60） */
+  peakingStrengthPct: number = 60;
+  /** 峰值颜色（PeakingColor 序号 0..4；上游默认 RED=4） */
+  peakingColor: number = 4;
 }
 
 function asInt(value: number, fallback: number): number {
@@ -337,6 +356,14 @@ export class SettingsStore {
       s.videoDenoise = typeof vdRaw === 'boolean' ? vdRaw as boolean : s.videoDenoise;
       const fbRaw: preferences.ValueType = await store.get(KEY_FROST_BLUR, s.frostBlur);
       s.frostBlur = typeof fbRaw === 'boolean' ? fbRaw as boolean : s.frostBlur;
+      const ztRaw: preferences.ValueType = await store.get(KEY_ZEBRA_THRESHOLD_PCT, s.zebraThresholdPct);
+      s.zebraThresholdPct = typeof ztRaw === 'number' ? clampPct(ztRaw as number, 60, 100) : s.zebraThresholdPct;
+      const zdRaw: preferences.ValueType = await store.get(KEY_ZEBRA_DENSITY, s.zebraDensity);
+      s.zebraDensity = typeof zdRaw === 'number' ? clampPct(zdRaw as number, 1, 3) : s.zebraDensity;
+      const psRaw: preferences.ValueType = await store.get(KEY_PEAKING_STRENGTH_PCT, s.peakingStrengthPct);
+      s.peakingStrengthPct = typeof psRaw === 'number' ? clampPct(psRaw as number, 5, 95) : s.peakingStrengthPct;
+      const pcRaw: preferences.ValueType = await store.get(KEY_PEAKING_COLOR, s.peakingColor);
+      s.peakingColor = typeof pcRaw === 'number' ? clampPct(pcRaw as number, 0, 4) : s.peakingColor;
     } catch (e) {
       Diag.w(TAG, `load settings failed, use defaults: ${e}`);
       return new CameraSettings();
@@ -397,6 +424,10 @@ export class SettingsStore {
       await store.put(KEY_LENS_KEY, s.lensKey);
       await store.put(KEY_VIDEO_DENOISE, s.videoDenoise);
       await store.put(KEY_FROST_BLUR, s.frostBlur);
+      await store.put(KEY_ZEBRA_THRESHOLD_PCT, s.zebraThresholdPct);
+      await store.put(KEY_ZEBRA_DENSITY, s.zebraDensity);
+      await store.put(KEY_PEAKING_STRENGTH_PCT, s.peakingStrengthPct);
+      await store.put(KEY_PEAKING_COLOR, s.peakingColor);
       await store.flush();
       return true;
     } catch (e) {

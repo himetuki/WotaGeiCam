@@ -769,7 +769,15 @@ export class MediaRepo {
     }
     const newPath: string = RenameSpec.newPathOf(clip.path, fileName);
     const newRelative: string = RenameSpec.newRelativePathOf(clip.relativePath, fileName);
-    if (fileIo.accessSync(newPath)) {
+    let targetExists: boolean = false;
+    try {
+      targetExists = fileIo.accessSync(newPath);
+    } catch (e) {
+      // accessSync 对不可达路径会抛：按「不存在」继续，rename 的真失败在下方统一报
+      Diag.w(TAG, `accessSync ${newPath} failed: ${e}`);
+      targetExists = false;
+    }
+    if (targetExists) {
       return '同名文件已存在';
     }
     try {

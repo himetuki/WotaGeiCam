@@ -49,3 +49,32 @@ test('毛玻璃_设置页开关与生产页下发', () => {
   assertTrue(cam.indexOf('lib.setFrostEnabled(this.settings.frostBlur);') >= 0,
     '生产页唯一复位点下发霜链开关');
 });
+
+test('对比页_镜像旋转与倍率角标在册', () => {
+  const cmp: string = sourceText('entry/src/main/ets/pages/Compare.ets');
+  assertTrue(cmp.indexOf('private mirrorL: boolean') >= 0, '左窗镜像态在册');
+  assertTrue(cmp.indexOf('private mirrorR: boolean') >= 0, '右窗镜像态在册');
+  assertTrue(cmp.indexOf('private rotateR: number') >= 0, '右窗旋转态在册');
+  assertTrue(cmp.indexOf("this.rotateR = (this.rotateR + 90) % 360;") >= 0, '四分之一圈循环');
+  assertTrue(cmp.indexOf('this.zoomL !== 1') >= 0 && cmp.indexOf('this.zoomR !== 1') >= 0,
+    '倍率角标只在非 1x 显示');
+  assertTrue(cmp.indexOf('mirror ? -zoom : zoom') >= 0, '镜像以显示变换实现');
+});
+
+test('监看参数_四可调项走设置真值且默认与上游一致', () => {
+  const settings: string = sourceText('entry/src/main/ets/pages/Settings.ets');
+  assertTrue(settings.indexOf("this.sliderRow('斑马阈值'") >= 0, '斑马阈值滑杆在册');
+  assertTrue(settings.indexOf("this.optionRow('斑马密度'") >= 0, '斑马密度在册');
+  assertTrue(settings.indexOf("this.sliderRow('峰值强度'") >= 0, '峰值强度滑杆在册');
+  assertTrue(settings.indexOf("this.optionRow('峰值颜色'") >= 0, '峰值颜色在册');
+  const store: string = sourceText('entry/src/main/ets/ui/SettingsStore.ets');
+  assertTrue(store.indexOf('zebraThresholdPct: number = 80;') >= 0, '阈值默认 80（上游）');
+  assertTrue(store.indexOf('zebraDensity: number = 2;') >= 0, '密度默认 2（上游）');
+  assertTrue(store.indexOf('peakingStrengthPct: number = 60;') >= 0, '强度默认 60（上游）');
+  assertTrue(store.indexOf('peakingColor: number = 4;') >= 0, '颜色默认 RED（上游）');
+  const cam: string = sourceText('entry/src/main/ets/pages/Camera.ets');
+  assertTrue(cam.indexOf('lib.setZebraParams(this.settings.zebraThresholdPct / 100, this.settings.zebraDensity);') >= 0,
+    '斑马参数下发走设置真值');
+  assertTrue(cam.indexOf('lib.setPeakingParams(this.settings.peakingStrengthPct / 100, this.settings.peakingColor);') >= 0,
+    '峰值参数下发走设置真值');
+});
