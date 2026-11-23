@@ -40,10 +40,15 @@ test('编码槽存在且由SyncEffect同源驱动', () => {
   assertTrue(cpp.indexOf('ProgramLocs g_encSlotLocs;') >= 0, '编码槽 program 必须存在');
   assertTrue(cpp.indexOf('SyncEncodeSlot(wantCurve)') >= 0,
     '编码槽必须由 SyncEffect 的同一份 wantCurve 驱动（两槽同源同帧）');
-  assertTrue(cpp.indexOf('BuildProgramLocs(WOTA_TEXTURE_VS, WOTA_CURVE_FS, g_encSlotLocs)') >= 0,
-    '编码槽只允许曲线变体（WOTA_CURVE_FS）——没有 zebra/peaking 变体');
-  assertFalse(cpp.indexOf('WotaZebraFragment') >= 0 &&
-    cpp.indexOf('WotaZebraFragment(g_encSlotLocs)') >= 0, '编码槽不得出现斑马变体');
+  // 2026-11-23 残影批：编码槽变体统一走 WotaSceneFragment（curve/denoise/echo 三维）；
+  // 仍不许斑马/峰值进入（监看叠加只上屏）。
+  const start: number = cpp.indexOf('void SyncEncodeSlot(');
+  const next: number = cpp.indexOf('void SyncEffect(', start);
+  const enc: string = start >= 0 ? cpp.substring(start, next > start ? next : start + 4000) : '';
+  assertTrue(enc.indexOf('WotaSceneFragment(curve, denoise, echo)') >= 0,
+    '编码槽只允许 scene 变体（curve/denoise/echo）');
+  assertTrue(enc.indexOf('WotaZebraFragment') < 0 && enc.indexOf('WotaPeakingFragment') < 0,
+    '编码槽不得出现斑马/峰值变体');
 });
 
 test('两条编码支路都吃编码槽', () => {

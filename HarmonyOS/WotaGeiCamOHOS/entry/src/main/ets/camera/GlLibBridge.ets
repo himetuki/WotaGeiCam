@@ -106,6 +106,17 @@ export function getGlowStatus(): string {
   return glLib.getGlowStatus();
 }
 
+/** 残影参数（域由 ArkTS sanitize；native 再钳一次） */
+export function setEchoParams(enabled: number, mode: number, multiplier: number, threshold: number,
+  gain: number, trailColorMode: number, trailColor: number, trailTol: number): void {
+  glLib.setEchoParams(enabled, mode, multiplier, threshold, gain, trailColorMode, trailColor, trailTol);
+}
+
+/** 'off' 或 'on:<broken>:<rtW>:<rtH>:<mode>:<multiplier>' */
+export function getEchoStatus(): string {
+  return glLib.getEchoStatus();
+}
+
 /** 0=关 / 1=完整核 / 2=轻量核（取值见 core/Denoise.ets 的 DENOISE_LEVEL_*） */
 export function setDenoiseLevel(level: number): void {
   glLib.setDenoiseLevel(level);

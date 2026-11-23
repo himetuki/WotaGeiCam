@@ -144,4 +144,21 @@ std::string WotaGlGetGlowStatus();
 /** 画面降噪档 0/1/2（0=关 1=完整核 2=轻量核；0 时槽键归零、旧变体由下一帧回收） */
 void WotaGlSetDenoiseLevel(int level);
 
+// ---------------------------------------------------------------- 残影（2026-11-23 批，上游 EchoChain.kt）
+
+/**
+ * 残影参数（上游 core/Echo.kt EchoParams 的 napi 形态）：
+ * enabled 0/1 进槽键；mode 0=保持亮度 1=提亮拖尾；multiplier 2..10；
+ * threshold/gain/trailTol 为域内浮点；trailColorMode 0..4；trailColor 为 ARGB。
+ * 开关从 OFF 打到 ON 时给停用链一次干净重试（人为动作，不是每帧重试）。
+ */
+void WotaGlSetEchoParams(int enabled, int mode, int multiplier, float threshold, float gain,
+    int trailColorMode, uint32_t trailColor, float trailTol);
+
+/**
+ * 残影状态串：`off` 或 `on:<broken0/1>:<rtW>:<rtH>:<mode>:<multiplier>`。
+ * rt 未建时为 0；链停用 broken=1（UI 显示"残影已停用"）。
+ */
+std::string WotaGlGetEchoStatus();
+
 #endif // WOTA_GL_RENDER_H

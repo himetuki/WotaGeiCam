@@ -61,6 +61,108 @@ static const std::string WOTA_GLOW_DECL =
     "    return c + glow * uGlowTint * (uGlowGain + uGlowAdd) * (uGlowBlend * n);\n"
     "}\n";
 
+/**
+ * 残影注入段（上游 Shaders.ECHO_DECL 逐 token）：varying + 5 颗 uniform + applyEcho。
+ * 只有槽键 echo=1 时才注入（关着时片元源码逐字不变——零代价口径）。
+ * 黑纹理兜底时两种模式都是恒等：max(c,0)=c，且 c+0·gain=c。
+ */
+static const std::string WOTA_ECHO_DECL =
+    "varying vec2 vUvEcho;\n"
+    "uniform sampler2D uEchoSrc;\n"
+    "uniform float uEchoMode;\n"
+    "uniform float uEchoGain;\n"
+    "uniform vec3 uEchoTint;\n"
+    "uniform float uEchoTintMode;\n"
+    "vec3 applyEcho(vec3 c, vec2 uv) {\n"
+    "    vec3 e = texture2D(uEchoSrc, uv).rgb;\n"
+    "    if (uEchoMode < 0.5) {\n"
+    "        return max(c, e);\n"
+    "    }\n"
+    "    if (uEchoTintMode > 0.5) {\n"
+    "        e *= (uEchoTintMode < 1.5) ? uEchoTint : (vec3(1.0) - uEchoTint);\n"
+    "    }\n"
+    "    return min(c + e * uEchoGain, vec3(1.0));\n"
+    "}\n";
+
+/**
+ * 残影版主 pass 顶点源（上游 TEXTURE_VS_GLOW_ECHO）：多输出恒等 `vUvEcho`。
+ * 累积面按 RT(q)=B(M·q) 写入，主 pass 在同一 aTexCoord 处取回才能逐像素对齐；
+ * 若乘矩阵会把历史每帧多转一次（2026-11-05 r44 真机缺陷）。
+ */
+static const char* WOTA_TEXTURE_VS_ECHO =
+    "attribute vec4 aPosition;\n"
+    "attribute vec2 aTexCoord;\n"
+    "uniform mat4 uTexMatrix;\n"
+    "uniform vec2 uFit;\n"
+    "varying vec2 vUv;\n"
+    "varying vec2 vUvGlow;\n"
+    "varying vec2 vUvEcho;\n"
+    "void main() {\n"
+    "    gl_Position = vec4(aPosition.xy * uFit, aPosition.zw);\n"
+    "    vUv = (uTexMatrix * vec4(aTexCoord, 0.0, 1.0)).xy;\n"
+    "    vUvGlow = aTexCoord;\n"
+    "    vUvEcho = aTexCoord;\n"
+    "}\n";
+
+/** 累积趟顶点源（上游 Shaders.TEXTURE_VS_ECHO）：vUv 乘矩阵采 OES，vUvEcho 恒等采上一枚累积面 */
+static const char* WOTA_ECHO_ACCUM_VS =
+    "attribute vec4 aPosition;\n"
+    "attribute vec2 aTexCoord;\n"
+    "uniform mat4 uTexMatrix;\n"
+    "varying vec2 vUv;\n"
+    "varying vec2 vUvEcho;\n"
+    "void main() {\n"
+    "    gl_Position = aPosition;\n"
+    "    vUv = (uTexMatrix * vec4(aTexCoord, 0.0, 1.0)).xy;\n"
+    "    vUvEcho = aTexCoord;\n"
+    "}\n";
+
+/**
+ * 累积趟片元源（上游 Shaders.ECHO_ACCUM_FS）：
+ * `cur` 取相机原帧（每帧只跑一次，吃处理后的帧就得先跑主 pass，零代价当场破产）；
+ * uEchoMode 0 = 保持亮度 max，1 = 高光加法（阈值 + 择/除色度门）。
+ */
+static const char* WOTA_ECHO_ACCUM_FS =
+    "#extension GL_OES_EGL_image_external : require\n"
+    "precision mediump float;\n"
+    "varying vec2 vUv;\n"
+    "varying vec2 vUvEcho;\n"
+    "uniform samplerExternalOES uFrame;\n"
+    "uniform sampler2D uEchoPrev;\n"
+    "uniform float uEchoDecay;\n"
+    "uniform float uEchoMode;\n"
+    "uniform float uEchoThreshold;\n"
+    "uniform vec3 uEchoTint;\n"
+    "uniform float uEchoMask;\n"
+    "uniform float uEchoTol;\n"
+    "void main() {\n"
+    "    vec3 c = texture2D(uFrame, vUv).rgb;\n"
+    "    vec3 prev = texture2D(uEchoPrev, vUvEcho).rgb * uEchoDecay;\n"
+    "    if (uEchoMode < 0.5) {\n"
+    "        gl_FragColor = vec4(max(c, prev), 1.0);\n"
+    "    } else {\n"
+    "        float luma = dot(c, vec3(0.299, 0.587, 0.114));\n"
+    "        float t = smoothstep(uEchoThreshold - 0.05, uEchoThreshold + 0.05, luma);\n"
+    "        if (uEchoMask > 0.5) {\n"
+    "            float peak = max(c.r, max(c.g, c.b));\n"
+    "            float tintPeak = max(uEchoTint.r, max(uEchoTint.g, uEchoTint.b));\n"
+    "            float sat = (peak - min(c.r, min(c.g, c.b))) / max(peak, 0.0001);\n"
+    "            float tintSat = (tintPeak - min(uEchoTint.r, min(uEchoTint.g, uEchoTint.b))) / max(tintPeak, 0.0001);\n"
+    "            float m;\n"
+    "            if (sat < 0.05 || tintSat < 0.05) {\n"
+    "                m = (sat < 0.05 && tintSat < 0.05) ? 1.0 : 0.0;\n"
+    "            } else {\n"
+    "                vec3 chroma = c / max(peak, 0.0001);\n"
+    "                vec3 tintChroma = uEchoTint / max(tintPeak, 0.0001);\n"
+    "                m = 1.0 - smoothstep(uEchoTol, uEchoTol + 0.1, length(chroma - tintChroma));\n"
+    "            }\n"
+    "            t = smoothstep(uEchoThreshold - 0.05, uEchoThreshold + 0.05, peak);\n"
+    "            t *= (uEchoMask < 1.5) ? m : 1.0 - m;\n"
+    "        }\n"
+    "        gl_FragColor = vec4(c * t + prev, 1.0);\n"
+    "    }\n"
+    "}\n";
+
 /** 上游 Shaders.PASS_THROUGH_FS（ES 1.00；#extension 必须是首条指令；终写包 applyGlow） */
 static const std::string WOTA_PASS_THROUGH_FS =
     std::string(
@@ -92,6 +194,38 @@ static const std::string WOTA_CURVE_FS =
     "void main() {\n"
     "    vec3 c = texture2D(uFrame, vUv).rgb;\n"
     "    gl_FragColor = vec4(applyGlow(applyCurve(c), vUvGlow), 1.0);\n"
+    "}\n";
+
+/** 残影开时的直通变体（echo 包在 Glow 外层：拖影作用于"已发光晕"的画面） */
+static const std::string WOTA_PASS_THROUGH_ECHO_FS =
+    std::string(
+        "#extension GL_OES_EGL_image_external : require\n"
+        "precision mediump float;\n"
+        "varying vec2 vUv;\n"
+        "uniform samplerExternalOES uFrame;\n") +
+    WOTA_GLOW_DECL + WOTA_ECHO_DECL +
+    "void main() {\n"
+    "    gl_FragColor = vec4(applyEcho(applyGlow(texture2D(uFrame, vUv).rgb, vUvGlow), vUvEcho), 1.0);\n"
+    "}\n";
+
+/** 残影开时的曲线变体（注入点与直通一一对应） */
+static const std::string WOTA_CURVE_ECHO_FS =
+    std::string(
+        "#extension GL_OES_EGL_image_external : require\n"
+        "precision mediump float;\n"
+        "varying vec2 vUv;\n"
+        "uniform samplerExternalOES uFrame;\n"
+        "uniform sampler2D uCurve;\n"
+        "vec3 applyCurve(vec3 c) {\n"
+        "    return vec3(\n"
+        "        texture2D(uCurve, vec2(c.r, 0.5)).r,\n"
+        "        texture2D(uCurve, vec2(c.g, 0.5)).g,\n"
+        "        texture2D(uCurve, vec2(c.b, 0.5)).b);\n"
+        "}\n") +
+    WOTA_GLOW_DECL + WOTA_ECHO_DECL +
+    "void main() {\n"
+    "    vec3 c = texture2D(uFrame, vUv).rgb;\n"
+    "    gl_FragColor = vec4(applyEcho(applyGlow(applyCurve(c), vUvGlow), vUvEcho), 1.0);\n"
     "}\n";
 
 /**
@@ -252,7 +386,7 @@ static std::string WotaBilateralDecl(bool lite, const char* texelUniform)
  * 上游 Shaders.BILATERAL_FS / BILATERAL_LITE_FS / BILATERAL_CURVE_FS / BILATERAL_LITE_CURVE_FS：
  * 先降噪再查曲线表；终写包 applyGlow（与 scene 支路的注入点同一种形态）。
  */
-static std::string WotaBilateralFragment(bool curveOn, bool lite)
+static std::string WotaBilateralFragment(bool curveOn, bool lite, bool echoOn = false)
 {
     std::string src =
         "#extension GL_OES_EGL_image_external : require\n"
@@ -264,16 +398,27 @@ static std::string WotaBilateralFragment(bool curveOn, bool lite)
     }
     src += WotaBilateralDecl(lite, "uTexel");
     src += WOTA_GLOW_DECL;
+    if (echoOn) {
+        src += WOTA_ECHO_DECL;
+    }
     src +=
         "void main() {\n"
-        "    gl_FragColor = vec4(applyGlow(";
+        "    gl_FragColor = vec4(";
+    if (echoOn) {
+        src += "applyEcho(";
+    }
+    src += "applyGlow(";
     if (curveOn) {
         src += "applyCurve(bilateral(vUv))";
     } else {
         src += "bilateral(vUv)";
     }
+    src += ", vUvGlow)";
+    if (echoOn) {
+        src += ", vUvEcho)";
+    }
     src +=
-        ", vUvGlow), 1.0);\n"
+        ", 1.0);\n"
         "}\n";
     return src;
 }
@@ -283,12 +428,15 @@ static std::string WotaBilateralFragment(bool curveOn, bool lite)
  * denoise=关时回落上游两枚常量 WOTA_PASS_THROUGH_FS / WOTA_CURVE_FS（源码逐字同一份），
  * 开时按 full/lite 走 BILATERAL*_FS 的生成器。
  */
-static std::string WotaSceneFragment(bool curveOn, int denoise)
+static std::string WotaSceneFragment(bool curveOn, int denoise, bool echoOn = false)
 {
     if (denoise == WOTA_DENOISE_OFF) {
+        if (echoOn) {
+            return curveOn ? WOTA_CURVE_ECHO_FS : WOTA_PASS_THROUGH_ECHO_FS;
+        }
         return curveOn ? WOTA_CURVE_FS : WOTA_PASS_THROUGH_FS;
     }
-    return WotaBilateralFragment(curveOn, denoise == WOTA_DENOISE_LITE);
+    return WotaBilateralFragment(curveOn, denoise == WOTA_DENOISE_LITE, echoOn);
 }
 
 /**
@@ -298,7 +446,7 @@ static std::string WotaSceneFragment(bool curveOn, int denoise)
  * 降噪同样先于亮度判定（判读工具看的是「所见」的噪声水平）；**条纹分支原样输出、不包 Glow**，
  * 亮度判定仍用 pre-Glow 的 c（上游 glowFragment 的 ZEBRA 注入点：只包 else 分支）。
  */
-static std::string WotaZebraFragment(bool curveOn, int denoise = WOTA_DENOISE_OFF)
+static std::string WotaZebraFragment(bool curveOn, int denoise = WOTA_DENOISE_OFF, bool echoOn = false)
 {
     std::string src =
         "#extension GL_OES_EGL_image_external : require\n"
@@ -315,6 +463,9 @@ static std::string WotaZebraFragment(bool curveOn, int denoise = WOTA_DENOISE_OF
         src += WotaBilateralDecl(denoise == WOTA_DENOISE_LITE, "uTexel");
     }
     src += WOTA_GLOW_DECL;
+    if (echoOn) {
+        src += WOTA_ECHO_DECL;
+    }
     src +=
         "float lumaOf(vec3 c) {\n"
         "    return dot(c, vec3(0.299, 0.587, 0.114));\n"
@@ -334,7 +485,16 @@ static std::string WotaZebraFragment(bool curveOn, int denoise = WOTA_DENOISE_OF
         "    if (luma > uThreshold) {\n"
         "        gl_FragColor = vec4(texture2D(uStripe, fract(vUv * uTile)).rgb, 1.0);\n"
         "    } else {\n"
-        "        gl_FragColor = vec4(applyGlow(c, vUvGlow), 1.0);\n"
+        "        gl_FragColor = vec4(";
+    if (echoOn) {
+        src += "applyEcho(";
+    }
+    src += "applyGlow(c, vUvGlow)";
+    if (echoOn) {
+        src += ", vUvEcho)";
+    }
+    src +=
+        ", 1.0);\n"
         "    }\n"
         "}\n";
     return src;
@@ -348,7 +508,8 @@ static std::string WotaZebraFragment(bool curveOn, int denoise = WOTA_DENOISE_OF
  * 走 uDenoiseTexel**——uTexel 在这里是峰值自己的邻域步长，两者同场不能共用一颗 uniform。
  * 描边色不被光晕染色：Glow 只包 mix 的 c（上游 glowFragment 的 PEAKING 注入点）。
  */
-static std::string WotaPeakingFragment(bool curveOn, int denoise = WOTA_DENOISE_OFF)
+static std::string WotaPeakingFragment(bool curveOn, int denoise = WOTA_DENOISE_OFF,
+    bool echoOn = false)
 {
     std::string src =
         "#extension GL_OES_EGL_image_external : require\n"
@@ -365,6 +526,9 @@ static std::string WotaPeakingFragment(bool curveOn, int denoise = WOTA_DENOISE_
         src += WotaBilateralDecl(denoise == WOTA_DENOISE_LITE, "uDenoiseTexel");
     }
     src += WOTA_GLOW_DECL;
+    if (echoOn) {
+        src += WOTA_ECHO_DECL;
+    }
     src +=
         "float lumaOf(vec3 c) {\n"
         "    return dot(c, vec3(0.299, 0.587, 0.114));\n"
@@ -390,7 +554,16 @@ static std::string WotaPeakingFragment(bool curveOn, int denoise = WOTA_DENOISE_
         "    float edge = max(gx, gy) + 0.5 * min(gx, gy);\n"
         "    // 0.08 的过渡带避免描边边缘成锯齿硬切；上界恒大于下界，smoothstep 不会退化\n"
         "    float paint = smoothstep(uStrength, uStrength + 0.08, edge);\n"
-        "    gl_FragColor = vec4(mix(applyGlow(c, vUvGlow), uColor, paint), 1.0);\n"
+        "    gl_FragColor = vec4(mix(";
+    if (echoOn) {
+        src += "applyEcho(";
+    }
+    src += "applyGlow(c, vUvGlow)";
+    if (echoOn) {
+        src += ", vUvEcho)";
+    }
+    src +=
+        ", uColor, paint), 1.0);\n"
         "}\n";
     return src;
 }

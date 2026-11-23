@@ -345,6 +345,47 @@ static napi_value GetGlowStatus(napi_env env, napi_callback_info info)
     return result;
 }
 
+// ---------------------------------------------------------------- 残影（2026-11-23 批）
+
+/** 残影参数：enabled 0/1、mode 0/1、multiplier 2..10、trailColorMode 0..4、trailColor ARGB */
+static napi_value SetEchoParams(napi_env env, napi_callback_info info)
+{
+    size_t argc = 8;
+    napi_value argv[8] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+    napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+    int32_t enabled = 0;
+    int32_t mode = 0;
+    int32_t multiplier = 2;
+    double threshold = 0.9;
+    double gain = 1.0;
+    int32_t trailColorMode = 0;
+    uint32_t trailColor = 0xFFFFFFFFu;
+    double trailTol = 0.3;
+    if (argc >= 8) {
+        napi_get_value_int32(env, argv[0], &enabled);
+        napi_get_value_int32(env, argv[1], &mode);
+        napi_get_value_int32(env, argv[2], &multiplier);
+        napi_get_value_double(env, argv[3], &threshold);
+        napi_get_value_double(env, argv[4], &gain);
+        napi_get_value_int32(env, argv[5], &trailColorMode);
+        napi_get_value_uint32(env, argv[6], &trailColor);
+        napi_get_value_double(env, argv[7], &trailTol);
+    }
+    WotaGlSetEchoParams(enabled, mode, multiplier, static_cast<float>(threshold),
+        static_cast<float>(gain), trailColorMode, trailColor, static_cast<float>(trailTol));
+    return nullptr;
+}
+
+/** 残影状态串：off 或 on:<broken0/1>:<rtW>:<rtH>:<mode>:<multiplier> */
+static napi_value GetEchoStatus(napi_env env, napi_callback_info info)
+{
+    (void)info;
+    std::string status = WotaGlGetEchoStatus();
+    napi_value result = nullptr;
+    napi_create_string_utf8(env, status.c_str(), status.size(), &result);
+    return result;
+}
+
 /** 画面降噪档：0=关 / 1=完整核（9 采样）/ 2=轻量核（5 采样）；0 时槽键归零、下一帧回收变体 */
 static napi_value SetDenoiseLevel(napi_env env, napi_callback_info info)
 {
@@ -780,6 +821,8 @@ static napi_value Init(napi_env env, napi_value exports)
         {"setFrostEnabled", nullptr, SetFrostEnabled, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setGlowParams", nullptr, SetGlowParams, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"getGlowStatus", nullptr, GetGlowStatus, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"setEchoParams", nullptr, SetEchoParams, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"getEchoStatus", nullptr, GetEchoStatus, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"pushAudioPcm", nullptr, PushAudioPcm, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setDenoiseLevel", nullptr, SetDenoiseLevel, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"startGpuRecord", nullptr, StartGpuRecord, nullptr, nullptr, nullptr, napi_default, nullptr},

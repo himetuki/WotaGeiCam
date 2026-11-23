@@ -108,6 +108,9 @@ import { CurvePopup } from '../ui/CurvePopup';
 import { GlowPanel } from '../ui/GlowPanel';
 import { GlowStore } from '../ui/GlowStore';
 import { GLOW_DEFAULT, GlowNoteKey, GlowParams, GlowStatus, glowStatusNote } from '../core/Glow';
+import { ECHO_DEFAULT, EchoParams, EchoStatus, echoStatusNote } from '../core/Echo';
+import { EchoPanel } from '../ui/EchoPanel';
+import { EchoStore } from '../ui/EchoStore';
 import { DENOISE_LEVEL_FULL, DENOISE_LEVEL_LITE, DENOISE_LEVEL_OFF, denoiseKernelLite } from '../core/Denoise';
 import { ToneParams, TONE_DEFAULT, applyToneToLut } from '../core/Tone';
 import { ToneStore } from '../ui/ToneStore';
@@ -143,6 +146,10 @@ interface GlLibApi extends GlRecordLib {
   setGlowParams: (enabled: number, threshold: number, soft: number, width: number, gain: number,
     add: number, freq: number, blend: number, tint: number, colorOnly: number) => void;
   getGlowStatus: () => string;
+  /** 残影：参数八连发 + 状态串（'off' | 'on:broken:rtW:rtH:mode:multiplier'） */
+  setEchoParams: (enabled: number, mode: number, multiplier: number, threshold: number,
+    gain: number, trailColorMode: number, trailColor: number, trailTol: number) => void;
+  getEchoStatus: () => string;
   /** 画面降噪核档位：0 关 / 1 完整核 / 2 轻量核（台侧按负载分档，见 core/Denoise.ets） */
   setDenoiseLevel: (level: number) => void;
 }
@@ -475,6 +482,10 @@ struct CameraPage {
   /** 渲染链真在跑（getGlowStatus 非 off 且 !broken）：GlowPanel 底部注记的唯一判据 */
   @State glowChainActive: boolean = false;
   @State glowOpen: boolean = false;
+  /** 残影参数（EchoPanel 提交 → EchoStore 落盘 + native setEchoParams 下发） */
+  @State echoParams: EchoParams = ECHO_DEFAULT;
+  @State echoStatusText: string = '';
+  @State echoOpen: boolean = false;
   /** 色调参数（TonePanel 提交 → ToneStore 落盘；LUT 合成在 applyCurve 唯一出口） */
   @State toneParams: ToneParams = TONE_DEFAULT;
   @State toneSel: boolean = false;
@@ -569,6 +580,8 @@ struct CameraPage {
   private pillAnchor: PillRect = { left: 0, top: 0, right: 0, bottom: 0 };
   /** 光晕面板锚点（pill_glow 的窗口矩形） */
   private glowAnchor: PillRect = { left: 0, top: 0, right: 0, bottom: 0 };
+  /** 残影面板锚点（pill_echo 的窗口矩形） */
+  private echoAnchor: PillRect = { left: 0, top: 0, right: 0, bottom: 0 };
   /** 顶栏第二行读数（参数流驱动，subscribe 里重算） */
   @State rowShutter: string = '-';
   @State rowIso: string = '-';
@@ -596,7 +609,7 @@ struct CameraPage {
   @State safeLeft: number = 0;
   @State safeRight: number = 0;
   /** 竖屏 Dock 第二行：既有 5 颗 + 末尾闪光（6 颗 layoutWeight 均分；2026-10-28） */
-  private dockRow2Keys: Array<string> = HudSpec.DOCK_ROW2.concat(['flash']);
+  private dockRow2Keys: Array<string> = HudSpec.DOCK_ROW2.concat(['flash', 'echo']);
 
   aboutToAppear(): void {
     this.disposed = false;
@@ -734,6 +747,9 @@ struct CameraPage {
     // 回读后立即下发一次（页面往返不改光晕值也要把 native 侧对齐到盘上真值）
     this.applyGlowParams(this.glowParams);
     this.refreshGlowStatus();
+    // 残影与光晕同族：回读盘上真值并下发（面板提交即存；冷启见下方 initNativeParams）
+    this.echoParams = EchoStore.load(ctx);
+    this.applyEchoParams(this.echoParams);
     this.toneParams = ToneStore.load(ctx);
     SettingsStore.load(ctx).then((s: CameraSettings): void => {
       if (this.disposed || !this.pageVisible || this.recording) {
@@ -902,6 +918,8 @@ struct CameraPage {
       this.glowParams = GlowStore.load(ctx);
       // 冷启回读后下发一次（native 尚未装载时是空操作，装载后 initNativeParams 再补一次）
       this.applyGlowParams(this.glowParams);
+      this.echoParams = EchoStore.load(ctx);
+      this.applyEchoParams(this.echoParams);
       this.toneParams = ToneStore.load(ctx);
       // 冷启恢复（本批 I）：24 键白名单灌进参数总线（只写 value，range/enabled/exact 不动）；
       // 机型域钳制仍由起镜后的 applyAbility 收口，本处不绕开。恢复值不是用户动作，
@@ -1389,6 +1407,66 @@ struct CameraPage {
 
   private closeGlow(): void {
     this.glowOpen = false;
+  }
+
+  /** 残影参数下发（EchoParams 字段 → native 八参，顺序逐字；enum 转数值域） */
+  private applyEchoParams(p: EchoParams): void {
+    const lib: GlLibApi | undefined = this.glLib;
+    if (lib === undefined) {
+      return;
+    }
+    const s: EchoParams = p.sanitize();
+    try {
+      lib.setEchoParams(s.enabled ? 1 : 0, s.mode, s.multiplier, s.threshold, s.gain,
+        s.trailColorMode, s.trailColor, s.trailTol);
+    } catch (e) {
+      Diag.w(WOTA_RECORD_TAG, `setEchoParams failed: ${e}`);
+    }
+  }
+
+  /** 残影运行期状态（状态定时器 500ms 节流调用；停用/DIRECT 显示一句，正常为空） */
+  private refreshEchoStatus(): void {
+    const lib: GlLibApi | undefined = this.glLib;
+    let raw: string = '';
+    if (lib !== undefined) {
+      try {
+        raw = lib.getEchoStatus();
+      } catch (e) {
+        raw = '';
+      }
+    }
+    let st: EchoStatus | undefined = undefined;
+    if (raw.startsWith('on:')) {
+      const parts: Array<string> = raw.substring(3).split(':');
+      st = new EchoStatus(parts.length >= 2 && parts[0] !== '1',
+        this.echoParams.enabled, parts.length >= 1 && parts[0] === '1');
+    }
+    const text: string = echoStatusNote(st, this.echoParams.enabled, true);
+    if (this.echoStatusText !== text) {
+      this.echoStatusText = text;
+    }
+  }
+
+  /** 残影面板：量取「残」芯片的窗口矩形做锚点；量不到走 PillPopup 底贴屏回退 */
+  private openEcho(): void {
+    this.echoAnchor = { left: 0, top: 0, right: 0, bottom: 0 };
+    try {
+      const info = this.getUIContext().getComponentUtils().getRectangleById(this.pillAnchorId('echo'));
+      this.echoAnchor = {
+        left: info.windowOffset.x,
+        top: info.windowOffset.y,
+        right: info.windowOffset.x + info.size.width,
+        bottom: info.windowOffset.y + info.size.height
+      };
+    } catch (e) {
+      // 锚点量取失败：保持零矩形，PillPopup 回退底贴屏
+    }
+    this.echoOpen = true;
+    this.refreshEchoStatus();
+  }
+
+  private closeEcho(): void {
+    this.echoOpen = false;
   }
 
   /** 色调面板：量取左侧「色调」芯片的窗口矩形做锚点；量不到走 PillPopup 底贴屏回退 */
@@ -2372,8 +2450,10 @@ struct CameraPage {
       // 追赶轮：native 侧参数复位点一并把光晕/降噪的真值推过去（起镜成功与 native 装载后
       // 都会走到这里；两条链路各自失败只记日志，不影响 LUT/效果）
       this.applyGlowParams(this.glowParams);
+      this.applyEchoParams(this.echoParams);
       this.applyDenoiseLevel();
       this.refreshGlowStatus();
+      this.refreshEchoStatus();
     } catch (e) {
     }
   }
@@ -2405,6 +2485,7 @@ struct CameraPage {
       if (now - this.lastGlowStatusMs >= GLOW_STATUS_INTERVAL_MS) {
         this.lastGlowStatusMs = now;
         this.refreshGlowStatus();
+        this.refreshEchoStatus();
       }
       if (now - this.lastReadoutMs >= 2000) {
         this.lastReadoutMs = now;
@@ -2926,6 +3007,9 @@ struct CameraPage {
     if (key === 'flash') {
       return '闪光';
     }
+    if (key === 'echo') {
+      return '残影';
+    }
     if (key === 'bitrate') {
       return '码率';
     }
@@ -2960,6 +3044,9 @@ struct CameraPage {
     }
     if (key === 'flash') {
       return this.flashOn ? '常亮' : '关';
+    }
+    if (key === 'echo') {
+      return this.echoParams.enabled ? `${this.echoParams.multiplier}×` : '关';
     }
     if (key === 'bitrate') {
       return this.readoutStripValue(HudItem.BITRATE);
@@ -3017,6 +3104,10 @@ struct CameraPage {
     }
     if (key === 'bitrate') {
       this.openPill('bitrate', PILL_BITRATE_ID);
+      return;
+    }
+    if (key === 'echo') {
+      this.openEcho();
       return;
     }
     this.openPill(key, `pill_${key}`);
@@ -4023,6 +4114,18 @@ struct CameraPage {
               })
             }
             .id(this.pillAnchorId('tone'))
+            // 残影（R2 高光拖影，2026-11-23）：scene layer，进成片；与光晕/色调同族入口
+            Row() {
+              LandTag({
+                label: '残影',
+                accent: this.echoParams.enabled,
+                tagWidth: 62,
+                onTap: (): void => {
+                  this.openEcho();
+                }
+              })
+            }
+            .id(this.pillAnchorId('echo'))
           }
           .width(LAND_SIDE_PANEL_W)
           .padding({ top: 12, bottom: 12, left: 8, right: 8 })
@@ -4610,6 +4713,26 @@ struct CameraPage {
             }
             this.applyGlowParams(p);
             this.refreshGlowStatus();
+          }
+        })
+      }
+      // 残影面板：提交即落盘 + setEchoParams 下发；状态行吃 getEchoStatus 真值（500ms 刷新）
+      if (this.echoOpen) {
+        EchoPanel({
+          anchor: this.echoAnchor,
+          echo: this.echoParams,
+          statusText: this.echoStatusText,
+          onClose: (): void => {
+            this.closeEcho();
+          },
+          onCommit: (p: EchoParams): void => {
+            this.echoParams = p;
+            const ctx: common.Context | undefined = this.ctx;
+            if (ctx !== undefined) {
+              EchoStore.save(ctx, p);
+            }
+            this.applyEchoParams(p);
+            this.refreshEchoStatus();
           }
         })
       }

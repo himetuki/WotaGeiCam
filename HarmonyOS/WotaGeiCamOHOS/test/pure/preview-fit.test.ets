@@ -127,9 +127,9 @@ test('点按_矩形不可用时与旧行为逐字相同', () => {
 
 test('接线_上屏收缩_native侧uFit', () => {
   const sh: string = sourceText('entry/src/main/cpp/shaders.h');
-  assertTrue(sh.indexOf('uniform vec2 uFit;') >= 0, '两个四边形 VS 必须有 uFit');
-  assertEq((sh.match(/gl_Position = vec4\(aPosition\.xy \* uFit, aPosition\.zw\);/g) ?? []).length, 2,
-    'TEXTURE_VS 与 FROST_QUAD_VS 都乘 uFit');
+  assertTrue(sh.indexOf('uniform vec2 uFit;') >= 0, '两块上屏四边形 VS 必须有 uFit');
+  assertEq((sh.match(/gl_Position = vec4\(aPosition\.xy \* uFit, aPosition\.zw\);/g) ?? []).length, 3,
+    'TEXTURE_VS / TEXTURE_VS_ECHO / FROST_QUAD_VS 都乘 uFit（累积趟是离屏全幅，不吃）');
   const gl: string = sourceText('entry/src/main/cpp/gl_render.cpp');
   assertTrue(gl.indexOf('float g_fitX = 1.0f;') >= 0 && gl.indexOf('float g_fitY = 1.0f;') >= 0,
     '默认必须 1,1（未下发时与旧行为逐字相同）');

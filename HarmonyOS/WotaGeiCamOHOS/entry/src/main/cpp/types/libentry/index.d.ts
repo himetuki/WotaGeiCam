@@ -37,6 +37,17 @@ export const setFrostEnabled: (on: boolean) => void;
 export const setGlowParams: (enabled: number, threshold: number, soft: number, width: number,
   gain: number, add: number, freq: number, blend: number, tint: number, colorOnly: number) => void;
 export const getGlowStatus: () => string;
+/**
+ * 残影（2026-11-23 批，上游 core/Echo.kt + camera/EchoChain.kt）：
+ * - setEchoParams：enabled 0/1；mode 0=保持亮度 max / 1=提亮拖尾；
+ *   multiplier 2..10（k=0.5^(1/(N−1))）；threshold 0.6..1.0；gain 0..2；
+ *   trailColorMode 0=OFF/1=ADD/2=SUBTRACT/3=ONLY/4=EXCEPT；trailColor ARGB；trailTol 0.05..0.8。
+ *   native 侧越域钳制；开关 OFF→ON 给停用链一次干净重试。
+ * - getEchoStatus：`off`，或 `on:<broken0/1>:<rtW>:<rtH>:<mode>:<multiplier>`。
+ */
+export const setEchoParams: (enabled: number, mode: number, multiplier: number, threshold: number,
+  gain: number, trailColorMode: number, trailColor: number, trailTol: number) => void;
+export const getEchoStatus: () => string;
 /** 录制音轨 PCM 喂入（S16LE 交织 48k 立体声）；''=已接收，非空=拒绝原因 */
 export const pushAudioPcm: (pcm: ArrayBuffer) => string;
 export const setDenoiseLevel: (level: number) => void;

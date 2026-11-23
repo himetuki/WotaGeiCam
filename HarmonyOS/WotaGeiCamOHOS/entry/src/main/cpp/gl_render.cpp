@@ -59,6 +59,11 @@ constexpr int kEffectPeaking = 2;
 // ---- 2026-10-28 Glow/降噪批：上游 Shaders.kt / core/Glow.kt / core/Denoise.kt 的常量口径 ----
 /** Glow 图的取样单元（与既有 0=OES / 1=条纹 / 2=曲线错开；ES2 保证 MAX_TEXTURE_IMAGE_UNITS ≥ 8） */
 constexpr int kGlowSrcUnit = 5;
+/** 残影累积面：主 pass 的 uEchoSrc 用 7 号；累积趟内部的上一枚累积面用 6 号 */
+constexpr int kEchoSrcUnit = 7;
+constexpr int kEchoPrevUnit = 6;
+/** 连续这么多帧 GL 报错就整条残影链停用（上游 EchoChain.ECHO_MAX_ERROR_STREAK） */
+constexpr int kEchoMaxErrorStreak = 8;
 /** 连续这么多帧 GL 报错就整条 Glow 链停用（上游 GlowBlurChain.GLOW_MAX_ERROR_STREAK） */
 constexpr int kGlowMaxErrorStreak = 8;
 /** 判档帧率未知时的兜底（上游 glowStatus 的「还没绑定编码面时帧率按 30 估」） */
@@ -250,6 +255,12 @@ struct ProgramLocs {
     GLint uGlowFreq = -1;
     GLint uGlowBlend = -1;
     GLint uGlowTint = -1;
+    // 2026-11-23 残影批：主 pass 的 Echo 段（槽键 echo=1 才在源码里，关着时全 -1）
+    GLint uEchoSrc = -1;
+    GLint uEchoMode = -1;
+    GLint uEchoGain = -1;
+    GLint uEchoTint = -1;
+    GLint uEchoTintMode = -1;
 };
 ProgramLocs g_passLocs;   // 直通（链接失败即无画面，永不删除）
 ProgramLocs g_slotLocs;   // 上屏效果槽（曲线/斑马/峰值之一）
@@ -260,12 +271,15 @@ bool g_slotCurve = false;
  * 记**实际编出来**的档（回退链降档后可能与请求不同）；编码槽同理独立一份。
  */
 int g_slotDenoise = WOTA_DENOISE_OFF;
+/** 上屏槽的残影开关（槽键第四维，2026-11-23；实际编出来的档，回退链可降为 false） */
+bool g_slotEcho = false;
 // 编码槽（上游 46d8d91 双 program 槽的 OHOS 对应物）：**成片支路恒 NONE**——监看叠加
 // （斑马/峰值）绝不进成片（产品裁决「监看叠加只上屏」）；曲线是创作观感、降噪是成片处理，两槽都带。
 // 槽位不进键：编码槽只有 curve/denoise 两个自由度，跟随上屏请求。
 ProgramLocs g_encSlotLocs;
 bool g_encSlotCurve = false;
 int g_encSlotDenoise = WOTA_DENOISE_OFF;
+bool g_encSlotEcho = false;
 
 // ---- 2026-10-28 Glow/降噪批：参数与共享资源（scene layer，两槽共享同一张 glowTex）----
 /**
@@ -307,6 +321,52 @@ int g_glowErrorStreak = 0;
 int g_glowMaxEdge = 0;
 bool g_glowLastClamped = false;
 int g_glowScaleLogged = 0;
+
+// ---- 2026-11-23 残影批：Echo 参数与乒乓累积面（scene layer，两槽共享同一张结果面）----
+/**
+ * Echo 参数（上游 core/Echo.kt EchoParams 的 napi 侧形态，域已由 ArkTS sanitize）。
+ * 开关进槽键（换开关 = 换 program）；形状参数只换 uniform。
+ */
+struct EchoParams {
+    bool enabled = false;
+    int mode = 0;              // 0=KEEP_BRIGHTNESS 1=TRAIL
+    int multiplier = 2;        // 2..10
+    float threshold = 0.9f;
+    float gain = 1.0f;
+    int trailColorMode = 0;    // 0=OFF 1=ADD 2=SUBTRACT 3=ONLY 4=EXCEPT
+    uint32_t trailColor = 0xFFFFFFFFu;
+    float trailTol = 0.3f;
+};
+EchoParams g_echoParams;
+/** 本帧可采样的累积面（0 = 未就绪/停用，主 pass 绑 1×1 黑纹理；两模式对黑都是恒等） */
+GLuint g_echoFrameTex = 0;
+// 乒乓累积面（写读不同体，不构成 feedback loop）
+GLuint g_echoAccTex[2] = {0, 0};
+GLuint g_echoAccFbo[2] = {0, 0};
+int g_echoAccIdx = 0;
+int g_echoW = 0;
+int g_echoH = 0;
+bool g_echoBroken = false;
+int g_echoErrorStreak = 0;
+int g_echoMaxEdge = 0;
+/** 暂停/尺寸/方向变化时清面：旧朝向/旧模式的历史不许拖进新画面 */
+int g_echoGeomKey = -1;
+int g_echoModeKey = -1;
+/** 开关从 OFF 打到 ON 的一次性复位（旧历史不继承） */
+bool g_echoWasEnabled = false;
+// 累积趟 program 与 location（建一次，开关关着不建）
+GLuint g_echoAccumProgram = 0;
+GLint g_echoAPos = -1;
+GLint g_echoATex = -1;
+GLint g_echoUTexMatrix = -1;
+GLint g_echoUFrame = -1;
+GLint g_echoUPrev = -1;
+GLint g_echoUDecay = -1;
+GLint g_echoUMode = -1;
+GLint g_echoUThreshold = -1;
+GLint g_echoUTint = -1;
+GLint g_echoUMask = -1;
+GLint g_echoUTol = -1;
 
 // ---- 直方图采样（上游 f31d18c 的 OHOS 对应物：RGB 曲线框背景，调曲线参考用）----
 // 数据路：上屏帧绘制后 250ms 一拍把当前帧经**当前 program**（上屏槽 ⇒ 曲线输出后的画面，
@@ -586,6 +646,12 @@ void FetchLocations(ProgramLocs& locs)
     locs.uGlowFreq = glGetUniformLocation(locs.program, "uGlowFreq");
     locs.uGlowBlend = glGetUniformLocation(locs.program, "uGlowBlend");
     locs.uGlowTint = glGetUniformLocation(locs.program, "uGlowTint");
+    // 2026-11-23 残影批：主 pass 的 Echo 段（关着时源码无这些 uniform，取回 -1）
+    locs.uEchoSrc = glGetUniformLocation(locs.program, "uEchoSrc");
+    locs.uEchoMode = glGetUniformLocation(locs.program, "uEchoMode");
+    locs.uEchoGain = glGetUniformLocation(locs.program, "uEchoGain");
+    locs.uEchoTint = glGetUniformLocation(locs.program, "uEchoTint");
+    locs.uEchoTintMode = glGetUniformLocation(locs.program, "uEchoTintMode");
 }
 
 /** 编译+链接一组 VS/FS 到指定槽；失败打印 info log 返回 false */
@@ -862,6 +928,54 @@ void UnbindGlowUnit()
 }
 
 /**
+ * Echo 段 uniform（2026-11-23 残影批）：
+ * 帧结果未就绪/关着时绑 1×1 黑纹理——max(c,黑)=c 且 c+0·gain=c，两模式都是恒等；
+ * 不为它切 program（关着时源码里根本无该段，location=-1 全跳过）。
+ */
+void BindEchoUniforms(const ProgramLocs& locs)
+{
+    const GLuint tex = (g_echoParams.enabled && g_echoFrameTex != 0)
+        ? g_echoFrameTex : g_glowBlackTex;
+    glActiveTexture(GL_TEXTURE0 + kEchoSrcUnit);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    if (locs.uEchoSrc >= 0) {
+        glUniform1i(locs.uEchoSrc, kEchoSrcUnit);
+    }
+    if (locs.uEchoMode >= 0) {
+        glUniform1f(locs.uEchoMode, g_echoParams.mode == 0 ? 0.0f : 1.0f);
+    }
+    // KB 档 gain 必须 0？不需要：KB 分支只走 max(c,e)，不读 gain；TRAIL 才读。
+    if (locs.uEchoGain >= 0) {
+        glUniform1f(locs.uEchoGain, g_echoParams.mode == 0 ? 1.0f : g_echoParams.gain);
+    }
+    float tint[3] = {1.0f, 1.0f, 1.0f};
+    GlowRgbOf(g_echoParams.trailColor, tint);
+    if (locs.uEchoTint >= 0) {
+        glUniform3f(locs.uEchoTint, tint[0], tint[1], tint[2]);
+    }
+    if (locs.uEchoTintMode >= 0) {
+        int tintMode = 0;
+        if (g_echoParams.mode != 0) {
+            if (g_echoParams.trailColorMode == 1) {
+                tintMode = 1;
+            } else if (g_echoParams.trailColorMode == 2) {
+                tintMode = 2;
+            }
+        }
+        glUniform1f(locs.uEchoTintMode, static_cast<float>(tintMode));
+    }
+    glActiveTexture(GL_TEXTURE0);
+}
+
+/** 画完把 7 号单元上的累积面摘下来（下一帧链要往乒乓面里画，同 Glow 的防 feedback 保险） */
+void UnbindEchoUnit()
+{
+    glActiveTexture(GL_TEXTURE0 + kEchoSrcUnit);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE0);
+}
+
+/**
  * 编码槽同步（上游 46d8d91「成片支路恒 NONE」的 OHOS 对应物）：编码支路 program 的
  * 自由度是 (curve, denoise)——effect 恒 NONE（斑马/峰值是监看叠加，绝不进成片）。
  * wantCurve 与上屏同源（同一份曲线纹理门控结果）；降噪档读全局 g_denoiseLevel（槽键第三维）。
@@ -871,41 +985,50 @@ void UnbindGlowUnit()
 void SyncEncodeSlot(bool wantCurve)
 {
     const int wantDenoise = g_denoiseLevel;
+    const bool wantEcho = g_echoParams.enabled;
     if (g_encSlotLocs.program != 0 && wantCurve == g_encSlotCurve &&
-        wantDenoise == g_encSlotDenoise) {
+        wantDenoise == g_encSlotDenoise && wantEcho == g_encSlotEcho) {
         return;
     }
     DeleteProgramLocs(g_encSlotLocs);
     g_encSlotCurve = false;
     g_encSlotDenoise = WOTA_DENOISE_OFF;
-    if (!wantCurve && wantDenoise == WOTA_DENOISE_OFF) {
+    g_encSlotEcho = false;
+    if (!wantCurve && wantDenoise == WOTA_DENOISE_OFF && !wantEcho) {
         return; // 直通（g_passLocs 常驻）
     }
     bool curve = wantCurve;
     int denoise = wantDenoise;
-    bool built = false;
-    if (denoise == WOTA_DENOISE_OFF) {
-        // 无降噪：保持曲线单变体（WOTA_CURVE_FS）——成片最常见档，源码与上游逐字同一份
-        built = BuildProgramLocs(WOTA_TEXTURE_VS, WOTA_CURVE_FS, g_encSlotLocs);
-    } else {
-        built = BuildProgramLocs(WOTA_TEXTURE_VS, WotaSceneFragment(curve, denoise), g_encSlotLocs);
-        if (!built) {
-            // 降噪变体整体编不出来（个别驱动的循环/数组限制）：退无降噪档，曲线保留
-            OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
-                "encode slot denoise failed, retry without denoise");
-            denoise = WOTA_DENOISE_OFF;
-            built = BuildProgramLocs(WOTA_TEXTURE_VS, WotaSceneFragment(curve, denoise), g_encSlotLocs);
-        }
-        if (!built && curve) {
-            OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
-                "encode slot bilateral+curve failed, retry without curve");
-            curve = false;
-            built = BuildProgramLocs(WOTA_TEXTURE_VS, WotaSceneFragment(false, denoise), g_encSlotLocs);
-        }
+    bool echo = wantEcho;
+    bool built = BuildProgramLocs(echo ? WOTA_TEXTURE_VS_ECHO : WOTA_TEXTURE_VS,
+        WotaSceneFragment(curve, denoise, echo), g_encSlotLocs);
+    if (!built && echo) {
+        // 残影变体编不出来：先保住曲线/降噪与录制（不把整条成片链拖黑）
+        OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
+            "encode slot echo variant failed, retry without echo");
+        echo = false;
+        built = BuildProgramLocs(WOTA_TEXTURE_VS, WotaSceneFragment(curve, denoise, false),
+            g_encSlotLocs);
+    }
+    if (!built && denoise != WOTA_DENOISE_OFF) {
+        // 降噪变体整体编不出来（个别驱动的循环/数组限制）：退无降噪档，曲线保留
+        OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
+            "encode slot denoise failed, retry without denoise");
+        denoise = WOTA_DENOISE_OFF;
+        built = BuildProgramLocs(echo ? WOTA_TEXTURE_VS_ECHO : WOTA_TEXTURE_VS,
+            WotaSceneFragment(curve, denoise, echo), g_encSlotLocs);
+    }
+    if (!built && curve) {
+        OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
+            "encode slot bilateral+curve failed, retry without curve");
+        curve = false;
+        built = BuildProgramLocs(echo ? WOTA_TEXTURE_VS_ECHO : WOTA_TEXTURE_VS,
+            WotaSceneFragment(false, denoise, echo), g_encSlotLocs);
     }
     if (built) {
         g_encSlotCurve = curve;
         g_encSlotDenoise = denoise;
+        g_encSlotEcho = echo;
     } else {
         OH_LOG_Print(LOG_APP, LOG_ERROR, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
             "encode slot program failed, fallback pass-through (recording keeps going)");
@@ -930,6 +1053,7 @@ void SyncEffect()
     }
     const bool wantCurve = g_curveEnabled && !g_curveFailed && g_curveUploaded && g_curveTexId != 0;
     const int wantDenoise = g_denoiseLevel;
+    const bool wantEcho = g_echoParams.enabled;
     // 编码槽先同步（wantCurve/降噪同源）：上屏槽早退路径也不能跳过它
     SyncEncodeSlot(wantCurve);
     // 纹理生命周期照上游 syncEffect：目标不再用 zebra 时删条纹瓦片；曲线关闭时删曲线纹理
@@ -948,7 +1072,7 @@ void SyncEffect()
         OH_LOG_Print(LOG_APP, LOG_INFO, WOTA_LOG_DOMAIN, WOTA_LOG_TAG, "curve LUT released");
     }
     if (g_slotLocs.program != 0 && target == g_slotEffect && wantCurve == g_slotCurve &&
-        wantDenoise == g_slotDenoise) {
+        wantDenoise == g_slotDenoise && wantEcho == g_slotEcho) {
         if (target == kEffectZebra) {
             EnsureStripeTexture(g_zebraDensity);
         }
@@ -958,20 +1082,32 @@ void SyncEffect()
     g_slotEffect = kEffectNone;
     g_slotCurve = false;
     g_slotDenoise = WOTA_DENOISE_OFF;
-    if (target == kEffectNone && !wantCurve && wantDenoise == WOTA_DENOISE_OFF) {
+    g_slotEcho = false;
+    if (target == kEffectNone && !wantCurve && wantDenoise == WOTA_DENOISE_OFF && !wantEcho) {
         return; // 直通（g_passLocs 常驻）
     }
 
     bool curve = wantCurve;
     int denoise = wantDenoise;
+    bool echo = wantEcho;
     bool built = false;
     if (target == kEffectNone) {
-        built = BuildProgramLocs(WOTA_TEXTURE_VS, WotaSceneFragment(curve, denoise), g_slotLocs);
+        built = BuildProgramLocs(echo ? WOTA_TEXTURE_VS_ECHO : WOTA_TEXTURE_VS,
+            WotaSceneFragment(curve, denoise, echo), g_slotLocs);
+        if (!built && echo) {
+            // 残影变体编不出来：先保预览与其余效果（不把整屏拖黑），下一帧仍会重试
+            OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
+                "scene echo variant failed, retry without echo");
+            echo = false;
+            built = BuildProgramLocs(WOTA_TEXTURE_VS, WotaSceneFragment(curve, denoise, false),
+                g_slotLocs);
+        }
         if (!built && denoise != WOTA_DENOISE_OFF) {
             OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
                 "scene denoise variant failed, retry without denoise");
             denoise = WOTA_DENOISE_OFF;
-            built = BuildProgramLocs(WOTA_TEXTURE_VS, WotaSceneFragment(curve, denoise), g_slotLocs);
+            built = BuildProgramLocs(echo ? WOTA_TEXTURE_VS_ECHO : WOTA_TEXTURE_VS,
+                WotaSceneFragment(curve, denoise, echo), g_slotLocs);
         }
         if (!built && curve) {
             // CURVE_FS 直链失败：本 surface 内不再重试曲线（避免每帧重编）
@@ -979,36 +1115,57 @@ void SyncEffect()
             OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
                 "scene curve variant failed, retry without curve");
             curve = false;
-            built = BuildProgramLocs(WOTA_TEXTURE_VS, WotaSceneFragment(false, denoise), g_slotLocs);
+            built = BuildProgramLocs(echo ? WOTA_TEXTURE_VS_ECHO : WOTA_TEXTURE_VS,
+                WotaSceneFragment(false, denoise, echo), g_slotLocs);
         }
     } else if (target == kEffectZebra) {
-        built = BuildProgramLocs(WOTA_TEXTURE_VS, WotaZebraFragment(curve, denoise), g_slotLocs);
+        built = BuildProgramLocs(echo ? WOTA_TEXTURE_VS_ECHO : WOTA_TEXTURE_VS,
+            WotaZebraFragment(curve, denoise, echo), g_slotLocs);
+        if (!built && echo) {
+            OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
+                "zebra+echo failed, retry without echo");
+            echo = false;
+            built = BuildProgramLocs(WOTA_TEXTURE_VS, WotaZebraFragment(curve, denoise, false),
+                g_slotLocs);
+        }
         if (!built && denoise != WOTA_DENOISE_OFF) {
             OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
                 "zebra+denoise failed, retry without denoise");
             denoise = WOTA_DENOISE_OFF;
-            built = BuildProgramLocs(WOTA_TEXTURE_VS, WotaZebraFragment(curve, denoise), g_slotLocs);
+            built = BuildProgramLocs(echo ? WOTA_TEXTURE_VS_ECHO : WOTA_TEXTURE_VS,
+                WotaZebraFragment(curve, denoise, echo), g_slotLocs);
         }
         if (!built && curve) {
             OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
                 "zebra+curve failed, retry without curve");
             curve = false;
-            built = BuildProgramLocs(WOTA_TEXTURE_VS, WotaZebraFragment(false, denoise), g_slotLocs);
+            built = BuildProgramLocs(echo ? WOTA_TEXTURE_VS_ECHO : WOTA_TEXTURE_VS,
+                WotaZebraFragment(false, denoise, echo), g_slotLocs);
             g_curveFailed = true; // 曲线变体失败：本 surface 内曲线不再尝试
         }
     } else {
-        built = BuildProgramLocs(WOTA_TEXTURE_VS, WotaPeakingFragment(curve, denoise), g_slotLocs);
+        built = BuildProgramLocs(echo ? WOTA_TEXTURE_VS_ECHO : WOTA_TEXTURE_VS,
+            WotaPeakingFragment(curve, denoise, echo), g_slotLocs);
+        if (!built && echo) {
+            OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
+                "peaking+echo failed, retry without echo");
+            echo = false;
+            built = BuildProgramLocs(WOTA_TEXTURE_VS, WotaPeakingFragment(curve, denoise, false),
+                g_slotLocs);
+        }
         if (!built && denoise != WOTA_DENOISE_OFF) {
             OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
                 "peaking+denoise failed, retry without denoise");
             denoise = WOTA_DENOISE_OFF;
-            built = BuildProgramLocs(WOTA_TEXTURE_VS, WotaPeakingFragment(curve, denoise), g_slotLocs);
+            built = BuildProgramLocs(echo ? WOTA_TEXTURE_VS_ECHO : WOTA_TEXTURE_VS,
+                WotaPeakingFragment(curve, denoise, echo), g_slotLocs);
         }
         if (!built && curve) {
             OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
                 "peaking+curve failed, retry without curve");
             curve = false;
-            built = BuildProgramLocs(WOTA_TEXTURE_VS, WotaPeakingFragment(false, denoise), g_slotLocs);
+            built = BuildProgramLocs(echo ? WOTA_TEXTURE_VS_ECHO : WOTA_TEXTURE_VS,
+                WotaPeakingFragment(false, denoise, echo), g_slotLocs);
             g_curveFailed = true; // 曲线变体失败：本 surface 内曲线不再尝试
         }
     }
@@ -1026,6 +1183,7 @@ void SyncEffect()
     g_slotEffect = target;
     g_slotCurve = curve;
     g_slotDenoise = denoise;
+    g_slotEcho = echo;
     if (target == kEffectZebra) {
         EnsureStripeTexture(g_zebraDensity);
     }
@@ -1033,8 +1191,8 @@ void SyncEffect()
         EnsureCurveTexture();
     }
     OH_LOG_Print(LOG_APP, LOG_INFO, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
-        "program slot effect=%{public}d curve=%{public}d denoise=%{public}d",
-        g_slotEffect, g_slotCurve ? 1 : 0, g_slotDenoise);
+        "program slot effect=%{public}d curve=%{public}d denoise=%{public}d echo=%{public}d",
+        g_slotEffect, g_slotCurve ? 1 : 0, g_slotDenoise, g_slotEcho ? 1 : 0);
 }
 
 /**
@@ -1109,6 +1267,7 @@ void DrawScene(const ProgramLocs& locs, GLuint uvVbo, bool vaoOk, bool applyFit 
     BindDenoiseUniforms(locs,
         encodeSlot ? g_encSlotDenoise : (locs.program == g_slotLocs.program ? g_slotDenoise : WOTA_DENOISE_OFF));
     BindGlowUniforms(locs);
+    BindEchoUniforms(locs);
     if (vaoOk && g_useVao) {
         // ES3 每帧重绑 VAO（防后续 GL 状态改动把绘制落到未绑定/旧 VAO）
         glBindVertexArray(g_vao);
@@ -1134,6 +1293,9 @@ void DrawScene(const ProgramLocs& locs, GLuint uvVbo, bool vaoOk, bool applyFit 
     // 画完立刻把 5 号单元上的 Glow 图摘下来（下一帧链要往同一张里画，上游 drawPass 同款保险）
     if (locs.uGlowSrc >= 0) {
         UnbindGlowUnit();
+    }
+    if (locs.uEchoSrc >= 0) {
+        UnbindEchoUnit();
     }
 }
 
@@ -2422,6 +2584,329 @@ bool TickGlow()
  * 新会话复位请求态（P3）：黑名单/效果请求/曲线开关/参数/几何/毛玻璃都不得跨页面残留，
  * 让重进的页面拥有一次干净重试（例如瞬态驱动失败导致的黑名单）。
  */
+// ---------------------------------------------------------------- 残影离屏链（2026-11-23，上游 EchoChain.kt）
+void DeleteEchoTargets()
+{
+    if (g_echoAccTex[0] != 0 || g_echoAccTex[1] != 0) {
+        glDeleteTextures(2, g_echoAccTex);
+    }
+    g_echoAccTex[0] = 0;
+    g_echoAccTex[1] = 0;
+    if (g_echoAccFbo[0] != 0 || g_echoAccFbo[1] != 0) {
+        glDeleteFramebuffers(2, g_echoAccFbo);
+    }
+    g_echoAccFbo[0] = 0;
+    g_echoAccFbo[1] = 0;
+    g_echoW = 0;
+    g_echoH = 0;
+    g_echoFrameTex = 0;
+}
+
+void DeleteEchoProgram()
+{
+    if (g_echoAccumProgram != 0) {
+        glDeleteProgram(g_echoAccumProgram);
+        g_echoAccumProgram = 0;
+    }
+    g_echoAPos = -1;
+    g_echoATex = -1;
+    g_echoUTexMatrix = -1;
+    g_echoUFrame = -1;
+    g_echoUPrev = -1;
+    g_echoUDecay = -1;
+    g_echoUMode = -1;
+    g_echoUThreshold = -1;
+    g_echoUTint = -1;
+    g_echoUMask = -1;
+    g_echoUTol = -1;
+}
+
+void DeleteEchoResources()
+{
+    DeleteEchoTargets();
+    DeleteEchoProgram();
+}
+
+/** 链停用（连续报错/FBO 不完整）：删干净并置 broken；主 pass 之后绑黑纹理 = 恒等 */
+void EchoFailChain(const char* reason)
+{
+    g_echoBroken = true;
+    g_echoFrameTex = 0;
+    DeleteEchoResources();
+    OH_LOG_Print(LOG_APP, LOG_ERROR, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
+        "echo chain disabled: %{public}s", reason);
+}
+
+/**
+ * 清空两张乒乓累积面（方向/模式/显式开关变化必须调）：
+ * 旧朝向/旧模式的残影留在面里，下一帧会被当成本帧历史继续叠进画面。
+ * 倍数变化不调：k 只影响往后的衰减，已有拖影按新系数 1~2 帧自然衰减出去。
+ */
+void ResetEchoTargets()
+{
+    if (g_echoAccFbo[0] == 0 && g_echoAccFbo[1] == 0) {
+        return;
+    }
+    GLint fboBackup = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fboBackup);
+    GLfloat clearBackup[4] = {0, 0, 0, 0};
+    glGetFloatv(GL_COLOR_CLEAR_VALUE, clearBackup);
+    GLboolean maskBackup[4] = {GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
+    glGetBooleanv(GL_COLOR_WRITEMASK, maskBackup);
+    const GLboolean scissorWas = glIsEnabled(GL_SCISSOR_TEST);
+    glDisable(GL_SCISSOR_TEST);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    for (int i = 0; i < 2; i++) {
+        if (g_echoAccFbo[i] != 0) {
+            glBindFramebuffer(GL_FRAMEBUFFER, g_echoAccFbo[i]);
+            glClear(GL_COLOR_BUFFER_BIT);
+        }
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(fboBackup));
+    glClearColor(clearBackup[0], clearBackup[1], clearBackup[2], clearBackup[3]);
+    glColorMask(maskBackup[0], maskBackup[1], maskBackup[2], maskBackup[3]);
+    if (scissorWas == GL_TRUE) {
+        glEnable(GL_SCISSOR_TEST);
+    }
+    if (DrainGlErrors() > 0) {
+        EchoFailChain("reset clear failed");
+    }
+}
+
+bool BuildEchoProgram()
+{
+    if (g_echoBroken) {
+        return false;
+    }
+    if (g_echoAccumProgram != 0) {
+        return true;
+    }
+    GLuint vs = CompileShader(GL_VERTEX_SHADER, WOTA_ECHO_ACCUM_VS);
+    GLuint fs = CompileShader(GL_FRAGMENT_SHADER, WOTA_ECHO_ACCUM_FS);
+    if (vs == 0 || fs == 0) {
+        if (vs != 0) {
+            glDeleteShader(vs);
+        }
+        if (fs != 0) {
+            glDeleteShader(fs);
+        }
+        return false;
+    }
+    GLuint program = glCreateProgram();
+    glAttachShader(program, vs);
+    glAttachShader(program, fs);
+    glLinkProgram(program);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    GLint ok = GL_FALSE;
+    glGetProgramiv(program, GL_LINK_STATUS, &ok);
+    if (ok != GL_TRUE) {
+        char info[512] = {0};
+        glGetProgramInfoLog(program, sizeof(info), nullptr, info);
+        OH_LOG_Print(LOG_APP, LOG_ERROR, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
+            "echo accum program link failed log=%{public}s", info);
+        glDeleteProgram(program);
+        return false;
+    }
+    g_echoAccumProgram = program;
+    g_echoAPos = glGetAttribLocation(program, "aPosition");
+    g_echoATex = glGetAttribLocation(program, "aTexCoord");
+    g_echoUTexMatrix = glGetUniformLocation(program, "uTexMatrix");
+    g_echoUFrame = glGetUniformLocation(program, "uFrame");
+    g_echoUPrev = glGetUniformLocation(program, "uEchoPrev");
+    g_echoUDecay = glGetUniformLocation(program, "uEchoDecay");
+    g_echoUMode = glGetUniformLocation(program, "uEchoMode");
+    g_echoUThreshold = glGetUniformLocation(program, "uEchoThreshold");
+    g_echoUTint = glGetUniformLocation(program, "uEchoTint");
+    g_echoUMask = glGetUniformLocation(program, "uEchoMask");
+    g_echoUTol = glGetUniformLocation(program, "uEchoTol");
+    DrainGlErrors();
+    OH_LOG_Print(LOG_APP, LOG_INFO, WOTA_LOG_DOMAIN, WOTA_LOG_TAG, "echo accum program ready");
+    return true;
+}
+
+/** 建两张乒乓 RT 并清黑（换尺寸也同路清历史）；FBO 不完整 = 整链停用 */
+bool EnsureEchoTargets(int w, int h)
+{
+    DeleteEchoTargets();
+    GLint fboBackup = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fboBackup);
+    bool complete = true;
+    glGenTextures(2, g_echoAccTex);
+    for (int i = 0; i < 2; i++) {
+        glBindTexture(GL_TEXTURE_2D, g_echoAccTex[i]);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glGenFramebuffers(2, g_echoAccFbo);
+    for (int i = 0; i < 2; i++) {
+        glBindFramebuffer(GL_FRAMEBUFFER, g_echoAccFbo[i]);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+            g_echoAccTex[i], 0);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            complete = false;
+        }
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(fboBackup));
+    if (DrainGlErrors() > 0) {
+        complete = false;
+    }
+    if (!complete) {
+        DeleteEchoTargets();
+        EchoFailChain("render target incomplete");
+        return false;
+    }
+    g_echoW = w;
+    g_echoH = h;
+    g_echoAccIdx = 0;
+    ResetEchoTargets();
+    if (g_echoBroken) {
+        return false;
+    }
+    OH_LOG_Print(LOG_APP, LOG_INFO, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
+        "echo ping-pong RT %{public}dx%{public}d (2D textures)", w, h);
+    return true;
+}
+
+/**
+ * 残影累积趟：**每帧一次**（上屏 pass 之前）。`acc[1-idx] ← f(OES 帧, k·acc[idx])`，随后乒乓交换。
+ * 写读不同体（win），不构成 feedback loop；失败语义 = 没有拖影（主 pass 绑黑 = 恒等）。
+ */
+bool TickEcho()
+{
+    g_echoFrameTex = 0;
+    if (!g_echoParams.enabled || g_echoBroken) {
+        g_echoWasEnabled = false;
+        return false;
+    }
+    if (!g_hasFrame || g_nativeImage == nullptr) {
+        return false;
+    }
+    if (!g_echoWasEnabled) {
+        g_echoWasEnabled = true;
+        g_echoModeKey = -1;
+        ResetEchoTargets();
+    }
+    const int modeKey = g_echoParams.mode * 16 + g_echoParams.trailColorMode;
+    if (modeKey != g_echoModeKey) {
+        g_echoModeKey = modeKey;
+        ResetEchoTargets();
+    }
+    if (g_geomKey != g_echoGeomKey) {
+        g_echoGeomKey = g_geomKey;
+        ResetEchoTargets();
+    }
+    if (!BuildEchoProgram()) {
+        return false;
+    }
+    int inW = 0;
+    int inH = 0;
+    GlowInputSize(inW, inH);
+    const int scale = GlowScaleFor(inW, inH, kGlowFpsFallback);
+    const int maxEdge = GlowMaxTextureEdge();
+    int size[2] = {0, 0};
+    if (!GlowRtSizeInto(size, inW, inH, scale, maxEdge)) {
+        return false;
+    }
+    if (size[0] != g_echoW || size[1] != g_echoH) {
+        if (!EnsureEchoTargets(size[0], size[1])) {
+            return false;
+        }
+    }
+    if (g_echoAccFbo[0] == 0 || g_echoAccFbo[1] == 0) {
+        return false;
+    }
+    const int w = g_echoW;
+    const int h = g_echoH;
+    GLint viewport[4] = {0, 0, 0, 0};
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    GLint programBackup = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &programBackup);
+    GLint fboBackup = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fboBackup);
+    const GLboolean scissorWas = glIsEnabled(GL_SCISSOR_TEST);
+    glDisable(GL_SCISSOR_TEST);
+    glViewport(0, 0, w, h);
+    glBindFramebuffer(GL_FRAMEBUFFER, g_echoAccFbo[1 - g_echoAccIdx]);
+    glUseProgram(g_echoAccumProgram);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_EXTERNAL_OES, ActiveFrameTexture());
+    glActiveTexture(GL_TEXTURE0 + kEchoPrevUnit);
+    glBindTexture(GL_TEXTURE_2D, g_echoAccTex[g_echoAccIdx]);
+    if (g_echoUFrame >= 0) {
+        glUniform1i(g_echoUFrame, 0);
+    }
+    if (g_echoUPrev >= 0) {
+        glUniform1i(g_echoUPrev, kEchoPrevUnit);
+    }
+    if (g_echoUTexMatrix >= 0) {
+        glUniformMatrix4fv(g_echoUTexMatrix, 1, GL_FALSE, g_texMatrix);
+    }
+    if (g_echoUDecay >= 0) {
+        const int n = g_echoParams.multiplier < 2 ? 2 : g_echoParams.multiplier;
+        const float decay = std::pow(0.5f, 1.0f / static_cast<float>(n - 1));
+        glUniform1f(g_echoUDecay, decay);
+    }
+    if (g_echoUMode >= 0) {
+        glUniform1f(g_echoUMode, g_echoParams.mode == 0 ? 0.0f : 1.0f);
+    }
+    if (g_echoUThreshold >= 0) {
+        glUniform1f(g_echoUThreshold, g_echoParams.threshold);
+    }
+    float tint[3];
+    GlowRgbOf(g_echoParams.trailColor, tint);
+    if (g_echoUTint >= 0) {
+        glUniform3f(g_echoUTint, tint[0], tint[1], tint[2]);
+    }
+    int mask = 0;
+    if (g_echoParams.mode != 0) {
+        if (g_echoParams.trailColorMode == 3) {
+            mask = 1;
+        } else if (g_echoParams.trailColorMode == 4) {
+            mask = 2;
+        }
+    }
+    if (g_echoUMask >= 0) {
+        glUniform1f(g_echoUMask, static_cast<float>(mask));
+    }
+    if (g_echoUTol >= 0) {
+        glUniform1f(g_echoUTol, g_echoParams.trailTol);
+    }
+    DrawFullscreenQuad(g_echoAPos, g_echoATex, g_posVbo, g_idUvVbo);
+    int errors = DrainGlErrors();
+
+    // 状态还原：FBO/viewport/program/scissor 都必须回原值（编码 pass 对"当前绑定面"有契约）
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(fboBackup));
+    glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+    if (scissorWas == GL_TRUE) {
+        glEnable(GL_SCISSOR_TEST);
+    }
+    glActiveTexture(GL_TEXTURE0 + kEchoPrevUnit);
+    glBindTexture(GL_TEXTURE_2D, 0); // 采样面从单元上摘下来（下一帧还要往里画）
+    glUseProgram(static_cast<GLuint>(programBackup));
+    glActiveTexture(GL_TEXTURE0);
+
+    if (errors > 0) {
+        g_echoErrorStreak++;
+        g_echoFrameTex = 0;
+        OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
+            "echo accum errors=%{public}d streak=%{public}d", errors, g_echoErrorStreak);
+        if (g_echoErrorStreak >= kEchoMaxErrorStreak) {
+            EchoFailChain("consecutive error frames");
+        }
+        return false;
+    }
+    g_echoErrorStreak = 0;
+    g_echoAccIdx = 1 - g_echoAccIdx;
+    g_echoFrameTex = g_echoAccTex[g_echoAccIdx];
+    return true;
+}
+
 void ResetSessionState()
 {
     g_effectBlacklisted = -1;
@@ -2452,6 +2937,14 @@ void ResetSessionState()
     g_glowScaleLogged = 0;
     g_glowMaxEdge = 0;
     g_glowLastClamped = false;
+    // 2026-11-23 残影批：请求态与链状态不跨会话残留（资源由 DestroyGlObjects 删）
+    g_echoParams = EchoParams();
+    g_echoBroken = false;
+    g_echoErrorStreak = 0;
+    g_echoFrameTex = 0;
+    g_echoWasEnabled = false;
+    g_echoGeomKey = -1;
+    g_echoModeKey = -1;
 }
 
 bool BuildPassPipeline()
@@ -2937,6 +3430,8 @@ void DestroyGlObjects()
     DeleteFrostResources();
     // Glow 链（2026-10-28 批）：三 RT + 两 program + 1×1 黑纹理，同样必须在 EGL 拆除之前删
     DeleteGlowResources();
+    // 残影链（2026-11-23 批）：两张乒乓 RT + 累积 program
+    DeleteEchoResources();
     if (g_glowBlackTex != 0) {
         glDeleteTextures(1, &g_glowBlackTex);
         g_glowBlackTex = 0;
@@ -3200,6 +3695,8 @@ void WotaGlRender(uint64_t timestamp)
     // Glow 离屏链（2026-10-28 批，scene layer）：**每帧一次**，上屏 pass 之前跑；
     // 本帧结果 g_glowFrameTex 由两个槽共享（编码 pass 稍后也用同一张）。关着/未就绪不改任何状态。
     TickGlow();
+    // 残影累积趟（scene layer）：同样每帧一次、只吃新相机帧；结果面两槽共享。
+    TickEcho();
     // Frost 全屏链（毛玻璃）：成功产出 RT 则直接走 2D 直通上屏，跳过效果程序绘制
     // （登记：全屏版毛玻璃与监视效果互斥一帧；上游是「模糊 RT + 画板」叠加，画板几何随 HUD 批）
     if (g_frostRequested && RunFrostChain()) {
@@ -3285,6 +3782,7 @@ void WotaGlRender(uint64_t timestamp)
     BindDenoiseUniforms(locs,
         locs.program == g_slotLocs.program ? g_slotDenoise : WOTA_DENOISE_OFF);
     BindGlowUniforms(locs);
+    BindEchoUniforms(locs);
     if (g_useVao) {
         // ES3 每帧重绑 VAO（防后续 GL 状态改动把绘制落到未绑定/旧 VAO）
         glBindVertexArray(g_vao);
@@ -3306,6 +3804,9 @@ void WotaGlRender(uint64_t timestamp)
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     if (locs.uGlowSrc >= 0) {
         UnbindGlowUnit();
+    }
+    if (locs.uEchoSrc >= 0) {
+        UnbindEchoUnit();
     }
     EGLBoolean swapped = eglSwapBuffers(g_display, g_surface);
     if (swapped != EGL_TRUE) {
@@ -3898,6 +4399,62 @@ std::string WotaGlGetGlowStatus()
     status += std::to_string(g_glowH);
     status += ":";
     status += g_glowLastClamped ? "1" : "0";
+    return status;
+}
+
+void WotaGlSetEchoParams(int enabled, int mode, int multiplier, float threshold, float gain,
+    int trailColorMode, uint32_t trailColor, float trailTol)
+{
+    const bool was = g_echoParams.enabled;
+    const int oldMode = g_echoParams.mode;
+    const int oldTintMode = g_echoParams.trailColorMode;
+    g_echoParams.enabled = enabled != 0;
+    g_echoParams.mode = mode == 1 ? 1 : 0;
+    g_echoParams.multiplier = (multiplier >= 2 && multiplier <= 10) ? multiplier : 2;
+    g_echoParams.threshold = GlowClampF(threshold, 0.6f, 1.0f, 0.9f);
+    g_echoParams.gain = GlowClampF(gain, 0.0f, 2.0f, 1.0f);
+    g_echoParams.trailColorMode = (trailColorMode >= 0 && trailColorMode <= 4) ? trailColorMode : 0;
+    g_echoParams.trailColor = trailColor & 0xFFFFFFFFu;
+    g_echoParams.trailTol = GlowClampF(trailTol, 0.05f, 0.8f, 0.3f);
+    if (g_echoParams.enabled && !was) {
+        // 显式开启 = 停用链的一次干净重试 + 旧历史不继承
+        g_echoBroken = false;
+        g_echoErrorStreak = 0;
+        g_echoWasEnabled = false;
+        g_echoModeKey = -1;
+        g_echoFrameTex = 0;
+    }
+    if (g_echoParams.mode != oldMode || g_echoParams.trailColorMode != oldTintMode) {
+        // 模式/染色档变了：旧模式的残影不能拖进新画面（倍数变化不清，自然衰减）
+        g_echoModeKey = -1;
+    }
+    if (!g_echoParams.enabled) {
+        g_echoFrameTex = 0;
+        g_echoWasEnabled = false;
+    }
+    OH_LOG_Print(LOG_APP, LOG_INFO, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
+        "echo params enabled=%{public}d mode=%{public}d mult=%{public}d th=%{public}.3f "
+        "gain=%{public}.3f tcm=%{public}d tc=%{public}u tol=%{public}.3f",
+        g_echoParams.enabled ? 1 : 0, g_echoParams.mode, g_echoParams.multiplier,
+        g_echoParams.threshold, g_echoParams.gain, g_echoParams.trailColorMode,
+        g_echoParams.trailColor, g_echoParams.trailTol);
+}
+
+std::string WotaGlGetEchoStatus()
+{
+    if (!g_echoParams.enabled) {
+        return "off";
+    }
+    std::string status = "on:";
+    status += g_echoBroken ? "1" : "0";
+    status += ":";
+    status += std::to_string(g_echoW);
+    status += ":";
+    status += std::to_string(g_echoH);
+    status += ":";
+    status += std::to_string(g_echoParams.mode);
+    status += ":";
+    status += std::to_string(g_echoParams.multiplier);
     return status;
 }
 
