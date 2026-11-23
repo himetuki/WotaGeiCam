@@ -1037,7 +1037,9 @@ struct Gallery {
 
   @Builder
   private actionRow(clip: VideoClip) {
-    Row({ space: 6 }) {
+    // 六枚动作按钮在 360vp 上必溢出：横向可滚，别把「存入相册」裁在屏幕外。
+    Scroll() {
+      Row({ space: 6 }) {
       Button('信息')
         .fontSize(11)
         .height(26)
@@ -1105,7 +1107,12 @@ struct Gallery {
             this.saveClip(clip);
           })
       }
+      }
+      .alignItems(VerticalAlign.Center)
     }
+    .scrollable(ScrollDirection.Horizontal)
+    .scrollBar(BarState.Off)
+    .width('100%')
   }
 
   /** 系统分享面板（组级动作扇出到整组成员；批量走 BATCH 模式） */
@@ -1160,79 +1167,91 @@ struct Gallery {
         Text('媒体库')
           .fontSize(18)
           .fontColor(Color.White)
-          .layoutWeight(1)
-        if (this.listMode === LIST_FULLSCREEN) {
-          Text('退出全屏')
-            .fontSize(12)
-            .fontColor(Color.White)
-            .height(30)
-            .borderRadius(15)
-            .backgroundColor(PageColor.CHIP)
-            .padding({ left: 14, right: 14 })
-            .onClick((): void => {
-              this.switchListMode(LIST_GRID);
-            })
-        } else {
-          Text(this.listMode === LIST_TIMELINE ? '网格' : '时间线')
-            .fontSize(12)
-            .fontColor(Color.White)
-            .height(30)
-            .borderRadius(15)
-            .backgroundColor(PageColor.CHIP)
-            .padding({ left: 14, right: 14 })
-            .onClick((): void => {
-              this.switchListMode(this.listMode === LIST_TIMELINE ? LIST_GRID : LIST_TIMELINE);
-            })
-          Text('全屏')
-            .fontSize(12)
-            .fontColor(Color.White)
-            .height(30)
-            .borderRadius(15)
-            .backgroundColor(PageColor.CHIP)
-            .padding({ left: 14, right: 14 })
-            .onClick((): void => {
-              this.switchListMode(LIST_FULLSCREEN);
-            })
+          .maxLines(1)
+          .constraintSize({ maxWidth: 110 })
+        // 窄屏（360vp）装不下工具组：一律进横向滚动区，× 与标题常驻——
+        // 否则最右的「刷新/导入」会被裁掉，用户点不到（不是视觉瑕疵，是按键失效）。
+        Scroll() {
+          Row({ space: 8 }) {
+            if (this.listMode === LIST_FULLSCREEN) {
+              Text('退出全屏')
+                .fontSize(12)
+                .fontColor(Color.White)
+                .height(30)
+                .borderRadius(15)
+                .backgroundColor(PageColor.CHIP)
+                .padding({ left: 14, right: 14 })
+                .onClick((): void => {
+                  this.switchListMode(LIST_GRID);
+                })
+            } else {
+              Text(this.listMode === LIST_TIMELINE ? '网格' : '时间线')
+                .fontSize(12)
+                .fontColor(Color.White)
+                .height(30)
+                .borderRadius(15)
+                .backgroundColor(PageColor.CHIP)
+                .padding({ left: 14, right: 14 })
+                .onClick((): void => {
+                  this.switchListMode(this.listMode === LIST_TIMELINE ? LIST_GRID : LIST_TIMELINE);
+                })
+              Text('全屏')
+                .fontSize(12)
+                .fontColor(Color.White)
+                .height(30)
+                .borderRadius(15)
+                .backgroundColor(PageColor.CHIP)
+                .padding({ left: 14, right: 14 })
+                .onClick((): void => {
+                  this.switchListMode(LIST_FULLSCREEN);
+                })
+            }
+            if (this.listMode === LIST_GRID) {
+              Text(`${this.gridColumns}列`)
+                .fontSize(12)
+                .fontColor(Color.White)
+                .height(30)
+                .borderRadius(15)
+                .backgroundColor(PageColor.CHIP)
+                .padding({ left: 14, right: 14 })
+                .accessibilityText(`网格列数 ${this.gridColumns}，点按切换`)
+                .onClick((): void => {
+                  this.cycleColumns();
+                })
+            }
+            // ALB 批：系统相册导入（选择器临时授权、零权限；拷进库后走既有全部能力）
+            Text('导入')
+              .fontSize(12)
+              .fontColor(Color.White)
+              .height(30)
+              .borderRadius(15)
+              .backgroundColor(PageColor.CHIP)
+              .padding({ left: 14, right: 14 })
+              .enabled(!this.loading && !this.actionBusy && this.dbOk)
+              .opacity(this.loading || this.actionBusy ? 0.5 : 1)
+              .accessibilityText('从系统相册导入视频')
+              .onClick((): void => {
+                this.importFromAlbum();
+              })
+            Text('刷新')
+              .fontSize(12)
+              .fontColor(Color.White)
+              .height(30)
+              .borderRadius(15)
+              .backgroundColor(PageColor.CHIP)
+              .padding({ left: 14, right: 14 })
+              .enabled(!this.loading)
+              .opacity(this.loading ? 0.5 : 1)
+              .onClick((): void => {
+                this.refreshAll();
+              })
+          }
+          .alignItems(VerticalAlign.Center)
         }
-        if (this.listMode === LIST_GRID) {
-          Text(`${this.gridColumns}列`)
-            .fontSize(12)
-            .fontColor(Color.White)
-            .height(30)
-            .borderRadius(15)
-            .backgroundColor(PageColor.CHIP)
-            .padding({ left: 14, right: 14 })
-            .accessibilityText(`网格列数 ${this.gridColumns}，点按切换`)
-            .onClick((): void => {
-              this.cycleColumns();
-            })
-        }
-        // ALB 批：系统相册导入（选择器临时授权、零权限；拷进库后走既有全部能力）
-        Text('导入')
-          .fontSize(12)
-          .fontColor(Color.White)
-          .height(30)
-          .borderRadius(15)
-          .backgroundColor(PageColor.CHIP)
-          .padding({ left: 14, right: 14 })
-          .enabled(!this.loading && !this.actionBusy && this.dbOk)
-          .opacity(this.loading || this.actionBusy ? 0.5 : 1)
-          .accessibilityText('从系统相册导入视频')
-          .onClick((): void => {
-            this.importFromAlbum();
-          })
-        Text('刷新')
-          .fontSize(12)
-          .fontColor(Color.White)
-          .height(30)
-          .borderRadius(15)
-          .backgroundColor(PageColor.CHIP)
-          .padding({ left: 14, right: 14 })
-          .enabled(!this.loading)
-          .opacity(this.loading ? 0.5 : 1)
-          .onClick((): void => {
-            this.refreshAll();
-          })
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+        .layoutWeight(1)
+        .align(Alignment.Start)
       }
       .width('100%')
       .padding({ left: 12, right: 12, top: 8 })

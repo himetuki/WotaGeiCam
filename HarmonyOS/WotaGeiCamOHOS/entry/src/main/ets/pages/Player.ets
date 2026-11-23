@@ -1109,39 +1109,51 @@ struct Player {
         .onClick((): void => {
           this.getUIContext().getRouter().back();
         })
-      Text(this.clipName)
-        .fontSize(12)
-        .fontColor(Color.White)
-        .maxLines(1)
-        .layoutWeight(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-      Button('对比')
-        .fontSize(11)
-        .enabled(this.videoClip !== undefined)
-        .onClick((): void => {
-          const clip: VideoClip | undefined = this.videoClip;
-          if (clip === undefined) {
-            return;
-          }
-          const params: CompareRouteParams = { leftId: clip.id, leftPath: clip.path };
-          this.getUIContext().getRouter().pushUrl({ url: 'pages/Compare', params: params });
-        })
-      Button(`帧率:${this.fps}`)
-        .fontSize(11)
-        .onClick((): void => {
-          this.toggleFps();
-        })
-      Button(`镜像:${this.mirrored ? '开' : '关'}`)
-        .fontSize(11)
-        .onClick((): void => {
-          this.mirrored = !this.mirrored;
-        })
-      Button(`旋转:${this.quarterTurns * 90}°`)
-        .fontSize(11)
-        .onClick((): void => {
-          this.quarterTurns = nextCcwQuarter(this.quarterTurns);
-        })
-      // 收起（29 §6.3）：落盘持久，重进/冷启保持
+      // 窄屏（360vp）装不下「文件名 + 五枚中文按钮」：文件名与按钮组进横向滚动区，
+      // 返回/收起留在滚动区外常驻——上游 PlayerTopBar 用 30dp 图标达成同样目的，
+      // 本侧按钮带文字，必须靠滚动而不是让最右控件被裁掉（否则「收起」永远点不到）。
+      Scroll() {
+        Row({ space: 6 }) {
+          Text(this.clipName)
+            .fontSize(12)
+            .fontColor(Color.White)
+            .maxLines(1)
+            .constraintSize({ maxWidth: 180 })
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Button('对比')
+            .fontSize(11)
+            .enabled(this.videoClip !== undefined)
+            .onClick((): void => {
+              const clip: VideoClip | undefined = this.videoClip;
+              if (clip === undefined) {
+                return;
+              }
+              const params: CompareRouteParams = { leftId: clip.id, leftPath: clip.path };
+              this.getUIContext().getRouter().pushUrl({ url: 'pages/Compare', params: params });
+            })
+          Button(`帧率:${this.fps}`)
+            .fontSize(11)
+            .onClick((): void => {
+              this.toggleFps();
+            })
+          Button(`镜像:${this.mirrored ? '开' : '关'}`)
+            .fontSize(11)
+            .onClick((): void => {
+              this.mirrored = !this.mirrored;
+            })
+          Button(`旋转:${this.quarterTurns * 90}°`)
+            .fontSize(11)
+            .onClick((): void => {
+              this.quarterTurns = nextCcwQuarter(this.quarterTurns);
+            })
+        }
+        .alignItems(VerticalAlign.Center)
+      }
+      .scrollable(ScrollDirection.Horizontal)
+      .scrollBar(BarState.Off)
+      .layoutWeight(1)
+      .align(Alignment.Start)
+      // 收起（29 §6.3）：落盘持久，重进/冷启保持。常驻右端，不随滚动区跑掉。
       Button('收起')
         .fontSize(11)
         .onClick((): void => {

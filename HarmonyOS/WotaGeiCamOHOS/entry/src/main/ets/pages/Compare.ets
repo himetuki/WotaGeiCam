@@ -1840,40 +1840,51 @@ struct Compare {
             .onClick((): void => {
               this.getUIContext().getRouter().back();
             })
-          Text('对比播放')
-            .fontSize(13)
-            .fontColor(Color.White)
-            .layoutWeight(1)
-          Button('历史')
-            .fontSize(11)
-            .onClick((): void => {
-              this.openHistory();
-            })
-          // 「对着左片练」（上游 CompareScreen 2026-10-04 方向 4）：primeWith 参考片后
-          // 压栈录制页——录制页首次组合取走并自动切分屏对比循环播放
-          Button('对着练')
-            .fontSize(11)
-            .enabled(this.leftClip !== undefined)
-            .onClick((): void => {
-              const lc: VideoClip | undefined = this.leftClip;
-              if (lc === undefined) {
-                return;
-              }
-              comparePractice.primeWith(lc.id);
-              this.getUIContext().getRouter().pushUrl({ url: 'pages/Camera' }).catch((e: Object): void => {
-                this.hint = `打开录制页失败: ${e}`;
-              });
-            })
-          Button(this.rightClip === undefined ? '选右片' : '换右片')
-            .fontSize(11)
-            .onClick((): void => {
-              this.openRightPicker();
-            })
-          Button(`声音:${this.soundLabel()}`)
-            .fontSize(11)
-            .onClick((): void => {
-              this.cycleSound();
-            })
+          // 360vp 装不下「标题 + 四枚按钮」：标题与动作进横向滚动区，返回常驻。
+          Scroll() {
+            Row({ space: 6 }) {
+              Text('对比播放')
+                .fontSize(13)
+                .fontColor(Color.White)
+                .maxLines(1)
+                .constraintSize({ maxWidth: 90 })
+              Button('历史')
+                .fontSize(11)
+                .onClick((): void => {
+                  this.openHistory();
+                })
+              // 「对着左片练」（上游 CompareScreen 2026-10-04 方向 4）：primeWith 参考片后
+              // 压栈录制页——录制页首次组合取走并自动切分屏对比循环播放
+              Button('对着练')
+                .fontSize(11)
+                .enabled(this.leftClip !== undefined)
+                .onClick((): void => {
+                  const lc: VideoClip | undefined = this.leftClip;
+                  if (lc === undefined) {
+                    return;
+                  }
+                  comparePractice.primeWith(lc.id);
+                  this.getUIContext().getRouter().pushUrl({ url: 'pages/Camera' }).catch((e: Object): void => {
+                    this.hint = `打开录制页失败: ${e}`;
+                  });
+                })
+              Button(this.rightClip === undefined ? '选右片' : '换右片')
+                .fontSize(11)
+                .onClick((): void => {
+                  this.openRightPicker();
+                })
+              Button(`声音:${this.soundLabel()}`)
+                .fontSize(11)
+                .onClick((): void => {
+                  this.cycleSound();
+                })
+            }
+            .alignItems(VerticalAlign.Center)
+          }
+          .scrollable(ScrollDirection.Horizontal)
+          .scrollBar(BarState.Off)
+          .layoutWeight(1)
+          .align(Alignment.Start)
         }
         .width('100%')
         .padding({ left: 10, right: 10, top: 8, bottom: 4 })
@@ -1929,63 +1940,70 @@ struct Compare {
           }
           .width('100%')
 
-          Row({ space: 6 }) {
-            Button(this.playing ? '暂停' : '播放')
-              .fontSize(11)
-              .onClick((): void => {
-                this.togglePlay();
-              })
-            Button(`A:${this.cmpAbA >= 0 ? Math.round(this.cmpAbA / 1000) + 's' : '—'}`)
-              .fontSize(11)
-              .accessibilityText('打 A 点')
-              .onClick((): void => {
-                this.cmpMarkA();
-              })
-            Button(`B:${this.cmpAbB >= 0 ? Math.round(this.cmpAbB / 1000) + 's' : '—'}`)
-              .fontSize(11)
-              .accessibilityText('打 B 点')
-              .onClick((): void => {
-                this.cmpMarkB();
-              })
-            Button(`AB循环:${this.cmpAbLoop ? '开' : '关'}`)
-              .fontSize(11)
-              .onClick((): void => {
-                this.cmpToggleAbLoop();
-              })
-            Button('清AB')
-              .fontSize(11)
-              .onClick((): void => {
-                this.cmpClearAb();
-              })
-            Button(`倍速:${PlayerSpeedTiers.label(this.speed)}`)
-              .fontSize(11)
-              .onClick((): void => {
-                this.cycleSpeed();
-              })
-            Button(`声音:${this.soundLabel()}`)
-              .fontSize(11)
-              .onClick((): void => {
-                this.cycleSound();
-              })
-            Button('偏移归零')
-              .fontSize(11)
-              .onClick((): void => {
-                this.resetOffset();
-              })
-            Button(this.timelineLoop ? '循环:开' : '循环:关')
-              .fontSize(11)
-              .onClick((): void => {
-                this.toggleTimelineLoop();
-              })
-            if (this.audioSideDual) {
-              Button(`音轨:${this.audioTrack === AudioTrackKind.CAP ? '内录' : '环境'}`)
+          // 九枚控制钮在 360vp 必溢出：横向可滚（播放/AB/倍速/音轨全可达）。
+          Scroll() {
+            Row({ space: 6 }) {
+              Button(this.playing ? '暂停' : '播放')
                 .fontSize(11)
                 .onClick((): void => {
-                  this.cycleAudioTrack();
+                  this.togglePlay();
                 })
+              Button(`A:${this.cmpAbA >= 0 ? Math.round(this.cmpAbA / 1000) + 's' : '—'}`)
+                .fontSize(11)
+                .accessibilityText('打 A 点')
+                .onClick((): void => {
+                  this.cmpMarkA();
+                })
+              Button(`B:${this.cmpAbB >= 0 ? Math.round(this.cmpAbB / 1000) + 's' : '—'}`)
+                .fontSize(11)
+                .accessibilityText('打 B 点')
+                .onClick((): void => {
+                  this.cmpMarkB();
+                })
+              Button(`AB循环:${this.cmpAbLoop ? '开' : '关'}`)
+                .fontSize(11)
+                .onClick((): void => {
+                  this.cmpToggleAbLoop();
+                })
+              Button('清AB')
+                .fontSize(11)
+                .onClick((): void => {
+                  this.cmpClearAb();
+                })
+              Button(`倍速:${PlayerSpeedTiers.label(this.speed)}`)
+                .fontSize(11)
+                .onClick((): void => {
+                  this.cycleSpeed();
+                })
+              Button(`声音:${this.soundLabel()}`)
+                .fontSize(11)
+                .onClick((): void => {
+                  this.cycleSound();
+                })
+              Button('偏移归零')
+                .fontSize(11)
+                .onClick((): void => {
+                  this.resetOffset();
+                })
+              Button(this.timelineLoop ? '循环:开' : '循环:关')
+                .fontSize(11)
+                .onClick((): void => {
+                  this.toggleTimelineLoop();
+                })
+              if (this.audioSideDual) {
+                Button(`音轨:${this.audioTrack === AudioTrackKind.CAP ? '内录' : '环境'}`)
+                  .fontSize(11)
+                  .onClick((): void => {
+                    this.cycleAudioTrack();
+                  })
+              }
             }
+            .alignItems(VerticalAlign.Center)
           }
+          .scrollable(ScrollDirection.Horizontal)
+          .scrollBar(BarState.Off)
           .width('100%')
+          .align(Alignment.Start)
 
           Row({ space: 6 }) {
             Text('手动偏移')

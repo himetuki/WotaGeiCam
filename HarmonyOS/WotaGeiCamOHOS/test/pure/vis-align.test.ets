@@ -37,9 +37,11 @@ test('媒体库页签_Tabs形态_指示条与强调字', () => {
 
 test('媒体库顶栏_×圆钮与工具胶囊', () => {
   const gal: string = sourceText('entry/src/main/ets/pages/Gallery.ets');
-  assertTrue(gal.indexOf(".width(36)\n          .height(36)\n          .borderRadius(18)\n          .backgroundColor(PageColor.CHIP)") >= 0,
+  // 缩进不该成为断言的一部分（工具组已进横向 Scroll，层级变深）：按空白归一化匹配
+  const flat: string = gal.replace(/\s+/g, ' ');
+  assertTrue(flat.indexOf('.width(36) .height(36) .borderRadius(18) .backgroundColor(PageColor.CHIP)') >= 0,
     '关闭必须为圆形钮（对齐安卓右上圆钮）');
-  assertTrue(gal.indexOf(".borderRadius(15)\n            .backgroundColor(PageColor.CHIP)") >= 0,
+  assertTrue(flat.indexOf('.borderRadius(15) .backgroundColor(PageColor.CHIP)') >= 0,
     '顶栏工具必须胶囊化（CHIP 令牌）');
   assertTrue(gal.indexOf("Button('返回')") < 0 && gal.indexOf("Button('刷新')") < 0,
     '裸文本按钮必须移除');
