@@ -73,7 +73,7 @@
 
 ## 五、2026-11-23 鸿蒙专工修复轮（本地提交，未推送）
 
-**已根治（逐项带守卫，纯测 974/974、clean release ArkTS 0 error/0 warn）**
+**已根治（逐项带守卫，纯测 977/977、clean release ArkTS 0 error/0 warn）**
 
 | 面 | 根因 | 修法 | 提交 |
 |---|---|---|---|
@@ -86,6 +86,7 @@
 | 竖屏 Dock 截字 / 竖屏 HUD 抢高 / 弹层吞触摸 | 单行「名:值」挤进 39vp；顶区固定高 + Blank + 底簇固定高；PillPopup 显形前仍吃命中 | 两行胶囊（值+名）；顶部 `layoutWeight(1).clip` 让位录制簇；`hitTestBehavior` 未显形 None + 安全区摆放 | `ec30777`/`5b98ce8` |
 | 设置页/对比页不等价 | 斑马阈值/密度、峰值强度/颜色、毛玻璃、补弧死区无入口；对比页无镜像/旋转/倍率角标 | 设置页四参数+毛玻璃+死区；对比页双窗镜/右窗转/倍率角标 | `5b98ce8`/`e8175f9` |
 | 平台告警 | 音频 `read()` 已 deprecated；ACCELEROMETER 未声明；两处 may-throw | `readData` 事件（录制/电平表）；补权限；try/catch 收口；clean build 0 ArkTS warn | `ff13af3`/`5b98ce8` |
+| 窄屏工具组被裁 | 播放顶栏 5 枚中文钮、媒体库工具组/动作行、对比顶栏与控制条都是固定 Row，360vp 溢出部分直接不可点 | 统一横向 `Scroll`：返回/关闭/标题常驻，其余可滚（上游用 30dp 图标+horizontalScroll 达成同一目的） | `b08f379` |
 
 **仍未完成（不得在本轮宣称 0 bug）**
 
