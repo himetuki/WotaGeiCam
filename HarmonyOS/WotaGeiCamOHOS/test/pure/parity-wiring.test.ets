@@ -78,3 +78,17 @@ test('监看参数_四可调项走设置真值且默认与上游一致', () => {
   assertTrue(cam.indexOf('lib.setPeakingParams(this.settings.peakingStrengthPct / 100, this.settings.peakingColor);') >= 0,
     '峰值参数下发走设置真值');
 });
+
+test('补弧死区_设置页可调_同键单一真源并发布到总线', () => {
+  const settings: string = sourceText('entry/src/main/ets/pages/Settings.ets');
+  assertTrue(settings.indexOf("this.sliderRow('补弧死区'") >= 0, '补弧死区滑杆在册（上游 FPS 弹层同款）');
+  assertTrue(settings.indexOf('this.settings.arcMode === 1') >= 0, '只在补弧模式显示（抽帧不参与像素合并）');
+  const store: string = sourceText('entry/src/main/ets/ui/SettingsStore.ets');
+  assertTrue(store.indexOf('arcMergeDeadband: number = ArcMergeDeadband.DEFAULT;') >= 0,
+    '默认值取 ArcMergeDeadband.DEFAULT（不散写 12）');
+  assertTrue(store.indexOf('KEY_DEFAULT_ARC_MERGE_DEADBAND') >= 0,
+    '存储键复用 ParamsPersist 的上游键（单一盘上真源）');
+  const cam: string = sourceText('entry/src/main/ets/pages/Camera.ets');
+  assertTrue(cam.indexOf('this.params.setArcMergeDeadband(s.arcMergeDeadband);') >= 0,
+    '回页把盘上真值发布给 GL/离线消费方');
+});

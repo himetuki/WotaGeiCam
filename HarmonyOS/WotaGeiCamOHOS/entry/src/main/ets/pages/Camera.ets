@@ -741,6 +741,9 @@ struct CameraPage {
       }
       const sizeChanged: boolean = s.sizeW !== this.settings.sizeW || s.sizeH !== this.settings.sizeH;
       this.settings = s;
+      // 设置页「补弧死区」与参数总线同键（default_arc_merge_deadband）：回页即把盘上真值
+      // 发布给 GL/离线修复消费方（setArcMergeDeadband 同步 ArcMergeDeadband 快照）。
+      this.params.setArcMergeDeadband(s.arcMergeDeadband);
       this.syncLabels();
       this.refMask = s.refLines;
       this.hudItemsMask = s.hudItems;

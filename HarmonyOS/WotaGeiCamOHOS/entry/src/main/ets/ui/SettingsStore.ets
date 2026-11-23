@@ -20,14 +20,14 @@ import { preferences } from '@kit.ArkData';
 import { BrightnessRampMath } from '../core/BrightnessRampMath';
 import { CurvePanelSize } from '../core/CurvePanelSize';
 import { common } from '@kit.AbilityKit';
-import { HudItems, Size, WotaTiers } from '../core/Constants';
+import { ArcMergeDeadband, HudItems, Size, WotaTiers } from '../core/Constants';
 import { UIOrientation, UIOrientations } from '../core/UIOrientation';
 import { UserSettings } from '../core/UserSettings';
 import { Diag } from '../diag/Diag';
 import { PARAMS_STORE_NAME } from './ParamsStore';
 import {
-  KEY_DEFAULT_BITRATE, KEY_DEFAULT_FPS, KEY_DEFAULT_REF_LINES, KEY_DEFAULT_SIZE, KEY_LEVEL_ENABLED,
-  ParamsMigrate, formatSize
+  KEY_DEFAULT_ARC_MERGE_DEADBAND, KEY_DEFAULT_BITRATE, KEY_DEFAULT_FPS, KEY_DEFAULT_REF_LINES,
+  KEY_DEFAULT_SIZE, KEY_LEVEL_ENABLED, ParamsMigrate, formatSize
 } from './ParamsPersist';
 import { SliderKey, decodeContinuousSliders } from './SliderSnap';
 
@@ -190,6 +190,11 @@ export class CameraSettings {
   bitrate: number = 0;
   /** 1=MEND / 2=DROP（仅 24/25fps 生效） */
   arcMode: number = 1;
+  /**
+   * 补弧合并差分死区 D（0..32，默认 12；仅 MEND 生效）。存储键与 ParamsPersist 的
+   * `default_arc_merge_deadband` 同键——单一盘上真源，取景页 onPageShow 回读后发布到总线。
+   */
+  arcMergeDeadband: number = ArcMergeDeadband.DEFAULT;
   grid: boolean = true;
   /** 0直通/1曲线/2斑马/3峰值 */
   effect: number = 0;
@@ -300,6 +305,9 @@ export class SettingsStore {
       s.bitrate = ParamsMigrate.int(readIntIfPresent(store, KEY_DEFAULT_BITRATE),
         readIntIfPresent(store, LEGACY_KEY_BITRATE), s.bitrate);
       s.arcMode = asInt(await store.get('arcMode', s.arcMode) as number, s.arcMode);
+      s.arcMergeDeadband = ArcMergeDeadband.clamp(
+        asInt(await store.get(KEY_DEFAULT_ARC_MERGE_DEADBAND, s.arcMergeDeadband) as number,
+          s.arcMergeDeadband));
       const gridRaw: preferences.ValueType = await store.get('grid', s.grid);
       s.grid = typeof gridRaw === 'boolean' ? gridRaw as boolean : s.grid;
       s.effect = asInt(await store.get('effect', s.effect) as number, s.effect);
@@ -402,6 +410,8 @@ export class SettingsStore {
       await store.put(KEY_DEFAULT_SIZE, formatSize(new Size(s.sizeW, s.sizeH)));
       // 非白名单键原地保留（arcMode/grid 是登记的本侧行为偏离，不折进 24 键）
       await store.put('arcMode', s.arcMode);
+      await store.put(KEY_DEFAULT_ARC_MERGE_DEADBAND,
+        Math.trunc(ArcMergeDeadband.clamp(s.arcMergeDeadband)));
       await store.put('grid', s.grid);
       await store.put('effect', s.effect);
       await store.put(KEY_SLIDER_CONTINUOUS, s.sliderContinuous);

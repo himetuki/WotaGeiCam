@@ -25,7 +25,7 @@ import { HudColor, HudShape, HudSpace, HudTouch, HudType } from '../ui/HudTokens
 import { WindowChrome } from '../ui/WindowChrome';
 import { SliderKey, decodeContinuousSliders, encodeContinuousSliders } from '../ui/SliderSnap';
 import { formatSize } from '../media/MediaFormat';
-import { HudItem, HudItems } from '../core/Constants';
+import { ArcMergeDeadband, HudItem, HudItems } from '../core/Constants';
 import { REF_LINE_ENTRIES, RefLine, RefLineEntry } from '../core/RefLine';
 import { UIOrientation } from '../core/UIOrientation';
 import { UserSettings } from '../core/UserSettings';
@@ -837,6 +837,18 @@ struct Settings {
             this.settings.arcMode = index === 1 ? 2 : 1;
             this.persist();
           })
+        if (this.settings.arcMode === 1) {
+          this.cardDivider()
+          // 与上游 FPS 弹层同一枚「并入门槛」：差分死区 D（0..32，逐格，无吸附）。
+          // 只在补弧模式有意义（抽帧整帧丢弃，不参与像素合并）。
+          this.sliderRow('补弧死区', '差分死区 D：Δ亮度超过它才取被抽帧，越小越容易并入细节',
+            this.settings.arcMergeDeadband, ArcMergeDeadband.MIN, ArcMergeDeadband.MAX, 1,
+            `${this.settings.arcMergeDeadband}`,
+            (v: number): void => {
+              this.settings.arcMergeDeadband = ArcMergeDeadband.clamp(v);
+              this.persist();
+            })
+        }
         this.cardDivider()
         // 音源（上游 AudioSourcePanel 的 OHOS 面）：麦克风开关 + 内录/蓝牙注明
         this.switchRow('麦克风录音', '录制时同时录环境下声；关闭 = 纯视频', this.settings.recordAudioEnabled,
