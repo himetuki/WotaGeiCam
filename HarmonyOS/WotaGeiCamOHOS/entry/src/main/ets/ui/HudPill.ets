@@ -15,6 +15,12 @@ import { HudColor, HudShape, HudTouch, HudType } from './HudTokens';
 @Component
 export struct HudPill {
   @Prop label: string = '';
+  /**
+   * 副标签（上游 WotaChip 的 label + main 两段形态）：非空时渲染成「小字名 + 大字值」两行。
+   * 竖屏 Dock 6 颗等分时，「快门:AUTO」这类单行写法每颗只剩 ~39vp 文本宽必截字；
+   * 两行形态宽度只由较长的一段决定（≈45vp），48vp 高足够，且与安卓 WotaChip 同构。
+   */
+  @Prop secondary: string = '';
   /** 门控（不能叫 enabled：与 CustomComponent 的通用属性 enabled 冲突） */
   @Prop pillEnabled: boolean = true;
   /** 选中/激活态（如当前声音侧、开关开） */
@@ -22,16 +28,31 @@ export struct HudPill {
   onTap: () => void = (): void => {};
 
   build() {
-    Button(this.label)
-      .fontSize(HudType.PILL)
-      .fontColor(this.pillEnabled ? HudColor.TEXT_PRIMARY : HudColor.TEXT_DISABLED)
+    Button() {
+      Column({ space: 0 }) {
+        if (this.secondary !== '') {
+          Text(this.secondary)
+            .fontSize(HudType.LABEL)
+            .fontColor(this.pillEnabled ? HudColor.TEXT_TERTIARY : HudColor.TEXT_DISABLED)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        Text(this.label)
+          .fontSize(HudType.PILL)
+          .fontColor(this.pillEnabled ? HudColor.TEXT_PRIMARY : HudColor.TEXT_DISABLED)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Center)
+    }
+      .type(ButtonType.Normal)
       .width('100%')
       .height(HudTouch.PILL_HEIGHT)
       .borderRadius(HudShape.PILL_RADIUS)
       .backgroundColor(this.active ? HudColor.PILL_BG_ACTIVE
         : (this.pillEnabled ? HudColor.PILL_BG : HudColor.PILL_BG_DISABLED))
-      .padding({ left: 6, right: 6 })
-      .labelStyle({ maxLines: 1, overflow: TextOverflow.Ellipsis })
+      .padding({ left: 6, right: 6, top: 2, bottom: 2 })
       .enabled(this.pillEnabled)
       .onClick((): void => {
         this.onTap();

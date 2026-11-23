@@ -20,6 +20,7 @@
  */
 import { display } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
+import { SafeAreaStore } from './WindowChrome';
 import { nearestLadderIndex } from './SliderLadder';
 import { SliderKey, effectiveLadder } from './SliderSnap';
 import { MotionModeStore, SettingsStore } from './SettingsStore';
@@ -168,14 +169,30 @@ export struct WotaPillPopup {
     const popup: PillSize = { width: wVp * this.density, height: hVp * this.density };
     const gapPx: number = PillAnchor.GAP_VP * this.density;
     const marginPx: number = PillAnchor.MARGIN_VP * this.density;
+    // 安全区：取景页沉浸式布局延伸进系统栏，弹层的可视区必须扣掉状态栏/手势条/横屏挖孔。
+    // 真值由 Camera.applyImmersiveChrome 写入进程内快照（含 24/12vp 兜底）。
+    const insetTopPx: number = SafeAreaStore.top * this.density;
+    const insetBottomPx: number = SafeAreaStore.bottom * this.density;
+    const insetLeftPx: number = SafeAreaStore.left * this.density;
+    const insetRightPx: number = SafeAreaStore.right * this.density;
+    const areaW: number = Math.max(1, this.screenW - insetLeftPx - insetRightPx);
+    const areaH: number = Math.max(1, this.screenH - insetTopPx - insetBottomPx);
     let p: PillPoint;
     if (pillRectIsZero(this.anchor)) {
-      // 回退：锚点未量到/失效——底贴屏、水平居中（绝不在原点闪现）
+      // 回退：锚点未量到/失效——底贴安全区、水平居中（绝不在原点闪现）
       p = new PillPoint(
-        Math.max(marginPx, (this.screenW - popup.width) / 2),
-        Math.max(marginPx, this.screenH - marginPx - popup.height));
+        insetLeftPx + Math.max(marginPx, (areaW - popup.width) / 2),
+        insetTopPx + Math.max(marginPx, areaH - marginPx - popup.height));
     } else {
-      p = PillAnchor.place(this.anchor, popup, { width: this.screenW, height: this.screenH }, gapPx, marginPx);
+      // 锚点是窗口坐标；先平移到安全区坐标系，算完再平移回来
+      const adjAnchor: PillRect = {
+        left: this.anchor.left - insetLeftPx,
+        top: this.anchor.top - insetTopPx,
+        right: this.anchor.right - insetLeftPx,
+        bottom: this.anchor.bottom - insetTopPx
+      };
+      p = PillAnchor.place(adjAnchor, popup, { width: areaW, height: areaH }, gapPx, marginPx);
+      p = new PillPoint(p.x + insetLeftPx, p.y + insetTopPx);
     }
     this.lastWVp = wVp;
     this.lastHVp = hVp;
@@ -194,6 +211,13 @@ export struct WotaPillPopup {
         this.appearScale = 1;
         this.shown = true;
       });
+  }
+
+  /** 面板最大宽（vp）：400 封顶，但自由窗/分屏下不得宽过窗口减两侧安全边距 */
+  private panelMaxWidthVp(): number {
+    const usable: number = this.screenW / this.density - SafeAreaStore.left - SafeAreaStore.right -
+      2 * PillAnchor.MARGIN_VP;
+    return Math.max(120, Math.min(PillAnchor.MAX_WIDTH_VP, usable));
   }
 
   build() {
@@ -230,7 +254,7 @@ export struct WotaPillPopup {
             this.onDismiss();
           })
       }
-      .constraintSize({ maxWidth: PillAnchor.MAX_WIDTH_VP })
+      .constraintSize({ maxWidth: this.panelMaxWidthVp() })
       .backgroundColor('#E01C1C1E')
       .borderRadius(20)
       .border({ width: 1, color: '#26FFFFFF' })
@@ -238,6 +262,9 @@ export struct WotaPillPopup {
       .position({ x: this.posX, y: this.posY })
       .scale({ x: this.appearScale, y: this.appearScale })
       .opacity(this.shown ? 1 : 0)
+      // 量框/显形前不占命中树：面板在 (0,0) 处以 opacity 0 存在，若仍拦截触摸，
+      // 打开瞬间的点按会被不可见面板吞掉（真机「胶囊弹层打开瞬间点不动」）。
+      .hitTestBehavior(this.shown ? HitTestMode.Default : HitTestMode.None)
       .onAreaChange((_old: Area, newArea: Area): void => {
         this.onMeasured(newArea.width as number, newArea.height as number);
       })

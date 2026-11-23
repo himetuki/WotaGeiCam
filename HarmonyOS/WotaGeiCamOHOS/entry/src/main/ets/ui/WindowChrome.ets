@@ -25,10 +25,31 @@ import { UIOrientation, UIOrientations } from '../core/UIOrientation';
 
 const TAG: string = 'WotaWindow';
 
-/** 安全区（vp）：上（状态栏/挖孔）与下（导航条/手势条）。左右留白待横屏走查（T32 登记）。 */
+/** 安全区（vp）：上/下/左/右（状态栏、导航条、横屏挖孔）。 */
 export class SafeInsets {
   top: number = 0;
   bottom: number = 0;
+  left: number = 0;
+  right: number = 0;
+}
+
+/**
+ * 取景页安全区的**进程内快照**（vp）：弹层组件（PillPopup 及 Glow/Tone/Param 面板）
+ * 无法从各自的锚点反推系统栏，统一读这份由 WindowChrome.applyCamera 量出的真值。
+ * 只有取景页会写；离开取景页后弹层已不存在，无需清理。
+ */
+export class SafeAreaStore {
+  static top: number = 0;
+  static bottom: number = 0;
+  static left: number = 0;
+  static right: number = 0;
+
+  static set(top: number, bottom: number, left: number, right: number): void {
+    SafeAreaStore.top = top;
+    SafeAreaStore.bottom = bottom;
+    SafeAreaStore.left = left;
+    SafeAreaStore.right = right;
+  }
 }
 
 let appearanceChain: Promise<void> = Promise.resolve();
@@ -145,6 +166,12 @@ export class WindowChrome {
       if (sys.visible && sys.bottomRect.height > 0) {
         insets.bottom = Math.max(insets.bottom, sys.bottomRect.height / density);
       }
+      if (sys.visible && sys.leftRect.width > 0) {
+        insets.left = Math.max(insets.left, sys.leftRect.width / density);
+      }
+      if (sys.visible && sys.rightRect.width > 0) {
+        insets.right = Math.max(insets.right, sys.rightRect.width / density);
+      }
     } catch (e) {
       Diag.w(TAG, `avoidArea(system) failed: ${e}`);
     }
@@ -156,11 +183,17 @@ export class WindowChrome {
       if (cutout.visible && cutout.bottomRect.height > 0) {
         insets.bottom = Math.max(insets.bottom, cutout.bottomRect.height / density);
       }
+      if (cutout.visible && cutout.leftRect.width > 0) {
+        insets.left = Math.max(insets.left, cutout.leftRect.width / density);
+      }
+      if (cutout.visible && cutout.rightRect.width > 0) {
+        insets.right = Math.max(insets.right, cutout.rightRect.width / density);
+      }
     } catch (e) {
       // TYPE_CUTOUT 个别设备不支持：忽略（状态栏高度已覆盖绝大多数挖孔）
     }
     Diag.i(TAG, `camera insets top=${Math.round(insets.top)} bottom=${Math.round(insets.bottom)} ` +
-      `density=${density}`);
+      `left=${Math.round(insets.left)} right=${Math.round(insets.right)} density=${density}`);
     return insets;
   }
 

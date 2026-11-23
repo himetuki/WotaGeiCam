@@ -113,7 +113,7 @@ import { ToneParams, TONE_DEFAULT, applyToneToLut } from '../core/Tone';
 import { ToneStore } from '../ui/ToneStore';
 import { TonePanel } from '../ui/TonePanel';
 import { AudioLevelProbe } from '../ui/AudioLevelProbe';
-import { SafeInsets, WindowChrome } from '../ui/WindowChrome';
+import { SafeAreaStore, SafeInsets, WindowChrome } from '../ui/WindowChrome';
 import { evText, shutterText, wbShort } from '../ui/ParamFormat';
 import { PillChoices, PillNote, PillOption, PillRect, WotaPillPopup } from '../ui/PillPopup';
 import {
@@ -237,6 +237,8 @@ const LAND_CLUSTER_W: number = 236;
 const LAND_CLUSTER_H: number = 88;
 /** 右下读数两行：快门 116 + 6 + 帧率 104 = 226（第二行 124 右对齐） */
 const LAND_READOUT_W: number = 226;
+/** 横屏右侧竖排容器宽：内宽必须容下「俯仰 +12.3°」数值模式与「常亮」闪光值（旧 68 只剩 52，必截） */
+const LAND_SIDE_W: number = 76;
 
 /**
  * 横屏文本芯片（照 r03 截图：34vp 高、全圆角、白字 12fp）。
@@ -583,9 +585,11 @@ struct CameraPage {
   @State approxManual: boolean = false;
   /** 横屏帧率芯片文案（pickFps 改的是 settings.fps，非 @State：不落成 State 芯片不会刷新） */
   @State landFpsLabel: string = '30×';
-  /** T31 沉浸式安全区（vp）：顶部状态栏/挖孔、底部导航条 */
+  /** T31 沉浸式安全区（vp）：上/下状态栏与手势条、横屏左右挖孔 */
   @State safeTop: number = 0;
   @State safeBottom: number = 0;
+  @State safeLeft: number = 0;
+  @State safeRight: number = 0;
   /** 竖屏 Dock 第二行：既有 5 颗 + 末尾闪光（6 颗 layoutWeight 均分；2026-10-28） */
   private dockRow2Keys: Array<string> = HudSpec.DOCK_ROW2.concat(['flash']);
 
@@ -930,6 +934,10 @@ struct CameraPage {
       // 兜底下限：系统不报 avoidArea 时按状态栏/手势条常见高度留边，避免 HUD 压挖孔
       this.safeTop = Math.max(24, Math.round(insets.top));
       this.safeBottom = Math.max(12, Math.round(insets.bottom));
+      this.safeLeft = Math.max(0, Math.round(insets.left));
+      this.safeRight = Math.max(0, Math.round(insets.right));
+      // 弹层（PillPopup/Glow/Tone/Param）统一读这份真值：锚点定位不越系统栏、不进挖孔
+      SafeAreaStore.set(this.safeTop, this.safeBottom, this.safeLeft, this.safeRight);
     }).catch((e: Object): void => {
       Diag.w(WOTA_RECORD_TAG, `immersive chrome failed: ${e}`);
     });
@@ -2809,6 +2817,80 @@ struct CameraPage {
   }
 
   /**
+   * Dock 两行形态的「小字名」（上游 WotaChip 的 label 段）。
+   * 与 dockValue 成对：单行「名:值」在 6 等分时文本区只剩约 39vp，必截字；
+   * 两行形态的宽度只由名/值较长者决定，48vp 高足够容纳 11fp+13fp 两行。
+   */
+  private dockLabelName(key: string): string {
+    if (key === 'lens') {
+      return '镜头';
+    }
+    if (key === 'size') {
+      return '画幅';
+    }
+    if (key === 'fps') {
+      return '帧率';
+    }
+    if (key === 'zoom') {
+      return '变焦';
+    }
+    if (key === 'shutter') {
+      return '快门';
+    }
+    if (key === 'iso') {
+      return 'ISO';
+    }
+    if (key === 'ev') {
+      return 'EV';
+    }
+    if (key === 'focus') {
+      return '对焦';
+    }
+    if (key === 'flash') {
+      return '闪光';
+    }
+    if (key === 'bitrate') {
+      return '码率';
+    }
+    return 'WB';
+  }
+
+  /** Dock 两行形态的「大字值」（上游 WotaChip 的 main 段）：只放值，不再重复名 */
+  private dockValue(key: string): string {
+    if (key === 'lens') {
+      return this.lensLabel;
+    }
+    if (key === 'size') {
+      return this.sizeLabel;
+    }
+    if (key === 'fps') {
+      return `${this.settings.fps}`;
+    }
+    if (key === 'zoom') {
+      return this.zoomLabel;
+    }
+    if (key === 'shutter') {
+      return this.pillShutterLabel;
+    }
+    if (key === 'iso') {
+      return this.pillIsoLabel;
+    }
+    if (key === 'ev') {
+      return this.pillEvLabel;
+    }
+    if (key === 'focus') {
+      return this.params.afMode.value === AfMode.MANUAL ? '手动' : '连续';
+    }
+    if (key === 'flash') {
+      return this.flashOn ? '常亮' : '关';
+    }
+    if (key === 'bitrate') {
+      return this.readoutStripValue(HudItem.BITRATE);
+    }
+    return this.pillWbLabel;
+  }
+
+  /**
    * Dock 胶囊门控：镜头/画幅/帧率录制中不可切；变焦恒可点；
    * 高级参数（快门/ISO/EV/WB）**录制中仍可开窗**——可编辑性由弹层内 editable
    * （ParamPills.RECORDING_EDITABLE_PILLS={ISO,EV,WB}）控制，快门录制中开只读 Note
@@ -2885,6 +2967,15 @@ struct CameraPage {
     return this.safeBottom + HudSpace.M;
   }
 
+  /** 横屏左右贴边基线：挖孔在左/右时让开安全区，其余机型维持 12vp 设计边距 */
+  private landLeft(): number {
+    return Math.max(LAND_MARGIN, this.safeLeft + HudSpace.XS);
+  }
+
+  private landRight(): number {
+    return Math.max(LAND_MARGIN, this.safeRight + HudSpace.XS);
+  }
+
   /** 左侧浮 chip 面板顶：让开「分辨率胶囊 + 预览：原片」（截图里面板顶边 ≈ 屏高 28%） */
   private landSidePanelY(): number {
     return this.landTop() + 84;
@@ -2892,7 +2983,7 @@ struct CameraPage {
 
   /** 右上三圆钮行左端（右对齐：3×36 + 2×8 = 124） */
   private landRoundRowX(): number {
-    return this.landW() - LAND_MARGIN - LAND_ROUND * 3 - LAND_ROUND_GAP * 2;
+    return this.landW() - this.landRight() - LAND_ROUND * 3 - LAND_ROUND_GAP * 2;
   }
 
   /**
@@ -3195,6 +3286,10 @@ struct CameraPage {
       // 竖屏 T31 列整段包进方向闸（块内缩进保持原样：vis-align 测试按源码缩进钉右上双圆钮，不许重排）
       if (!this.isLandscape) {
       Column() {
+        // 顶部组吃剩余高度：空间不足时收缩并裁切（信息让位），底部录制簇保持自然高度、
+        // 永不挤出屏幕——旧结构「固定顶栏+Blank+固定底栏」在告警/满读数/大字号同场时
+        // 会把最后一个孩子（快门）顶出屏外（真机「录制键超出画面」根因）。
+        Column() {
         // ---------- 顶栏：固定两行读数（镜头/画幅/电量/空间 + 时长）+ 右侧 48vp 深色入口胶囊
         Row({ space: HudSpace.M }) {
           Column({ space: HudSpace.XS }) {
@@ -3433,8 +3528,12 @@ struct CameraPage {
               top: HudSpace.XS
             })
         }
-
-        Blank()
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .clip(true)
+        .alignItems(HorizontalAlign.Start)
+        .justifyContent(FlexAlign.Start)
 
         // ---------- 底栏：状态提示 + 两行主胶囊 + 码率/快门
         Column({ space: HudSpace.S }) {
@@ -3481,7 +3580,8 @@ struct CameraPage {
                 // 外层 Row 拿 layoutWeight（4 等分）与锚点 id（量框定位弹层用）；内层胶囊铺满
                 Row() {
                   HudPill({
-                    label: this.dockLabel(key),
+                    label: this.dockValue(key),
+                    secondary: this.dockLabelName(key),
                     pillEnabled: this.dockEnabled(key),
                     active: false,
                     onTap: (): void => {
@@ -3498,7 +3598,8 @@ struct CameraPage {
               ForEach(this.dockRow2Keys, (key: string): void => {
                 Row() {
                   HudPill({
-                    label: this.dockLabel(key),
+                    label: this.dockValue(key),
+                    secondary: this.dockLabelName(key),
                     pillEnabled: this.dockEnabled(key),
                     active: false,
                     onTap: (): void => {
@@ -3642,7 +3743,7 @@ struct CameraPage {
               .margin({ left: HudSpace.XS })
           }
           .alignItems(HorizontalAlign.Start)
-          .position({ x: LAND_MARGIN, y: this.landTop() })
+          .position({ x: this.landLeft(), y: this.landTop() })
 
           // 2. 右上：三颗圆形深色按钮（参考线快切 / HUD 位置编辑 / 设置）
           //    功能错位修复（2026-10-28）：第一钮原误接「网格」，与左侧圆形网格钮重复；
@@ -3760,7 +3861,7 @@ struct CameraPage {
 
             // 闪光胶囊（对焦下方，2026-10-28）：关/常亮循环；不支持时半透明禁用观感并给提示
             Row() {
-              Button(this.flashLabel())
+              Button(this.flashOn ? '常亮' : '关')
                 .type(ButtonType.Normal)
                 .fontSize(HudType.LABEL)
                 .fontColor(HudColor.TEXT_PRIMARY)
@@ -3769,7 +3870,7 @@ struct CameraPage {
                 .height(36)
                 .borderRadius(18)
                 .backgroundColor(LAND_CHIP_BG)
-                // 52vp 内宽必须零内边距：5 字标签（闪光:常亮）才能完整显示
+                // 76vp 容器内宽 60vp：值单独成段（名由 accessibilityText 承担），旧「闪光:常亮」5 字必截
                 .padding({ left: 0, right: 0 })
                 .labelStyle({ maxLines: 1, overflow: TextOverflow.Ellipsis })
                 .opacity(this.flashUnsupported || !this.cameraStarted ? 0.55 : 1)
@@ -3781,11 +3882,11 @@ struct CameraPage {
             .width('100%')
             .id(PILL_FLASH_ID)
           }
-          .width(68)
+          .width(LAND_SIDE_W)
           .padding(HudSpace.S)
           .borderRadius(HudShape.PILL_RADIUS)
           .backgroundColor(LAND_PANEL_BG)
-          .position({ x: this.landW() - LAND_MARGIN - 68, y: this.landTop() + LAND_ROUND + LAND_ROUND_GAP })
+          .position({ x: this.landW() - this.landRight() - LAND_SIDE_W, y: this.landTop() + LAND_ROUND + LAND_ROUND_GAP })
 
           // 3. 左侧竖排 float 芯片组：蓝色圆形网格钮 + RGB 曲线 + 光晕 + 色调
           Column({ space: 10 }) {
@@ -3847,7 +3948,7 @@ struct CameraPage {
           .alignItems(HorizontalAlign.Center)
           .borderRadius(HudShape.PILL_RADIUS)
           .backgroundColor(LAND_PANEL_BG)
-          .position({ x: LAND_MARGIN, y: this.landSidePanelY() })
+          .position({ x: this.landLeft(), y: this.landSidePanelY() })
 
           // 6a. 左下：降噪芯片（点按开「关闭 / 画面降噪」弹层，开启态蓝色）+ 深色「码率」（档位弹层）
           Row({ space: 6 }) {
@@ -3874,7 +3975,7 @@ struct CameraPage {
             }
             .id(PILL_BITRATE_ID)
           }
-          .position({ x: LAND_MARGIN, y: this.landH() - this.landBottom() - 34 })
+          .position({ x: this.landLeft(), y: this.landH() - this.landBottom() - 34 })
 
           // 6b. 右下：三枚读数胶囊（AUTO 快门 / 24× 帧率 / AUTO 感光度）——两行右对齐
           Column({ space: 6 }) {
@@ -3916,7 +4017,7 @@ struct CameraPage {
           }
           .alignItems(HorizontalAlign.End)
           .position({
-            x: this.landW() - LAND_MARGIN - LAND_READOUT_W,
+            x: this.landW() - this.landRight() - LAND_READOUT_W,
             y: this.landH() - this.landBottom() - 74
           })
 

@@ -115,11 +115,12 @@ export struct AttitudeMeter {
   build() {
     Column({ space: 2 }) {
       if (this.numeric) {
-        Text(`俯仰 ${this.signed(this.pitch)}°`)
+        // 紧凑口径：横屏右侧竖容器内宽约 60vp，「俯仰 +12.3°」会溢出；单字名 + 值不省精度
+        Text(`俯${this.signed(this.pitch)}°`)
           .fontSize(HudType.LABEL)
           .fontColor(HudColor.TEXT_PRIMARY)
           .maxLines(1)
-        Text(`倾角 ${this.signed(this.roll)}°`)
+        Text(`倾${this.signed(this.roll)}°`)
           .fontSize(HudType.LABEL)
           .fontColor(HudColor.TEXT_PRIMARY)
           .maxLines(1)
