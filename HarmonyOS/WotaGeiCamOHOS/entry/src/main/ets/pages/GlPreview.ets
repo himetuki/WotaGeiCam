@@ -29,7 +29,7 @@ import { AutoStopRules } from '../record/AutoStopRules';
 interface GlLibApi extends GlRecordLib {
   getInputSurfaceId: () => string;
   getNativeImageError: () => string;
-  setDisplayGeometry: (sensorDeg: number, displayDeg: number, mirrored: boolean) => void;
+  setDisplayGeometry: (sensorDeg: number, displayDeg: number, front: boolean) => void;
   setEffect: (effect: number) => void;
   setCurveEnabled: (on: boolean) => void;
   setZebraParams: (threshold: number, density: number) => void;

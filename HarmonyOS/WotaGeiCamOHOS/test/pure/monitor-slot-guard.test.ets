@@ -79,21 +79,32 @@ test('上屏槽保持效果全集', () => {
   assertTrue(cpp.indexOf('if (g_slotCurve) {') >= 0, '上屏槽保留曲线');
 });
 
-test('方向常数v2_上屏与编码容器角同式_mirror取反', () => {
-  // 2026-10-28 用户按模拟器实测标定（取代 FRONT180 的 v1）：OHOS 预览缓冲方向语义与
-  // Camera2 SurfaceTexture 不同，Camera2 公式整体差一组常数。竖屏实测目标：后摄（270, 镜像）
-  // ＝当前画面顺时针 90° 再左右镜像；前摄（270, 不镜像）＝再左右镜像一次。
-  // 公式：deg = sensor − display + (front ? 0 : 180)、mirror = !front；横屏两镜头退化为
-  // deg=0（webcam 原始帧横向，横屏窗口无需旋转，自洽）。
+test('方向常量_官方公式_sensor加display_前置才镜像', () => {
+  // 2026-11-23 真机方向轮：v2–v4 全是模拟器 webcam 标定的伪常数（那台机器缓冲随显示转、
+  // 且前后摄镜像语义与真机相反）。真机（ALN-AL00）竖屏后摄实测「需逆时针90°+水平翻转」，
+  // 对应 v4 少算 cameraOrientation(90°) 且多镜像一次。定案改为鸿蒙官方口径：
+  //   上屏 deg = cameraOrientation + displayRotation + stK（恒等族再 +180°、不镜像）
+  //   镜像    = front（自拍预览镜像；后摄绝不镜像）
+  //   净角    = cameraOrientation + displayRotation（letterbox 唯一真源）
+  //   容器角  = cameraOrientation + displayRotation + (front ? 180 : 0)
   const cpp: string = sourceText('entry/src/main/cpp/gl_render.cpp');
-  assertTrue(cpp.indexOf('WotaNormalizeDeg(g_displayDeg + g_stRotDeg +') >= 0 &&
-    cpp.indexOf('(g_mirrored ? 0 : 270)') >= 0,
-    '上屏 UV 复合角必须是 v4 标定（display + 后摄0/前摄270——v3 前后各再 180）');
-  assertTrue(cpp.indexOf('WotaNormalizeDeg(g_displayDeg + (g_mirrored ? 0 : 270))') >= 0,
-    '编码容器角必须与上屏同式（v4）');
-  assertFalse(cpp.indexOf('g_sensorDeg - g_displayDeg + g_stRotDeg') >= 0,
-    'v1/v2 的 sensor−display 公式必须消失（突变自证）');
+  assertTrue(cpp.indexOf('int ResidualDegFor(int sensorDeg, int displayDeg)') >= 0 &&
+    cpp.indexOf('return WotaNormalizeDeg(sensorDeg + displayDeg);') >= 0,
+    '净角必须是官方 sensor + display');
+  assertTrue(cpp.indexOf('int DisplayDegFor(int sensorDeg, int displayDeg, int stRotDeg, bool identityFamily)') >= 0,
+    '上屏角唯一入口在册');
+  assertTrue(cpp.indexOf('bool DisplayMirrorFor(bool front, bool identityFamily)') >= 0 &&
+    cpp.indexOf('return identityFamily ? false : front;') >= 0,
+    '镜像语义 = front（恒等族强制不镜像）');
+  assertTrue(cpp.indexOf('return identityFamily ? WotaNormalizeDeg(applied + 180) : applied;') >= 0,
+    '恒等族上屏补 180°');
+  assertEq(cpp.indexOf('WotaNormalizeDeg(g_displayDeg + g_stRotDeg +'), -1,
+    'v4 的 display + 后摄0/前摄270 必须消失');
   const camera: string = sourceText('entry/src/main/ets/pages/Camera.ets');
-  assertTrue(camera.indexOf('lib.setDisplayGeometry(info.sensorDeg, this.displayDeg(), !info.front)') >= 0,
-    'ArkTS 侧必须传 mirror = !front');
+  assertTrue(camera.indexOf('lib.setDisplayGeometry(info.sensorDeg, this.displayDeg(), info.front)') >= 0,
+    'ArkTS 侧必须传前置标志 info.front（不是 !front）');
+  assertEq(cpp.indexOf('WotaNormalizeDeg(g_displayDeg + (g_mirrored ? 0 : 270))'), -1,
+    'v4 编码容器角必须消失');
+  assertTrue(cpp.indexOf('ResidualDegFor(g_sensorDeg, g_displayDeg) +\n        (g_front ? 180 : 0)') >= 0,
+    '容器角 = 净角 + 前摄180');
 });

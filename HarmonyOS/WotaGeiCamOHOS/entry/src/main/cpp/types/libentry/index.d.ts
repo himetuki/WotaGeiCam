@@ -9,9 +9,11 @@ export const enableYuvFeed: (width: number, height: number) => string;
 /** YUV 帧源诊断（mode/acq/fail/err/fed/ffail/ferr/fmt/stride/size/wh）；Diag 导出定位用 */
 export const getYuvDiag: () => string;
 export const getNativeImageError: () => string;
-export const setDisplayGeometry: (sensorDeg: number, displayDeg: number, mirrored: boolean) => void;
-/** 上屏净显示旋转（0/90/180/270）：letterbox/参考线/点按映射的唯一真源（缓冲矩阵与手写 UV 抵消后） */
+export const setDisplayGeometry: (sensorDeg: number, displayDeg: number, front: boolean) => void;
+/** 上屏净显示旋转（0/90/180/270）：letterbox/参考线/点按映射的唯一真源（官方公式 + 恒等族补偿） */
 export const getDisplayAxisDeg: () => number;
+/** 上屏是否镜像（1/0）：点按映射的反变换与它同源（恒等族恒 0） */
+export const getDisplayMirror: () => number;
 /** WLB：上屏 letterbox 等比收缩因子（NDC 半域，1,1 = 铺满；编码面恒满幅） */
 export const setDisplayFit: (fitX: number, fitY: number) => void;
 export const setEffect: (effect: number) => void;

@@ -1,8 +1,9 @@
 /*
  * GL-2 监视类效果渲染管线（对齐上游 38d712a 的移植）：
  * - 着色器：shaders.h 承载上游 TEXTURE_VS / PASS_THROUGH_FS / CURVE_FS / zebra / peaking（逐字生成器）；
- * - 几何：buildTexCoords 逐行移植（deg = normalize(sensor − display + stRot)；镜像是屏幕空间 x=-x）；
- *   stRotationFromMatrix 逐行移植 PreviewOrientation（列主序仿射部分与四种 k 复合比对教科书归一化矩阵）；
+ * - 几何：buildTexCoords 移植（**OHOS 官方公式** deg = normalize(cameraOrientation + displayRotation + stK)，
+ *   恒等族再 +180°、不镜像；镜像是屏幕空间 x=-x）；stRotationFromMatrix 逐行移植 PreviewOrientation
+ *   （列主序仿射部分与四种 k 复合比对，课本族/恒等族都认）；
  * - 曲线：CurveStack.bakeBytes 的 256×1 交错 RGB（768B）→ GL_RGB 纹理（unit 2），与 core 同一契约；
  * - 效果：单效果槽（NONE/ZEBRA/PEAKING）照上游退避链：曲线版失败退无曲线版；效果再失败退直通并
  *   黑名单该效果；直通程序是最后兜底（不带任何新特性）；
@@ -95,13 +96,19 @@ const float kQuadPositions[8] = {-1.0f, -1.0f, 1.0f, -1.0f, -1.0f, 1.0f, 1.0f, 1
 int g_sensorDeg = 0;
 int g_displayDeg = 0;
 int g_stRotDeg = 0;
-bool g_mirrored = false;
+/** 前置镜头标志（自拍预览要镜像；**不是**「上屏是否镜像」的最终答案——恒等族会强制不镜像） */
+bool g_front = false;
+/** 缓冲矩阵属于恒等族（缺少课本约定那次 t 翻转）；见 `StIdentityFamilyFromMatrix` */
+bool g_stIdentityFamily = false;
 int g_geomKey = -1;
 /**
- * 上屏画面的**净显示旋转**（0/90/180/270）：着色器实际施加 `uTexMatrix ∘ 手写UV旋转` 后的
- * 旋转分量。ArkTS 侧 letterbox 几何（画面矩形/参考线/点按映射）只认这一个数——此前 ArkTS
- * 自算 `sensor − display`，与 native v2–v4 标定后的净旋转（`display + 前摄270`）不一致，
- * 后摄在横竖屏都会把内容塞进错误的宽高比盒子（画面被压扁）。GL 线程写、UI 线程读。
+ * 上屏画面的**净显示旋转**：着色器实际施加 `uTexMatrix ∘ 手写UV旋转` 后，内容相对屏幕
+ * 需要顺时针转正的角度。ArkTS 侧 letterbox 几何（画面矩形/参考线/点按映射）只认这一个数。
+ *
+ * 2026-11-23 真机取证后改为**官方公式的纯函数**：`净角 = (cameraOrientation + displayRotation)`
+ * （恒等族再 +180°）。旧实现拿 `uTexMatrix` 反解净角，真机缓冲矩阵带裁切/非标准平移时旋转
+ * 分量解析失败，letterbox 会误判宽高轴——画面方向与盒子同时错。矩阵只影响「抵消矩阵分量」，
+ * 不该再参与净角判定。GL 线程写、UI 线程读。
  */
 std::atomic<int> g_netDisplayDeg{0};
 /**
@@ -503,9 +510,28 @@ bool MatchesCanonical(float a11, float a12, float b1, float a21, float a22, floa
         NearF(c21, 0.0f) && NearF(c22, -1.0f) && NearF(cb2, 1.0f);
 }
 
+/** 复合矩阵 M ∘ Rot 是否等于恒等 (s,t) → (s,t)（上游 matchesIdentity 逐行） */
+bool MatchesIdentity(float a11, float a12, float b1, float a21, float a22, float b2, const float rot[6])
+{
+    const float c11 = a11 * rot[0] + a12 * rot[3];
+    const float c12 = a11 * rot[1] + a12 * rot[4];
+    const float cb1 = a11 * rot[2] + a12 * rot[5] + b1;
+    const float c21 = a21 * rot[0] + a22 * rot[3];
+    const float c22 = a21 * rot[1] + a22 * rot[4];
+    const float cb2 = a21 * rot[2] + a22 * rot[5] + b2;
+    return NearF(c11, 1.0f) && NearF(c12, 0.0f) && NearF(cb1, 0.0f) &&
+        NearF(c21, 0.0f) && NearF(c22, 1.0f) && NearF(cb2, 0.0f);
+}
+
 /**
- * 从列主序 4x4 缓冲变换矩阵解析「矩阵自带的顺时针旋转分量」（PreviewOrientation 82–131 行逐行）。
- * 全 0 → -1（未知，保留上次）；四种候选都不匹配 → 0（退教科书约定）。
+ * 从列主序 4x4 缓冲变换矩阵解析「矩阵自带的顺时针旋转分量」（PreviewOrientation.kt 82–131 行）。
+ *
+ * 两族都要认（2026-11-23 真机方向轮把 Android 2026-10-27 的结论完整移植过来）：
+ * - **课本族**：找 k 使 `矩阵 ∘ 旋转(k)` = `(s,t)→(s,1−t)`；后摄 WIKO/华为实测属此族。
+ * - **恒等族**：找 k 使 `矩阵 ∘ 旋转(k)` = 恒等；WIKO/华为**前摄**实测属此族。
+ *   恒等族回报 `k+180°`，于是 `applied = 净角 + stK` 一条式子两族通用；上屏另加 180° 且不镜像
+ *   （见 `DisplayDegFor`/`DisplayMirrorFor`）。
+ * 全 0 → -1（未知，保留上次）；八种标准朝向都不匹配 → 0（等价教科书约定）。
  */
 int StRotationFromMatrix(const float matrix[16])
 {
@@ -528,64 +554,125 @@ int StRotationFromMatrix(const float matrix[16])
             return candidates[i];
         }
     }
+    for (int i = 0; i < 4; i++) {
+        float rot[6];
+        RotationMap(candidates[i], rot);
+        if (MatchesIdentity(a11, a12, b1, a21, a22, b2, rot)) {
+            return WotaNormalizeDeg(candidates[i] + 180);
+        }
+    }
     return 0;
 }
 
-/**
- * 净显示旋转：把「手写 UV 旋转 manual」与着色器里的 `uTexMatrix` 复合后，取旋转分量。
- * 上屏最终变换 = M ∘ Rot(manual)；`StRotationFromMatrix` 的候选判定正是
- * 「N ∘ Rot(r) = 典型翻转」，所以对 N 再跑一次即可得到净旋转 r。
- * 非典型矩阵（含裁切缩放等）退化为**主轴判据**：fit 只需要「是否交换宽高轴」这一位。
- */
-int NetDisplayDegFromMatrix(int manualDeg)
+/** 缓冲矩阵是否属于恒等族（见 `StRotationFromMatrix`）；非标准矩阵按课本族处理 */
+bool StIdentityFamilyFromMatrix(const float matrix[16])
 {
-    const float* m = g_texMatrix;
-    float rot[6];
-    RotationMap(manualDeg, rot);
-    const float n11 = m[0] * rot[0] + m[4] * rot[3];
-    const float n12 = m[0] * rot[1] + m[4] * rot[4];
-    const float nb1 = m[0] * rot[2] + m[4] * rot[5] + m[12];
-    const float n21 = m[1] * rot[0] + m[5] * rot[3];
-    const float n22 = m[1] * rot[1] + m[5] * rot[4];
-    const float nb2 = m[1] * rot[2] + m[5] * rot[5] + m[13];
-    if (std::fabs(n11) < kCanonicalEps && std::fabs(n12) < kCanonicalEps &&
-        std::fabs(n21) < kCanonicalEps && std::fabs(n22) < kCanonicalEps &&
-        std::fabs(nb1) < kCanonicalEps && std::fabs(nb2) < kCanonicalEps) {
-        return WotaNormalizeDeg(manualDeg); // 矩阵未知：手写旋转就是净旋转
+    const float a11 = matrix[0];
+    const float a12 = matrix[4];
+    const float b1 = matrix[12];
+    const float a21 = matrix[1];
+    const float a22 = matrix[5];
+    const float b2 = matrix[13];
+    if (std::fabs(a11) < kCanonicalEps && std::fabs(a12) < kCanonicalEps &&
+        std::fabs(a21) < kCanonicalEps && std::fabs(a22) < kCanonicalEps &&
+        std::fabs(b1) < kCanonicalEps && std::fabs(b2) < kCanonicalEps) {
+        return false;
     }
     const int candidates[4] = {0, 90, 180, 270};
     for (int i = 0; i < 4; i++) {
-        float cand[6];
-        RotationMap(candidates[i], cand);
-        if (MatchesCanonical(n11, n12, nb1, n21, n22, nb2, cand)) {
-            return candidates[i];
+        float rot[6];
+        RotationMap(candidates[i], rot);
+        if (MatchesCanonical(a11, a12, b1, a21, a22, b2, rot)) {
+            return false;
         }
     }
-    // 含缩放/裁剪的非典型矩阵：只看主轴交换（90/270 ↔ 交换，0/180 ↔ 不换）
-    return std::fabs(n11) < std::fabs(n12) ? 90 : 0;
+    for (int i = 0; i < 4; i++) {
+        float rot[6];
+        RotationMap(candidates[i], rot);
+        if (MatchesIdentity(a11, a12, b1, a21, a22, b2, rot)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /**
- * buildTexCoords 逐行移植（GlRenderEngine.kt 1841 行）：
- * deg = normalize(display + stRot + (前摄?270:0))；mirror 作用在屏幕空间（先 x=-x）；
- * X=u-0.5、Y=0.5-v（Y 向下），内容顺时针转 θ 等价取样逆旋 -θ：X0=c·X+s·Y、Y0=-s·X+c·Y；
- * 写回属性 t=1-v 抵消顶点 Y 轴方向。
+ * 一曲矩阵三处消费：stK（抵消旋转）、族（上屏 +180/编码补翻转）、净角（letterbox）。
+ * 矩阵从 NativeImage 取到新值就调这里；返回是否变化（变化 = 两套 UV 缓存都作废）。
+ */
+bool ApplyStMatrix(const float matrix[16])
+{
+    const int st = StRotationFromMatrix(matrix);
+    const bool identity = StIdentityFamilyFromMatrix(matrix);
+    bool changed = false;
+    if (st >= 0 && st != g_stRotDeg) {
+        g_stRotDeg = st;
+        changed = true;
+    }
+    if (identity != g_stIdentityFamily) {
+        g_stIdentityFamily = identity;
+        changed = true;
+    }
+    if (changed) {
+        g_geomKey = -1;
+        g_encGeomKey = -1;
+    }
+    return changed;
+}
+
+/**
+ * 上屏四元组（官方公式，2026-11-23 真机 oracle 定案）：
+ * - `residual = normalize(cameraOrientation + displayRotation)`——鸿蒙官方「图像预览旋转角度 =
+ *   镜头安装角度 + 屏幕旋转角度」（`camera-rotation-term` 文档；display.rotation 的旋向与
+ *   Android `Surface.ROTATION_*` 相反，所以这里是 `+` 而不是上游的 `sensor − display`）；
+ * - `applied = residual + stK`：先抵消缓冲矩阵自带的旋转分量，再按残余角转正；
+ * - 恒等族：`displayDeg = applied + 180` 且**不镜像**（矩阵少掉的那次 t 翻转折进角度里）；
+ * - 课本族：`displayMirror = front`（自拍预览镜像，录出像素不镜像——容器角补）。
+ * 旧 v4（`display + 后摄0/前摄270`、`mirror=!front`）是模拟器 webcam 标定的伪常数：真机上
+ * 后摄竖屏手动角恒为 `stK`、再叠一次反镜像，用户实测「逆时针90° + 水平翻转才正常」即此。
+ */
+int ResidualDegFor(int sensorDeg, int displayDeg)
+{
+    return WotaNormalizeDeg(sensorDeg + displayDeg);
+}
+
+int DisplayDegFor(int sensorDeg, int displayDeg, int stRotDeg, bool identityFamily)
+{
+    const int applied = WotaNormalizeDeg(ResidualDegFor(sensorDeg, displayDeg) + stRotDeg);
+    return identityFamily ? WotaNormalizeDeg(applied + 180) : applied;
+}
+
+bool DisplayMirrorFor(bool front, bool identityFamily)
+{
+    return identityFamily ? false : front;
+}
+
+/** letterbox 净角：课本族 = residual；恒等族 = residual + 180（矩阵缺 t 翻转补偿） */
+int NetDisplayDegFor(int sensorDeg, int displayDeg, bool identityFamily)
+{
+    const int residual = ResidualDegFor(sensorDeg, displayDeg);
+    return identityFamily ? WotaNormalizeDeg(residual + 180) : residual;
+}
+
+/**
+ * 上屏 UV（上游 `buildTexCoords(encoderPass = false)` 的 OHOS 口径）：
+ * `deg = DisplayDegFor(sensor, display, stK, identity)`、`mirror = DisplayMirrorFor(front, identity)`；
+ * 镜像作用在屏幕空间（先 x=-x）；X=u-0.5、Y=0.5-v（Y 向下），内容顺时针转 θ 等价取样逆旋 -θ：
+ * X0=c·X+s·Y、Y0=-s·X+c·Y；写回属性 t=1-v 抵消顶点 Y 轴方向。
  *
- * 方向标定 v4（2026-10-28 用户第三轮实测）：在 v3（竖屏后摄 180/前摄 90）基础上
- * **前后摄各再 +180°**（用户报两路同时颠倒）：`deg = display + (rear ? 0 : 270)`、
- * `mirror = !front`。横屏（display=270）锚点：后摄 270、前摄 180。sensor 仍不参与（模拟器
- * webcam HAL 缓冲随显示旋转）；真机须按 SENSOR 语义复测重新标定（登记待真机批）。
- *
- * 注意：着色器随后还会乘 `uTexMatrix`，其旋转分量与手写 stRot 互相抵消；给 ArkTS 的
- * letterbox 角度必须是**抵消后的净旋转**（`g_netDisplayDeg`），不能再用 sensor 复算。
+ * 2026-11-23 真机方向轮定案：官方公式 `preview = cameraOrientation + displayRotation`
+ * （恒等族再 +180°、不镜像），`mirror = front`（后摄绝不镜像）。模拟器时代的 v4
+ * （`display + 后摄0/前摄270`、`mirror=!front`）在真机上正是「逆时针90°+水平翻转」的来源。
+ * 着色器随后乘的 `uTexMatrix` 只承担裁切/缩放与 t 翻转；其旋转分量由 `stK` 先抵消，
+ * 净显示角因此与矩阵是否可解析无关（letterbox 读 `g_netDisplayDeg`）。
  */
 void RebuildTexCoords()
 {
-    const int deg = WotaNormalizeDeg(g_displayDeg + g_stRotDeg +
-        (g_mirrored ? 0 : 270));
-    const int key = (deg << 1) | (g_mirrored ? 1 : 0);
-    // 净旋转随矩阵/几何变化，即使 UV 键未变也要刷新（矩阵可能晚于几何到达）
-    g_netDisplayDeg.store(NetDisplayDegFromMatrix(deg));
+    const int deg = DisplayDegFor(g_sensorDeg, g_displayDeg, g_stRotDeg, g_stIdentityFamily);
+    const bool mirror = DisplayMirrorFor(g_front, g_stIdentityFamily);
+    const int key = (deg << 1) | (mirror ? 1 : 0);
+    // 净旋转随几何/族变化；即使 UV 键未变也要刷新（首帧前 ArkTS 会读）
+    g_netDisplayDeg.store(NetDisplayDegFor(g_sensorDeg, g_displayDeg, g_stIdentityFamily));
     if (key == g_geomKey) {
         return;
     }
@@ -597,7 +684,7 @@ void RebuildTexCoords()
     for (int i = 0; i < 4; i++) {
         float x = kQuadPositions[i * 2] * 0.5f;
         const float y = -kQuadPositions[i * 2 + 1] * 0.5f;
-        if (g_mirrored) {
+        if (mirror) {
             x = -x;
         }
         const float sx = c * x + s * y;
@@ -608,7 +695,8 @@ void RebuildTexCoords()
     glBindBuffer(GL_ARRAY_BUFFER, g_uvVbo);
     glBufferData(GL_ARRAY_BUFFER, sizeof(uv), uv, GL_DYNAMIC_DRAW);
     OH_LOG_Print(LOG_APP, LOG_INFO, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
-        "texcoords deg=%{public}d mirror=%{public}d", deg, g_mirrored ? 1 : 0);
+        "texcoords deg=%{public}d mirror=%{public}d st=%{public}d id=%{public}d net=%{public}d",
+        deg, mirror ? 1 : 0, g_stRotDeg, g_stIdentityFamily ? 1 : 0, g_netDisplayDeg.load());
 }
 
 GLuint CompileShader(GLenum type, const char* source)
@@ -1398,8 +1486,9 @@ void MaybeSampleHistogram(const ProgramLocs& locs)
 }
 
 /**
- * 编码 UV 重建：deg = stRotDeg、mirror = false —— 上游 buildTexCoords(encoderPass = true) 语义
- * （只抵消缓冲矩阵分量、不转正、不镜像；容器方向由 muxer SetRotation(normalizeQuarter) 写入）。
+ * 编码 UV（上游 `buildTexCoords(encoderPass = true)` 语义）：只抵消缓冲矩阵分量、不转正；
+ * 容器方向由 muxer `SetRotation` 写入。恒等族要补那次缺失的 t 翻转 ⇒ `deg = stK`、
+ * `mirror = true`（与 PreviewOrientation.encoderMirrored 同一口径）；课本族不镜像。
  */
 void RebuildEncoderTexCoords()
 {
@@ -1407,18 +1496,22 @@ void RebuildEncoderTexCoords()
         return;
     }
     const int deg = WotaNormalizeDeg(g_stRotDeg);
-    if (deg == g_encGeomKey) {
+    const bool mirror = g_stIdentityFamily;
+    const int key = (deg << 1) | (mirror ? 1 : 0);
+    if (key == g_encGeomKey) {
         return;
     }
-    g_encGeomKey = deg;
+    g_encGeomKey = key;
     const float rad = static_cast<float>(deg) * kPi / 180.0f;
     const float c = std::cos(rad);
     const float s = std::sin(rad);
     float uv[8];
     for (int i = 0; i < 4; i++) {
-        const float x = kQuadPositions[i * 2] * 0.5f;
+        float x = kQuadPositions[i * 2] * 0.5f;
         const float y = -kQuadPositions[i * 2 + 1] * 0.5f;
-        // 编码 pass 不镜像（mirror 只作用于屏幕空间）
+        if (mirror) {
+            x = -x;
+        }
         const float sx = c * x + s * y;
         const float sy = -s * x + c * y;
         uv[i * 2] = sx + 0.5f;
@@ -1427,7 +1520,8 @@ void RebuildEncoderTexCoords()
     glBindBuffer(GL_ARRAY_BUFFER, g_encUvVbo);
     glBufferData(GL_ARRAY_BUFFER, sizeof(uv), uv, GL_DYNAMIC_DRAW);
     OH_LOG_Print(LOG_APP, LOG_INFO, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
-        "encoder texcoords deg=%{public}d", deg);
+        "encoder texcoords deg=%{public}d mirror=%{public}d id=%{public}d",
+        deg, mirror ? 1 : 0, g_stIdentityFamily ? 1 : 0);
 }
 
 /**
@@ -2938,8 +3032,11 @@ void ResetSessionState()
     g_fitX = 1.0f;
     g_fitY = 1.0f;
     g_stRotDeg = 0;
-    g_mirrored = false;
+    g_stIdentityFamily = false;
+    g_front = false;
+    g_netDisplayDeg.store(0);
     g_geomKey = -1;
+    g_encGeomKey = -1;
     g_frostRequested = false;
     g_frostErrorStreak = 0;
     // 2026-10-28 Glow/降噪批：参数与档位不跨页面残留（UI 重进页会重新下发）
@@ -3247,11 +3344,7 @@ bool PumpYuvPreview()
     // 沿用包C 已标定的「矩阵 + UV 旋转」组合——上屏/编码几何与旧路径逐位一致，不重猜方向。
     if (OH_NativeImage_GetBufferMatrix(g_nativeImage, g_texMatrix) == 0) {
         g_hasBufferMatrix = true;
-        const int st = StRotationFromMatrix(g_texMatrix);
-        if (st >= 0 && st != g_stRotDeg) {
-            g_stRotDeg = st;
-            g_geomKey = -1;
-        }
+        ApplyStMatrix(g_texMatrix);
     }
     bool ok = false;
     bool srcMapped = false;
@@ -3334,9 +3427,12 @@ static std::string EnableYuvFeedInternal(int32_t width, int32_t height)
     g_feedH = height;
     g_yuvMode = true;
     g_hasBufferMatrix = false;
-    // 兜底方向：缓冲矩阵取不到时按 sensor 方向转（矩阵一到就以矩阵为准，见 PumpYuvPreview）
-    g_stRotDeg = g_sensorDeg;
+    // 缓冲矩阵未到时按教科书约定（stK=0、课本族）：cameraOrientation 已单独在净角里，
+    // 旧实现拿 sensor 顶 stK 会把镜头角算两遍（真机「转 90° + 反镜像」的一半来源）。
+    g_stRotDeg = 0;
+    g_stIdentityFamily = false;
     g_geomKey = -1;
+    g_encGeomKey = -1;
     OH_LOG_Print(LOG_APP, LOG_INFO, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
         "yuv feed enabled %{public}dx%{public}d surfaceId=%{public}s stRot=%{public}d",
         width, height, g_inputSurfaceId.c_str(), g_stRotDeg);
@@ -3675,11 +3771,7 @@ void WotaGlRender(uint64_t timestamp)
     } else if (g_nativeImage != nullptr && g_frameAvailable.exchange(false)) {
         if (OH_NativeImage_UpdateSurfaceImage(g_nativeImage) == 0) {
             OH_NativeImage_GetTransformMatrix(g_nativeImage, g_texMatrix);
-            const int st = StRotationFromMatrix(g_texMatrix);
-            if (st >= 0 && st != g_stRotDeg) {
-                g_stRotDeg = st;
-                g_geomKey = -1;
-            }
+            ApplyStMatrix(g_texMatrix);
             g_hasFrame = true;
             newFrameConsumed = true;
             g_glConsumed++;
@@ -3834,15 +3926,15 @@ void WotaGlRender(uint64_t timestamp)
     }
     if (!g_firstFrameLogged) {
         g_firstFrameLogged = true;
-        // 方向链路首帧汇总（上游 81cb3a5 的 OHOS 对应物；本侧无 stMatrix 面——方向由
-        // sensor/display/mirror 直接下发，恒等族矩阵识别 N/A）：真机排查「前摄方向不对」
-        // 第一眼就看这行的四个量 + 编码容器角是否自洽
+        // 方向链路首帧汇总：真机排查「方向不对」第一眼就看这行的五元组 + 编码容器角是否自洽
         OH_LOG_Print(LOG_APP, LOG_INFO, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
             "first frame %{public}ux%{public}u swap=%{public}d orient sensor=%{public}d display=%{public}d "
-            "mirror=%{public}d fit=%{public}.4f/%{public}.4f enc=%{public}dx%{public}d encRot=%{public}d",
+            "stK=%{public}d id=%{public}d front=%{public}d net=%{public}d fit=%{public}.4f/%{public}.4f "
+            "enc=%{public}dx%{public}d encRot=%{public}d",
             static_cast<unsigned>(g_width), static_cast<unsigned>(g_height),
             swapped == EGL_TRUE ? 1 : 0,
-            g_sensorDeg, g_displayDeg, g_mirrored ? 1 : 0,
+            g_sensorDeg, g_displayDeg, g_stRotDeg, g_stIdentityFamily ? 1 : 0,
+            g_front ? 1 : 0, g_netDisplayDeg.load(),
             g_fitX, g_fitY, g_encW, g_encH, WotaGlEncoderRotation());
     }
     // 直方图采样（曲线弹窗开着才真采；250ms 一拍。当前 program = 曲线输出后的画面）
@@ -4044,16 +4136,18 @@ std::string WotaGlGetNativeImageError()
 
 int WotaGlEncoderRotation()
 {
-    // 与显示几何同一输入源：sensor 来自镜头信息，display 来自 display.rotation×90。
-    // 方向常数 v2（见 RebuildTexCoords 头注）：与上屏同式 `sensor − display + (front?0:180)`，
-    // 保证容器角与竖屏窗口的上屏转角同一叙事。muxer 只接受 0/90/180/270：按上游
-    // normalizeQuarter 四舍五入（45→90、359→0），非 90 倍数 sensorOrientation 不得让
-    // 起录直接失败（审查 P2）。
-    const int raw = WotaNormalizeDeg(g_displayDeg + (g_mirrored ? 0 : 270));
+    // 容器角 = 上游 `recordOrientationHint` 的 OHOS 换算：`sensor − display + (front?180:0)`；
+    // 鸿蒙 display.rotation 的旋向与 Android Surface.ROTATION_* 相反，代换后即
+    // `sensor + display + (front?180:0)`（2026-11-23 真机方向轮定案；v4 的
+    // `display + (rear?0:270)` 连 sensor 都没进，前摄/横屏必然错）。
+    // muxer 只接受 0/90/180/270：按上游 normalizeQuarter 四舍五入（45→90、359→0），
+    // 非 90 倍数 cameraOrientation 不得让起录直接失败（审查 P2）。
+    const int raw = WotaNormalizeDeg(ResidualDegFor(g_sensorDeg, g_displayDeg) +
+        (g_front ? 180 : 0));
     const int rounded = WotaNormalizeQuarter(raw);
     OH_LOG_Print(LOG_APP, LOG_INFO, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
-        "encoder rotation raw=%{public}d rounded=%{public}d mirror=%{public}d",
-        raw, rounded, g_mirrored ? 1 : 0);
+        "encoder rotation raw=%{public}d rounded=%{public}d sensor=%{public}d display=%{public}d front=%{public}d",
+        raw, rounded, g_sensorDeg, g_displayDeg, g_front ? 1 : 0);
     return rounded;
 }
 
@@ -4190,29 +4284,38 @@ int WotaGlGetArcEffectiveMode()
 
 // ---------------------------------------------------------------- GL-2 外部入口（napi 调用，只写状态）
 
-void WotaGlSetDisplayGeometry(int sensorDeg, int displayDeg, bool mirrored)
+void WotaGlSetDisplayGeometry(int sensorDeg, int displayDeg, bool front)
 {
     g_sensorDeg = sensorDeg;
     g_displayDeg = displayDeg;
-    g_mirrored = mirrored;
-    if (g_yuvMode && !g_hasBufferMatrix) {
-        // 兜底：缓冲矩阵尚未取到（或该机不支持）时按 sensor 方向猜；取到后以矩阵为准
-        g_stRotDeg = WotaNormalizeDeg(sensorDeg);
+    g_front = front;
+    // 不在这里猜 stK：缓冲矩阵未到时按教科书约定（0/课本族），矩阵一到由
+    // ApplyStMatrix 刷新；拿 sensor 顶 stK 会让镜头角参与两次旋转。
+    if (!g_hasBufferMatrix) {
+        g_stRotDeg = 0;
+        g_stIdentityFamily = false;
     }
     g_geomKey = -1;
+    g_encGeomKey = -1;
     // ArkTS 紧接着 applyPreviewFit 会读净旋转：这里同步算一次（纯 CPU，不碰 GL 状态），
     // 不能等下一帧 RebuildTexCoords——首帧前读到的旧值会把画面塞进上一方向的盒子里。
-    g_netDisplayDeg.store(NetDisplayDegFromMatrix(
-        WotaNormalizeDeg(g_displayDeg + g_stRotDeg + (g_mirrored ? 0 : 270))));
+    g_netDisplayDeg.store(NetDisplayDegFor(g_sensorDeg, g_displayDeg, g_stIdentityFamily));
     OH_LOG_Print(LOG_APP, LOG_INFO, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
-        "geometry sensor=%{public}d display=%{public}d mirror=%{public}d net=%{public}d",
-        sensorDeg, displayDeg, mirrored ? 1 : 0, g_netDisplayDeg.load());
+        "geometry sensor=%{public}d display=%{public}d front=%{public}d st=%{public}d id=%{public}d net=%{public}d",
+        sensorDeg, displayDeg, front ? 1 : 0, g_stRotDeg, g_stIdentityFamily ? 1 : 0,
+        g_netDisplayDeg.load());
 }
 
 /** 上屏净显示旋转（0/90/180/270）：ArkTS letterbox 的唯一真源（理由见 g_netDisplayDeg 头注） */
 int WotaGlDisplayAxisDeg()
 {
     return g_netDisplayDeg.load();
+}
+
+/** 上屏是否镜像（1/0）：与 RebuildTexCoords 的 mirror 同一入口，供点按映射反变换 */
+int WotaGlDisplayMirror()
+{
+    return DisplayMirrorFor(g_front, g_stIdentityFamily) ? 1 : 0;
 }
 
 /**

@@ -26,6 +26,43 @@ export class FocusTapMath {
     const ny: number = Math.min(1, Math.max(0, windowYVp / winHvp));
     return new TapPoint(nx, ny);
   }
+
+  /** 归一化到 0/90/180/270（与上游 normalizeQuarter 同口径；平台 ImageRotation 只认四档） */
+  static quarter(deg: number): number {
+    const n: number = ((deg % 360) + 360) % 360;
+    return ((Math.floor((n + 45) / 90)) % 4) * 90;
+  }
+
+  /**
+   * **显示内容坐标 → 相机缓冲归一化坐标**（`setFocusPoint`/`setMeteringPoint` 口径）。
+   *
+   * 上屏内容是「缓冲原图顺时针转 netDeg、若镜像则再水平翻转」后的结果（镜像作用在旋转之后）；
+   * 所以逆变换 = 先反镜像、再逆旋转。90° 档的归一化逆映射与画幅无关：
+   *   0°   → (x, y)
+   *   90°  → (y, 1-x)
+   *   180° → (1-x, 1-y)
+   *   270° → (1-y, x)
+   * 与鸿蒙官方 `calCameraPoint`（displayRotation 0/90/180/270 四例）逐项一致；非 90 倍数
+   * 的镜头安装角按最近档归一（平台预览旋转本身也只接受四档）。
+   */
+  static displayToSensor(nx: number, ny: number, netDeg: number, mirrored: boolean): TapPoint {
+    let x: number = Math.min(1, Math.max(0, nx));
+    const y: number = Math.min(1, Math.max(0, ny));
+    if (mirrored) {
+      x = 1 - x;
+    }
+    const q: number = FocusTapMath.quarter(netDeg);
+    if (q === 90) {
+      return new TapPoint(y, 1 - x);
+    }
+    if (q === 180) {
+      return new TapPoint(1 - x, 1 - y);
+    }
+    if (q === 270) {
+      return new TapPoint(1 - y, x);
+    }
+    return new TapPoint(x, y);
+  }
 }
 
 /**

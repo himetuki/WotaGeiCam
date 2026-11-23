@@ -39,13 +39,18 @@ export function getNativeImageError(): string {
   return glLib.getNativeImageError();
 }
 
-export function setDisplayGeometry(sensorDeg: number, displayDeg: number, mirrored: boolean): void {
-  glLib.setDisplayGeometry(sensorDeg, displayDeg, mirrored);
+export function setDisplayGeometry(sensorDeg: number, displayDeg: number, front: boolean): void {
+  glLib.setDisplayGeometry(sensorDeg, displayDeg, front);
 }
 
 /** 上屏净显示旋转（0/90/180/270）：letterbox/参考线/点按映射的唯一真源 */
 export function getDisplayAxisDeg(): number {
   return glLib.getDisplayAxisDeg();
+}
+
+/** 上屏是否镜像（1/0）：点按映射反变换与它同源 */
+export function getDisplayMirror(): number {
+  return glLib.getDisplayMirror();
 }
 
 /** WLB：上屏 letterbox 等比收缩因子（1,1 = 铺满；编码面满幅不受影响） */

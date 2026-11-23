@@ -51,13 +51,17 @@ std::string WotaGlGetNativeImageError();
 // ---------------------------------------------------------------- GL-2 外部入口（napi 调用，只写状态，渲染线程内生效）
 
 /** 方向几何：sensorOrientation（度）/ 显示旋转（0/90/180/270）/ 前置镜像 */
-void WotaGlSetDisplayGeometry(int sensorDeg, int displayDeg, bool mirrored);
+void WotaGlSetDisplayGeometry(int sensorDeg, int displayDeg, bool front);
 
 /**
- * 上屏画面的净显示旋转（0/90/180/270）：`uTexMatrix ∘ 手写UV旋转` 抵消后的旋转分量。
- * ArkTS 的 letterbox 矩形/参考线/点按映射必须吃这个值（唯一真源），不得再用 sensor/display 自算。
+ * 上屏画面的净显示旋转（0/90/180/270）：官方 `cameraOrientation + displayRotation`
+ * （恒等族 +180°）。ArkTS 的 letterbox 矩形/参考线/点按映射必须吃这个值（唯一真源），
+ * 不得再用 sensor/display 自算。
  */
 int WotaGlDisplayAxisDeg();
+
+/** 上屏是否镜像（1/0）：点按映射的反变换与 UI 标记必须与它同源（恒等族恒 0） */
+int WotaGlDisplayMirror();
 
 /** 效果槽（**上屏专属**）：0=NONE / 1=ZEBRA / 2=PEAKING（core FrameEffect 数值）。
  *  监看叠加只上屏、绝不进成片（上游 46d8d91 双 program 槽裁决的 OHOS 对应物）：

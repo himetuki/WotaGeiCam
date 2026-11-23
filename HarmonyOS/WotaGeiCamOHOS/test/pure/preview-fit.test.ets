@@ -164,23 +164,26 @@ test('接线_三处共用同一份画面矩形', () => {
   assertTrue(bridge.indexOf('glLib.setDisplayFit(fitX, fitY);') >= 0, '桥转发面在册');
 });
 
-// ------------------------------------------------------------------ 真机取证修正（2026-10-26 / 2026-11-23 净旋转单一真源）
+// ------------------------------------------------------------------ 真机取证修正（2026-11-23 官方公式单一真源）
 
-test('接线_画面矩形旋转吃native净旋转而不是sensor复算', () => {
+test('接线_画面矩形旋转吃native净角_官方sensor加display', () => {
   const cam: string = sourceText('entry/src/main/ets/pages/Camera.ets');
   assertTrue(cam.indexOf('lib.getDisplayAxisDeg()') >= 0,
-    'letterbox 旋转必须读 native 净显示旋转（缓冲矩阵 ∘ 手写UV 抵消后的真值）');
+    'letterbox 旋转必须读 native 净显示角');
   assertTrue(cam.indexOf('private effectiveFitDeg(') >= 0, '唯一取值口在册');
-  assertTrue(cam.indexOf('info.front ? 270 : 0') >= 0,
-    'glLib 未装载时按 native v4 同式回退 display + 前摄270');
-  assertEq(cam.indexOf('info.sensorDeg - this.displayDeg()'), -1,
-    '不得再自算 sensor − display：与 native v2–v4 标定后的净旋转不一致，后摄画面会被塞进错误盒子');
+  assertTrue(cam.indexOf('this.displayDeg() + (info !== undefined ? info.sensorDeg : 0)') >= 0,
+    'glLib 未装载时按官方公式回退 cameraOrientation + displayRotation');
+  assertEq(cam.indexOf('info.front ? 270 : 0'), -1,
+    'v4 的「display + 前摄270」伪常数必须消失（真机净角主体是镜头安装角）');
   assertEq(cam.indexOf('surfWvp'), -1, '视口必须是窗口全幅（沉浸式全屏 = GL 表面全幅，模拟器实证），不得另测表面');
-  // native 侧：净旋转计算 + 导出 + NAPI/d.ts/桥 四处同步
+  // native 侧：净角纯函数 + 导出 + NAPI/d.ts/桥 四处同步
   const gl: string = sourceText('entry/src/main/cpp/gl_render.cpp');
-  assertTrue(gl.indexOf('int NetDisplayDegFromMatrix(int manualDeg)') >= 0, 'native 净旋转计算在册');
-  assertTrue(gl.indexOf('g_netDisplayDeg.store(NetDisplayDegFromMatrix(') >= 0,
-    '几何变化/每帧重建都要同步净旋转（首帧前读到旧值会塞错盒子）');
+  assertTrue(gl.indexOf('int NetDisplayDegFor(int sensorDeg, int displayDeg, bool identityFamily)') >= 0,
+    'native 净角纯函数在册');
+  assertTrue(gl.indexOf('g_netDisplayDeg.store(NetDisplayDegFor(g_sensorDeg, g_displayDeg, g_stIdentityFamily));') >= 0,
+    '几何变化/每帧重建都要同步净角（首帧前读到旧值会塞错盒子）');
+  assertEq(gl.indexOf('NetDisplayDegFromMatrix'), -1,
+    '不得再从缓冲矩阵反解净角：矩阵带裁切/非标准平移时解析失败会把画面塞进错误盒子');
   assertTrue(gl.indexOf('int WotaGlDisplayAxisDeg()') >= 0, 'native 导出在册');
   const dts: string = sourceText('entry/src/main/cpp/types/libentry/index.d.ts');
   assertTrue(dts.indexOf('getDisplayAxisDeg: () => number') >= 0, 'd.ts 声明在册');

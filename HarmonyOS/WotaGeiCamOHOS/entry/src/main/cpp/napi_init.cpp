@@ -141,6 +141,15 @@ static napi_value GetDisplayAxisDeg(napi_env env, napi_callback_info info)
     return result;
 }
 
+/** 上屏是否镜像（1/0）：点按映射反变换与它同源 */
+static napi_value GetDisplayMirror(napi_env env, napi_callback_info info)
+{
+    (void)info;
+    napi_value result = nullptr;
+    napi_create_int32(env, WotaGlDisplayMirror(), &result);
+    return result;
+}
+
 /** ArkTS 出口：NativeImage 失败原因（空串 = 正常/尚未失败；页面据此结束轮询并显示原因） */
 static napi_value GetNativeImageError(napi_env env, napi_callback_info info)
 {    (void)info;
@@ -814,6 +823,7 @@ static napi_value Init(napi_env env, napi_value exports)
         {"enableYuvFeed", nullptr, EnableYuvFeed, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"getYuvDiag", nullptr, GetYuvDiag, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"getDisplayAxisDeg", nullptr, GetDisplayAxisDeg, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"getDisplayMirror", nullptr, GetDisplayMirror, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"getNativeImageError", nullptr, GetNativeImageError, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setDisplayGeometry", nullptr, SetDisplayGeometry, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setDisplayFit", nullptr, SetDisplayFit, nullptr, nullptr, nullptr, napi_default, nullptr},

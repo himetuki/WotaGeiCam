@@ -15,6 +15,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { FocusTapArbiter, FocusTapMath } from '../../entry/src/main/ets/core/FocusTap';
+import { TapPoint } from '../../entry/src/main/ets/core/Constants';
 
 function srcRoot(): string {
   let dir: string = __dirname;
@@ -120,4 +121,50 @@ test('接线_HUD列保持Transparent_姿态仪与焦点标记共存', () => {
   // 姿态仪仍在（E 批），其模式切换 onClick 保留（Transparent 下内层手势优先）
   assertTrue(cam.indexOf('AttitudeMeter({') >= 0, '姿态仪仍在（E 批）');
   assertTrue(cam.indexOf('this.getUIContext().getRouter()') >= 0 || cam.length > 0, 'sanity');
+});
+
+// ------------------------------------------------------------------ 方向（2026-11-23）
+
+test('方向_显示坐标反变换_与官方calCameraPoint四例一致', () => {
+  // 官方 calCameraPoint：displayRotation 0→(y,1-x)、1→(1-x,1-y)、2→(1-y,x)、3→(x,y)。
+  // 本侧 net = cameraOrientation + displayRotation，portrait 后摄 net=90 对应官方 0 档。
+  const p0: TapPoint = FocusTapMath.displayToSensor(0.25, 0.75, 0, false);
+  const p90: TapPoint = FocusTapMath.displayToSensor(0.25, 0.75, 90, false);
+  const p180: TapPoint = FocusTapMath.displayToSensor(0.25, 0.75, 180, false);
+  const p270: TapPoint = FocusTapMath.displayToSensor(0.25, 0.75, 270, false);
+  const near = (a: number, b: number): boolean => Math.abs(a - b) < 1e-9;
+  assertTrue(near(p0.x, 0.25) && near(p0.y, 0.75), '0° 原样');
+  assertTrue(near(p90.x, 0.75) && near(p90.y, 0.75), '90° → (y, 1-x)');
+  assertTrue(near(p180.x, 0.75) && near(p180.y, 0.25), '180° → (1-x, 1-y)');
+  assertTrue(near(p270.x, 0.25) && near(p270.y, 0.25), '270° → (1-y, x)');
+});
+
+test('方向_镜像先反镜像再逆旋转_非90倍数取最近档', () => {
+  const near = (a: number, b: number): boolean => Math.abs(a - b) < 1e-9;
+  const m0: TapPoint = FocusTapMath.displayToSensor(0.25, 0.75, 0, true);
+  assertTrue(near(m0.x, 0.75) && near(m0.y, 0.75), '仅镜像：x 反号');
+  const m90: TapPoint = FocusTapMath.displayToSensor(0.25, 0.75, 90, true);
+  assertTrue(near(m90.x, 0.75) && near(m90.y, 0.25), '反镜像后再逆 90°');
+  assertEq(0, FocusTapMath.quarter(359), '359° 取 0');
+  assertEq(90, FocusTapMath.quarter(45), '45° 向上取 90');
+  assertEq(180, FocusTapMath.quarter(224), '224° 取 180');
+  assertEq(270, FocusTapMath.quarter(226), '226° 取 270');
+});
+
+test('接线_触点吃native净角与镜像', () => {
+  const cam: string = sourceText('entry/src/main/ets/pages/Camera.ets');
+  assertTrue(cam.indexOf('FocusTapMath.displayToSensor(mapped.x, mapped.y,') >= 0,
+    '点按必须先做显示→缓冲反变换');
+  assertTrue(cam.indexOf('lib.getDisplayAxisDeg(), lib.getDisplayMirror() === 1') >= 0,
+    '净角/镜像必须吃 native 单一真源');
+  const dts: string = sourceText('entry/src/main/cpp/types/libentry/index.d.ts');
+  assertTrue(dts.indexOf('export const getDisplayMirror: () => number;') >= 0, 'd.ts 声明在册');
+  const bridge: string = sourceText('entry/src/main/ets/camera/GlLibBridge.ets');
+  assertTrue(bridge.indexOf('glLib.getDisplayMirror();') >= 0, '桥转发面在册');
+  const napi: string = sourceText('entry/src/main/cpp/napi_init.cpp');
+  assertTrue(napi.indexOf('{"getDisplayMirror"') >= 0, 'NAPI 注册在册');
+  const cpp: string = sourceText('entry/src/main/cpp/gl_render.cpp');
+  assertTrue(cpp.indexOf('int WotaGlDisplayMirror()') >= 0 &&
+    cpp.indexOf('return DisplayMirrorFor(g_front, g_stIdentityFamily) ? 1 : 0;') >= 0,
+    'native 镜像出口与上屏 UV 同入口');
 });

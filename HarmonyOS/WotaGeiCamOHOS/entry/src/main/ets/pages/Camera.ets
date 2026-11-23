@@ -129,9 +129,11 @@ interface GlLibApi extends GlRecordLib {
   enableYuvFeed: (width: number, height: number) => string;
   getYuvDiag: () => string;
   getNativeImageError: () => string;
-  setDisplayGeometry: (sensorDeg: number, displayDeg: number, mirrored: boolean) => void;
+  setDisplayGeometry: (sensorDeg: number, displayDeg: number, front: boolean) => void;
   /** 上屏净显示旋转（0/90/180/270）：letterbox/参考线/点按映射的唯一真源 */
   getDisplayAxisDeg: () => number;
+  /** 上屏是否镜像（1/0）：点按映射反变换与它同源 */
+  getDisplayMirror: () => number;
   setDisplayFit: (fitX: number, fitY: number) => void;
   setEffect: (effect: number) => void;
   setCurveEnabled: (on: boolean) => void;
@@ -1975,9 +1977,10 @@ struct CameraPage {
       return;
     }
     try {
-      // 方向常数 v2（见 cpp/gl_render.cpp RebuildTexCoords 头注）：mirror = !front
-      // （后摄镜像、前摄不镜像——模拟器实测标定的 OHOS 缓冲语义）。
-      lib.setDisplayGeometry(info.sensorDeg, this.displayDeg(), !info.front);
+      // 方向口径（见 cpp/gl_render.cpp `DisplayDegFor`/`DisplayMirrorFor`）：cameraOrientation +
+      // displayRotation 由 native 合成，第三参 = **前置镜头标志**（自拍预览镜像；后摄绝不镜像）。
+      // 旧 v2/v4 传 `!front` 是模拟器 webcam 标定的反语义，真机后果 = 全镜头再多一次水平翻转。
+      lib.setDisplayGeometry(info.sensorDeg, this.displayDeg(), info.front);
     } catch (e) {
     }
     this.applyPreviewFit();
@@ -1985,9 +1988,9 @@ struct CameraPage {
 
   /**
    * WLB：按「预览档尺寸 × 表面尺寸 × 净旋转」算画面矩形，并下发 native 上屏收缩因子。
-   * 旋转只认 native 的净显示旋转（缓冲矩阵 ∘ 手写UV 抵消后的真值）——此前 ArkTS 自算
-   * `sensor − display` 与 native v2–v4 标定后的实际净旋转不一致，后摄会把内容塞进错误的
-   * 宽高比盒子（真机「画面被压缩」的根因之一）。缓冲矩阵可能晚于首帧到达，帧回调里变化时重算。
+   * 旋转只认 native 的净显示角（官方 `cameraOrientation + displayRotation`，恒等族 +180°）——
+   * 此前 ArkTS 自算 `sensor − display`、native 又拿矩阵反解，两个旧口径都让后摄把内容塞进
+   * 错误的宽高比盒子（真机「画面被压缩」）。缓冲矩阵只决定 t 翻转换算，不再参与净角。
    */
   private applyPreviewFit(): void {
     const size: Size | undefined = this.engine.currentSize();
@@ -2007,8 +2010,9 @@ struct CameraPage {
   }
 
   /**
-   * 净显示旋转的唯一取值口：优先 native 真值；glLib 未装载时按 native v4 同式回退
-   * （`display + 前摄270`），保证首帧前也有正确答案而不是用 sensor 复算。
+   * 净显示旋转的唯一取值口：优先 native 真值；glLib 未装载时按官方公式回退
+   * `cameraOrientation + displayRotation`（恒等族未知时按课本族，native 一到就纠正）。
+   * 不能再用 `display + 前摄270` 的 v4 伪常数——真机净角主体是镜头安装角。
    */
   private effectiveFitDeg(info: GlLensInfo | undefined): number {
     const lib: GlLibApi | undefined = this.glLib;
@@ -2022,7 +2026,7 @@ struct CameraPage {
       } catch (e) {
       }
     }
-    const raw: number = this.displayDeg() + (info !== undefined && info.front ? 270 : 0);
+    const raw: number = this.displayDeg() + (info !== undefined ? info.sensorDeg : 0);
     return ((raw % 360) + 360) % 360;
   }
 
@@ -2273,7 +2277,21 @@ struct CameraPage {
     // WLB：窗口坐标 → 画面坐标（黑边上的点夹到最近边缘）；画面矩形不可用时与旧行为逐字相同
     const mapped: ContentPoint = PreviewFit.mapToContent(raw.x, raw.y, this.previewBox,
       this.winWvp, this.winHvp);
-    const pt: TapPoint = new TapPoint(mapped.x, mapped.y);
+    // 画面坐标是「用户看到的转正内容」，相机 API 要的是缓冲原图坐标：按 native 净角/镜像反变换。
+    // 缺这一步时，竖屏后摄（净角 90°）的触点会整体转 90° 落错位置（官方 calCameraPoint 同式）。
+    let sensorX: number = mapped.x;
+    let sensorY: number = mapped.y;
+    const lib: GlLibApi | undefined = this.glLib;
+    if (lib !== undefined) {
+      try {
+        const sensor: TapPoint = FocusTapMath.displayToSensor(mapped.x, mapped.y,
+          lib.getDisplayAxisDeg(), lib.getDisplayMirror() === 1);
+        sensorX = sensor.x;
+        sensorY = sensor.y;
+      } catch (e) {
+      }
+    }
+    const pt: TapPoint = new TapPoint(sensorX, sensorY);
     const isDouble: boolean = this.tapArbiter.onTapUp(Date.now());
     if (this.params.focusLocked.value) {
       // 锁定期轻触/双击不重焦（防误触字面要求）：首次轻触给一句提示
