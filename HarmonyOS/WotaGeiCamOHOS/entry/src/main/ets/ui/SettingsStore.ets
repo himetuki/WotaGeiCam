@@ -163,6 +163,8 @@ const KEY_LENS_USER_PICKED: string = 'lens_user_picked';
 const KEY_LENS_KEY: string = 'lens_key';
 /** 画面降噪开关（追赶轮；音频降噪在本平台无对应能力，见 core/Denoise.ets 头注 T27-3） */
 const KEY_VIDEO_DENOISE: string = 'video_denoise';
+/** 毛玻璃背板开关（上游 frost_blur；霜链本体在 native gl_render，生产页此前无入口） */
+const KEY_FROST_BLUR: string = 'frost_blur';
 // ---- 迁移读的旧键名（只在 load 回退路径出现；save 不再写它们）----
 const LEGACY_KEY_SIZE_W: string = 'sizeW';
 const LEGACY_KEY_SIZE_H: string = 'sizeH';
@@ -228,6 +230,8 @@ export class CameraSettings {
    * 关 = 0。**只有画面降噪**——音频降噪在本平台无对应能力（core/Denoise.ets 头注，T27-3 登记）。
    */
   videoDenoise: boolean = false;
+  /** 毛玻璃背板（上屏专属霜链；关 = 直出清晰画面，不进成片） */
+  frostBlur: boolean = false;
 }
 
 function asInt(value: number, fallback: number): number {
@@ -331,6 +335,8 @@ export class SettingsStore {
       s.lensKey = typeof lkRaw === 'string' ? lkRaw as string : s.lensKey;
       const vdRaw: preferences.ValueType = await store.get(KEY_VIDEO_DENOISE, s.videoDenoise);
       s.videoDenoise = typeof vdRaw === 'boolean' ? vdRaw as boolean : s.videoDenoise;
+      const fbRaw: preferences.ValueType = await store.get(KEY_FROST_BLUR, s.frostBlur);
+      s.frostBlur = typeof fbRaw === 'boolean' ? fbRaw as boolean : s.frostBlur;
     } catch (e) {
       Diag.w(TAG, `load settings failed, use defaults: ${e}`);
       return new CameraSettings();
@@ -390,6 +396,7 @@ export class SettingsStore {
       await store.put(KEY_LENS_USER_PICKED, s.lensUserPicked);
       await store.put(KEY_LENS_KEY, s.lensKey);
       await store.put(KEY_VIDEO_DENOISE, s.videoDenoise);
+      await store.put(KEY_FROST_BLUR, s.frostBlur);
       await store.flush();
       return true;
     } catch (e) {

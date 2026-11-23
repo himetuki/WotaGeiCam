@@ -12,7 +12,7 @@
  * - 高级参数不持久化（上游 ParamsPersist 留白），会话内有效；
  * - 每次改动经 onApply 回调上抛，由 Camera 页 engine.applyParams 下发并汇总报告。
  */
-import { AeMode, AfMode, WbPreset, WbPresets, WotaTiers } from '../core/Constants';
+import { AeMode, AfMode, Stabilize, WbPreset, WbPresets, WotaTiers } from '../core/Constants';
 import { ExposureCorrection } from '../core/ExposureCorrection';
 import { CameraAbility, FpsPick } from '../core/CameraAbility';
 import { ParamState, WotaParams } from '../core/WotaParams';
@@ -560,6 +560,29 @@ export struct FocusPillPopup {
         active: this.editable,
         onPick: (_opt: PillOption): void => {
           this.onToggleLock();
+        }
+      })
+      // 防抖（上游 StabPill）：总线 stabilize 此前全仓无写点 ⇒ OIS/EIS 永远选不了。
+      // 能力门控进闸现读（ability 未就绪时按可选处理，会话期 applyAbility 会再回落）；
+      // 4K 禁 EIS / 高帧率整体不下发的裁决在 RequestApplier.stabilizePlan，不在 UI 造假开关。
+      PillChoices({
+        options: [
+          new PillOption(Stabilize.OFF as number, '关', true),
+          new PillOption(Stabilize.OIS as number, 'OIS',
+            this.ability === undefined || this.ability.oisAvailable),
+          new PillOption(Stabilize.EIS as number, 'EIS',
+            this.ability === undefined || this.ability.eisAvailable),
+          new PillOption(Stabilize.OIS_EIS as number, 'OIS+EIS',
+            this.ability === undefined ||
+              (this.ability.oisAvailable && this.ability.eisAvailable))
+        ],
+        selected: this.params.stabilize.value as number,
+        perRow: 4,
+        groupLabel: '防抖',
+        active: this.editable,
+        onPick: (opt: PillOption): void => {
+          this.params.stabilize.value = opt.value as Stabilize;
+          this.onApply();
         }
       })
       if (this.afMode === AfMode.MANUAL && this.hasRange) {

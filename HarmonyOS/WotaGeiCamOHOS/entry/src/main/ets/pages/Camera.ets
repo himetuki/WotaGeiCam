@@ -63,7 +63,7 @@ import { GlRecordLib, GlRecorder } from '../camera/GlRecorder';
 import { requestCameraPermission } from '../camera/PermGate';
 import { CurveStack } from '../core/CurveModel';
 import { ContentPoint, PreviewBox, PreviewFit } from '../core/PreviewFit';
-import { AeMode, AfMode, ArcMergeDeadband, FrameEffect, HudItem, HudItems, PeakingColor, Size, WotaTiers, segmentCapApproached } from '../core/Constants';
+import { AeMode, AfMode, ArcMergeDeadband, Flash, FrameEffect, HudItem, HudItems, PeakingColor, Size, WotaTiers, segmentCapApproached } from '../core/Constants';
 import { CameraAbility, FpsDecision, forcedShutterOutOfRange } from '../core/CameraAbility';
 import { ParamState, WotaParams } from '../core/WotaParams';
 import { ApplyReport } from '../camera/RequestApplier';
@@ -1198,6 +1198,9 @@ struct CameraPage {
     this.params.ev.subscribe(recompute);
     this.params.wbMode.subscribe(recompute);
     this.params.kelvin.subscribe(recompute);
+    // 变焦/闪光：总线是唯一真源（HAL 实际值由 engine.applyParams 回写），标签随总线刷新
+    this.params.zoom.subscribe(recompute);
+    this.params.flash.subscribe(recompute);
     // 站位线三参数镜像（值流 → 页面原语 State；覆盖层/浮层读镜像才重渲染）
     const markerSync = (): void => {
       this.markerCount = this.params.markerCount.value;
@@ -1284,6 +1287,15 @@ struct CameraPage {
     // 可以合法下探——r03 时代这一组合正是帧率坍塌主力，取景态就告知
     const fpsState: ParamState = this.params.fps.value;
     this.approxManual = !fpsState.exact && fpsState.enabled && this.params.aeMode.value === AeMode.MANUAL;
+    // 变焦/闪光与总线单一真源（2026-11-23）：此前 Dock 循环直写 engine、总线不跟随，
+    // 任意弹层改动/点按对焦触发的 applySnapshot 会把 zoom/flash 打回总线旧值。
+    // 现在总线是唯一真源，标签只读总线；engine.applyParams 还会把 HAL 实际值回写总线。
+    const zoomVal: number = this.params.zoom.value.value;
+    this.zoomLabel = `${Number.isFinite(zoomVal) && zoomVal > 0 ? zoomVal : 1}x`;
+    this.zoomIndex = this.nearestZoomIndex(zoomVal);
+    this.flashOn = this.params.flash.value === Flash.TORCH;
+    this.flashMode = this.params.flash.value === Flash.TORCH ? 3
+      : (this.params.flash.value === Flash.ON ? 2 : (this.params.flash.value === Flash.AUTO ? 1 : 0));
   }
 
   /**
@@ -1630,12 +1642,13 @@ struct CameraPage {
       this.message = '该镜头不支持该变焦档';
       return;
     }
+    // 总线写回实际生效值（唯一真源）：后续任何 applySnapshot 都按它下发，不再打回旧档
+    this.params.zoom.value = ParamState.of(actual);
     this.zoomLabel = `${actual}x`;
     this.zoomIndex = this.nearestZoomIndex(actual);
     if (actual <= 1.01 && target > 1) {
       this.message = '该镜头不支持该变焦档（已钳回 1x）';
     }
-    // 变焦循环是参数动作完成点（总线 zoom 未跟随 engine，flush 对 zoom 无差异；登记差异见 PORT_MAP）
     this.flushParamsNow();
   }
 
@@ -1652,9 +1665,10 @@ struct CameraPage {
     const ok: boolean = this.engine.applyFlash(next
       ? camera.FlashMode.FLASH_MODE_ALWAYS_OPEN : camera.FlashMode.FLASH_MODE_CLOSE);
     if (ok) {
+      // 总线写回（唯一真源）：不再出现「点常亮后拖 ISO，灯被 applySnapshot 熄掉」
+      this.params.flash.value = next ? Flash.TORCH : Flash.OFF;
       this.flashOn = next;
       this.flashUnsupported = false;
-      // 闪光开关是参数动作完成点（总线 flash 未跟随 engine，登记差异见 PORT_MAP）
       this.flushParamsNow();
     } else {
       // engine 报不支持：胶囊转禁用观感，提示保留（下一次进镜头/重试起镜会重新判定）
@@ -1686,6 +1700,9 @@ struct CameraPage {
       flashMode = camera.FlashMode.FLASH_MODE_CLOSE;
     }
     if (this.engine.applyFlash(flashMode)) {
+      // 总线写回（唯一真源）：四模式弹层与 Dock 循环共用同一档，后续 applySnapshot 不再打回
+      this.params.flash.value = mode === 3 ? Flash.TORCH : (mode === 2 ? Flash.ON
+        : (mode === 1 ? Flash.AUTO : Flash.OFF));
       this.flashMode = mode;
       this.flashOn = mode === 3; // Dock 循环兼容面：常亮 = 开观感
       this.flashUnsupported = false;
@@ -2291,6 +2308,12 @@ struct CameraPage {
       lib.uploadCurveLut(ab);
       lib.setZebraParams(0.6, 1);
       lib.setPeakingParams(0.6, PeakingColor.RED as number);
+      // 毛玻璃背板（上游 frost_blur）：T31 重做后生产页丢了开关，只剩开发者试验页。
+      // 设置页改值 → 本函数即唯一复位点（冷启/native 装载/设置页往返都走这里）。
+      try {
+        lib.setFrostEnabled(this.settings.frostBlur);
+      } catch (e) {
+      }
       this.applyEffect();
       // 追赶轮：native 侧参数复位点一并把光晕/降噪的真值推过去（起镜成功与 native 装载后
       // 都会走到这里；两条链路各自失败只记日志，不影响 LUT/效果）

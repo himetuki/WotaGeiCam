@@ -117,6 +117,10 @@ private:
     OHNativeWindow* window_ = nullptr;
     int64_t startUs_ = 0;
     int64_t lastPtsUs_ = -1;
+    /** PTS 网格（core/EncoderPts 的 native 同式）：目标 fps、输出序号、上一枚 ns 戳 */
+    int32_t fps_ = 0;
+    int32_t frameIndex_ = 0;
+    int64_t lastPtsNs_ = -1;
     int32_t samples_ = 0;
     int64_t writtenBytes_ = 0;
     bool muxStarted_ = false;

@@ -8,9 +8,9 @@
  * 定版口径：**落网格 + 网格位置取自真实时钟**（`(now − base) / step`），源慢于名义时由
  * 自适应接管（逐帧判定，无跨帧状态）。
  *
- * 本文件只交付**纯算式**（零平台 import，可 full test）；native 侧逐帧打戳的接线属
- * Codec/GL 平台面（`cpp/codec_recorder.cpp` 现用墙钟戳 + 单调守卫），随真机批落地并验收
- * ——录制件只能靠录一段看 `r_frame_rate`/帧长分布验证，本仓纪律：不可验证的平台面不落地。
+ * 本文件是**纯算式真源**（零平台 import，可 full test）；native 侧 `cpp/codec_recorder.cpp`
+ * 的 HandleOutputBuffer 已按本文件逐式接线（GridStepNs + 自适应 + 单调守卫，2026-11-23）。
+ * 录制件仍只能靠录一段看 `r_frame_rate`/帧长分布做运行期验收。
  */
 export class EncoderPts {
   /** 目标帧率不可用（<=0）时的统一回退 */

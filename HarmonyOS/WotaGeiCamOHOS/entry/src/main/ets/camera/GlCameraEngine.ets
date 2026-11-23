@@ -12,11 +12,11 @@ import { camera } from '@kit.CameraKit';
 import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { Diag } from '../diag/Diag';
-import { AeMode, Size, WotaTag } from '../core/Constants';
+import { AeMode, Flash, Size, WotaTag } from '../core/Constants';
 import { CameraAbility } from '../core/CameraAbility';
 import { ExposureCorrection, ReadoutLatch } from '../core/ExposureCorrection';
 import { LowFpsHint, LowFpsWatch } from '../core/LowFpsWatch';
-import { WotaParams } from '../core/WotaParams';
+import { ParamState, WotaParams } from '../core/WotaParams';
 import { LensSlot, LensType, lensTypeName, maxVideoPixels, pickCapabilityDefault } from '../core/LensSlot';
 import { VideoSizeCandidates, sizeCloseTo } from '../core/VideoSizePicker';
 import { concurrentPartnersOf, enumerateKitLenses, findDeviceById, pickDefaultLens } from './KitLens';
@@ -111,6 +111,20 @@ const EXPOSURE_PROBE_WARMUP_FRAMES: number = 6;
 
 /** 实测帧率采样窗（HUD 读数行的 fps 段；与上游帧率守卫同一拍采样口径，1s 一更） */
 const ACTUAL_FPS_SAMPLE_MS: number = 1000;
+
+/** 会话 FlashMode → 参数总线 Flash（applySnapshot 的逆向读回；与 flashPlan 的映射互逆） */
+function flashOfMode(mode: camera.FlashMode): Flash {
+  if (mode === camera.FlashMode.FLASH_MODE_ALWAYS_OPEN) {
+    return Flash.TORCH;
+  }
+  if (mode === camera.FlashMode.FLASH_MODE_OPEN) {
+    return Flash.ON;
+  }
+  if (mode === camera.FlashMode.FLASH_MODE_AUTO) {
+    return Flash.AUTO;
+  }
+  return Flash.OFF;
+}
 
 export class GlCameraEngine {
   private session: camera.PhotoSession | undefined = undefined;
@@ -690,6 +704,26 @@ export class GlCameraEngine {
       // 等号档探测（上游 docs/plan/31）：probeActive 是引擎私有态，快照组装后回填
       snap.probeActive = this.exposureProbeActive;
       const report: ApplyReport = applySnapshot(session, state, snap);
+      // 变焦/闪光的**会话真值回写**（单一真源）：RequestApplier 的 zoom/flash 走总线下发，
+      // 但 HAL 可能把倍率钳到镜头实际域；若总线不回写，下一次任意参数下发就会把
+      // 「用户刚点的 2x / 常亮」打回 1x / OFF（真机实证：拖一下 ISO 滑杆变焦跳回）。
+      // 读回会话实际值，有差异才写总线（写动作会触发页面 label 订阅刷新）。
+      try {
+        const actualZoom: number = session.getZoomRatio();
+        if (Number.isFinite(actualZoom) && actualZoom > 0 &&
+          Math.abs(actualZoom - params.zoom.value.value) > 1e-3) {
+          this.lastZoom = actualZoom;
+          params.zoom.value = ParamState.of(actualZoom);
+        }
+      } catch (e) {
+      }
+      try {
+        const actualFlash: Flash = flashOfMode(session.getFlashMode());
+        if (actualFlash !== params.flash.value) {
+          params.flash.value = actualFlash;
+        }
+      } catch (e) {
+      }
       // 曝光下发的**真值**回写（上游 docs/plan/31，HUD 实测读数行）：手动档才有曝光可言
       // （自动档曝光键缺席 ⇒ undefined）；纠偏值 = 帧周期 − 实发，非等号档不适用 ⇒ undefined。
       // 单位登记：setExposureDuration 吃 µs（亚微秒钳 1），µs 取整后的值才是实际生效真值。

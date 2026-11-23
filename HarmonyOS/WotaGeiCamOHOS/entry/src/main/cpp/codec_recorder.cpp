@@ -36,6 +36,28 @@ int64_t NowUs()
         std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
+/**
+ * PTS 网格步长（ns）：与 ArkTS `core/EncoderPts` 逐式一致。
+ * 24/30/60 是 NTSC 非整数档（24000/1001 等），用有理数步长；其余用 1e9/fps。
+ * 返回 0 = fps 不可用，调用方退回墙钟戳（不把 0 当步长）。
+ */
+int64_t GridStepNs(int32_t fps)
+{
+    if (fps == 24) {
+        return (1000000000LL * 1001 + 12000) / 24000;
+    }
+    if (fps == 30) {
+        return (1000000000LL * 1001 + 15000) / 30000;
+    }
+    if (fps == 60) {
+        return (1000000000LL * 1001 + 30000) / 60000;
+    }
+    if (fps <= 0) {
+        return 0;
+    }
+    return 1000000000LL / fps;
+}
+
 } // namespace
 
 CodecRecorder& CodecRecorder::Instance()
@@ -59,6 +81,9 @@ std::string CodecRecorder::Start(int32_t fd, int32_t width, int32_t height, int3
     formatChanged_ = false;
     eosSeen_ = false;
     lastPtsUs_ = -1;
+    fps_ = fps;
+    frameIndex_ = 0;
+    lastPtsNs_ = -1;
     writeFailed_ = false;
 
     // 失败统一出口：持锁摘指针 → 解锁销毁（Destroy 不得与回调线程抢同一把锁）
@@ -222,6 +247,9 @@ std::string CodecRecorder::FailStart(std::unique_lock<std::mutex>& lock, const c
     eosSeen_ = false;
     startUs_ = 0;
     lastPtsUs_ = -1;
+    fps_ = 0;
+    frameIndex_ = 0;
+    lastPtsNs_ = -1;
     writeFailed_ = false;
     state_ = State::IDLE;
     if (lock.owns_lock()) {
@@ -303,6 +331,9 @@ std::string CodecRecorder::Stop()
     eosSeen_ = false;
     startUs_ = 0;
     lastPtsUs_ = -1;
+    fps_ = 0;
+    frameIndex_ = 0;
+    lastPtsNs_ = -1;
     writeFailed_ = false;
     lock.unlock();
 
@@ -588,12 +619,28 @@ void CodecRecorder::HandleOutputBuffer(uint32_t index, OH_AVBuffer* buffer)
         OH_VideoEncoder_FreeOutputBuffer(codec_, index);
         return;
     }
-    // PTS：一律输出 wall-clock 相对段基准（NowUs − startUs，µs），避免编码器绝对时基/全 0 污染
-    // MP4 时间轴；lastPtsUs_ 只做单调守卫。前提登记：编码器无 B 帧。
-    int64_t ptsUs = NowUs() - startUs_;
+    // PTS：落**网格**（core/EncoderPts 的 native 同式）——只取真实时钟会因帧到达抖动
+    // 凑不出公共帧长（成片 r_frame_rate 报 90000/1）；只按帧序号又会把 24※ 这类近似档写长
+    // （31.85s 录成 34.21s）。口径 = 网格步长取目标 fps、网格位置取真实 elapsed，
+    // 源慢于名义时由自适应接管（PTS=elapsed，帧长恒定无空洞）。无 B 帧前提不变。
+    const int64_t elapsedNs = (NowUs() - startUs_) * 1000;
+    const int64_t stepNs = GridStepNs(fps_);
+    int64_t ptsNs = elapsedNs;
+    if (stepNs > 0) {
+        ptsNs = elapsedNs <= 0 ? 0 : (elapsedNs / stepNs) * stepNs;
+        if (frameIndex_ > 0 && elapsedNs > static_cast<int64_t>(frameIndex_) * stepNs) {
+            ptsNs = elapsedNs; // 源慢于名义：自适应接管
+        }
+        if (ptsNs < lastPtsNs_) {
+            ptsNs = lastPtsNs_; // 网格位单调守卫（允许同格多帧，随后 µs 守卫再拉开）
+        }
+        lastPtsNs_ = ptsNs;
+    }
+    int64_t ptsUs = ptsNs / 1000;
     if (ptsUs <= lastPtsUs_) {
         ptsUs = lastPtsUs_ + 1;
     }
+    frameIndex_++;
     attr.pts = ptsUs;
     if (OH_AVBuffer_SetBufferAttr(buffer, &attr) != AV_ERR_OK) {
         // 回写失败 → muxer 将拿到错误时间轴，按写失败中止（不把坏样写进文件）

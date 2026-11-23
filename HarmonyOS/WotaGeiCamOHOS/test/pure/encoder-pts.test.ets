@@ -132,7 +132,16 @@ test('接线_纯逻辑零平台import_星号唯一真源', () => {
     '落网格算式唯一（游标内核）');
   assertTrue((core.match(/slotGridPtsNs\(/g) ?? []).length >= 3,
     '私有内核被两个调用点复用');
-  const raw: string = readFileSync(resolve(srcRoot(), 'entry/src/main/ets/core/EncoderPts.ets'), 'utf8');
-  assertTrue(raw.indexOf('随真机批落地并验收') >= 0,
-    'native 接线必须登记为真机面（不可静态验证）');
+  // native 已接线（2026-11-23）：PTS-GRID 批的「纯逻辑先落、平台面后接」在这里收口。
+  // 逐式对拍：步长表/自适应接管/单调守卫三样必须在 codec_recorder.cpp 同式出现。
+  const raw: string = sourceText('entry/src/main/cpp/codec_recorder.cpp');
+  assertTrue(raw.indexOf('int64_t GridStepNs(int32_t fps)') >= 0, 'native 网格步长在册');
+  assertTrue(raw.indexOf("if (fps == 24)") >= 0 && raw.indexOf("if (fps == 30)") >= 0 &&
+    raw.indexOf("if (fps == 60)") >= 0, 'NTSC 三档有理数步长在册');
+  assertTrue(raw.indexOf('elapsedNs > static_cast<int64_t>(frameIndex_) * stepNs') >= 0,
+    '源慢于名义时自适应接管');
+  assertTrue(raw.indexOf('ptsNs < lastPtsNs_') >= 0, '网格单调守卫在册');
+  assertTrue(raw.indexOf('frameIndex_++') >= 0, '输出序号推进');
+  assertTrue(raw.indexOf('NowUs() - startUs_') < 0 || raw.indexOf('const int64_t elapsedNs') >= 0,
+    '墙钟戳已嵌入网格口径（elapsed 仍是真实时钟）');
 });

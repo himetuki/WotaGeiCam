@@ -1117,6 +1117,12 @@ struct Settings {
             this.persist();
           })
         this.cardDivider()
+        this.switchRow('毛玻璃背板', '取景画面整体柔化（上屏专属，不进成片）', this.settings.frostBlur, true,
+          (on: boolean): void => {
+            this.settings.frostBlur = on;
+            this.persist();
+          })
+        this.cardDivider()
         Row({ space: 12 }) {
           Text('蓝牙音箱')
             .fontSize(SettingsVisual.ROW_TITLE)
