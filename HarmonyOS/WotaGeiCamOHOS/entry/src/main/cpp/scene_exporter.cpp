@@ -452,6 +452,211 @@ void ApplyGlow(std::vector<Rgb>& buf, int32_t w, int32_t h, const SceneGlow& g)
     }
 }
 
+/** 残影单串解析（core/Echo.ets encodeEcho 格式的 C++ 镜像；坏串=出厂=关，不猜） */
+struct SceneEcho {
+    bool enabled = false;
+    bool trail = false;
+    int32_t multiplier = 2;
+    float threshold = 0.9f;
+    float gain = 1.0f;
+    int32_t tintMode = 0;   // 0=不染 1=加 2=减
+    int32_t mask = 0;       // 0=不筛 1=择 2=除
+    float tintR = 1.0f;
+    float tintG = 1.0f;
+    float tintB = 1.0f;
+    float tol = 0.3f;
+};
+
+SceneEcho ParseEchoSpec(const std::string& spec)
+{
+    SceneEcho e;
+    std::string keys[12];
+    std::string vals[12];
+    int32_t n = 0;
+    size_t pos = 0;
+    while (pos <= spec.size() && n < 12) {
+        const size_t semi = spec.find(';', pos);
+        const std::string pair = spec.substr(pos, semi == std::string::npos ? std::string::npos : semi - pos);
+        const size_t eq = pair.find('=');
+        if (eq != std::string::npos && eq > 0) {
+            keys[n] = pair.substr(0, eq);
+            vals[n] = pair.substr(eq + 1);
+            ++n;
+        }
+        if (semi == std::string::npos) {
+            break;
+        }
+        pos = semi + 1;
+    }
+    bool haveEnabled = false;
+    bool haveMode = false;
+    bool haveMul = false;
+    bool haveThreshold = false;
+    bool haveGain = false;
+    int32_t tcm = 0;
+    uint32_t tint = 0xFFFFFFFFu;
+    float tol = 0.3f;
+    for (int32_t i = 0; i < n; ++i) {
+        const std::string& k = keys[i];
+        const std::string& v = vals[i];
+        if (k == "enabled") {
+            if (v != "0" && v != "1") {
+                return SceneEcho{}; // 关键键值坏 ⇒ 整串回出厂
+            }
+            e.enabled = v == "1";
+            haveEnabled = true;
+        } else if (k == "mode") {
+            if (v == "KEEP_BRIGHTNESS") {
+                e.trail = false;
+            } else if (v == "TRAIL") {
+                e.trail = true;
+            } else {
+                return SceneEcho{};
+            }
+            haveMode = true;
+        } else if (k == "multiplier") {
+            const float m = SceneFloatOr(v, -1.0f);
+            if (m < 2.0f || m > 10.0f) {
+                return SceneEcho{};
+            }
+            e.multiplier = static_cast<int32_t>(m);
+            haveMul = true;
+        } else if (k == "threshold") {
+            e.threshold = SceneFloatOr(v, -1.0f);
+            haveThreshold = true;
+        } else if (k == "gain") {
+            e.gain = SceneFloatOr(v, -1.0f);
+            haveGain = true;
+        } else if (k == "tcm") {
+            if (v == "OFF") {
+                tcm = 0;
+            } else if (v == "ADD") {
+                tcm = 1;
+            } else if (v == "SUBTRACT") {
+                tcm = 2;
+            } else if (v == "ONLY") {
+                tcm = 3;
+            } else if (v == "EXCEPT") {
+                tcm = 4;
+            } else {
+                return SceneEcho{};
+            }
+        } else if (k == "tc") {
+            tint = SceneHexOr(v, 0xFFFFFFFFu);
+            if (tint == 0xFFFFFFFFu && v != "FFFFFFFF" && v != "ffffffff") {
+                return SceneEcho{};
+            }
+        } else if (k == "ttol") {
+            tol = SceneFloatOr(v, -1.0f);
+        }
+    }
+    if (!haveEnabled || !haveMode || !haveMul || !haveThreshold || !haveGain ||
+        !std::isfinite(e.threshold) || !std::isfinite(e.gain) || !std::isfinite(tol)) {
+        return SceneEcho{};
+    }
+    // 域钳（与 core/Echo.ets sanitize 同域）
+    e.threshold = std::min(1.0f, std::max(0.6f, e.threshold));
+    e.gain = std::min(2.0f, std::max(0.0f, e.gain));
+    e.tol = std::min(0.8f, std::max(0.05f, tol));
+    e.tintR = static_cast<float>((tint >> 16) & 0xFF) / 255.0f;
+    e.tintG = static_cast<float>((tint >> 8) & 0xFF) / 255.0f;
+    e.tintB = static_cast<float>(tint & 0xFF) / 255.0f;
+    if (e.trail) {
+        e.mask = tcm == 3 ? 1 : (tcm == 4 ? 2 : 0);
+        e.tintMode = tcm == 1 ? 1 : (tcm == 2 ? 2 : 0);
+    }
+    return e;
+}
+
+float EchoLuma(const Rgb& c)
+{
+    return c.r * 0.299f + c.g * 0.587f + c.b * 0.114f;
+}
+
+/**
+ * 残影一帧（CPU 镜像上游 EchoChain + 主 pass 的 applyEcho）：
+ * ① 累积面更新 acc = f(原始帧, k·acc)；② 与处理后的帧（降噪/光晕之后）合成。
+ * 原始帧取解码帧（与实时链「链吃相机原帧」同口径）；acc 跨帧存活，首帧全黑。
+ */
+void ApplyEchoFrame(const std::vector<Rgb>& origin, std::vector<Rgb>& processed,
+    std::vector<Rgb>& acc, const SceneEcho& e)
+{
+    if (acc.size() != origin.size()) {
+        acc.assign(origin.size(), Rgb{});
+    }
+    const int32_t n = e.multiplier < 2 ? 2 : e.multiplier;
+    const float k = std::pow(0.5f, 1.0f / static_cast<float>(n - 1));
+    const float tintPeak = std::max(e.tintR, std::max(e.tintG, e.tintB));
+    const float tintMin = std::min(e.tintR, std::min(e.tintG, e.tintB));
+    const float tintSat = (tintPeak - tintMin) / std::max(tintPeak, 0.0001f);
+    for (size_t i = 0; i < origin.size(); ++i) {
+        const Rgb c = origin[i];
+        Rgb prev = acc[i];
+        prev.r = prev.r * k;
+        prev.g = prev.g * k;
+        prev.b = prev.b * k;
+        Rgb a;
+        if (!e.trail) {
+            a.r = std::max(c.r, prev.r);
+            a.g = std::max(c.g, prev.g);
+            a.b = std::max(c.b, prev.b);
+        } else {
+            const float luma = EchoLuma(c);
+            float t = Smoothstep(e.threshold - 0.05f, e.threshold + 0.05f, luma);
+            if (e.mask > 0) {
+                const float peak = std::max(c.r, std::max(c.g, c.b));
+                const float minC = std::min(c.r, std::min(c.g, c.b));
+                const float sat = (peak - minC) / std::max(peak, 0.0001f);
+                float m;
+                if (sat < 0.05f || tintSat < 0.05f) {
+                    m = (sat < 0.05f && tintSat < 0.05f) ? 1.0f : 0.0f;
+                } else {
+                    const float cr = c.r / std::max(peak, 0.0001f);
+                    const float cg = c.g / std::max(peak, 0.0001f);
+                    const float cb = c.b / std::max(peak, 0.0001f);
+                    const float tr = e.tintR / std::max(tintPeak, 0.0001f);
+                    const float tg = e.tintG / std::max(tintPeak, 0.0001f);
+                    const float tb = e.tintB / std::max(tintPeak, 0.0001f);
+                    const float dr = cr - tr;
+                    const float dg = cg - tg;
+                    const float db = cb - tb;
+                    const float dist = std::sqrt(dr * dr + dg * dg + db * db);
+                    m = 1.0f - Smoothstep(e.tol, e.tol + 0.1f, dist);
+                }
+                t = Smoothstep(e.threshold - 0.05f, e.threshold + 0.05f, peak);
+                t *= (e.mask == 1) ? m : 1.0f - m;
+            }
+            a.r = c.r * t + prev.r;
+            a.g = c.g * t + prev.g;
+            a.b = c.b * t + prev.b;
+        }
+        acc[i] = a;
+        // 主 pass applyEcho：KB = max(处理帧, acc)；TRAIL = min(处理帧 + acc·gain, 1)
+        Rgb& o = processed[i];
+        if (!e.trail) {
+            o.r = std::max(o.r, a.r);
+            o.g = std::max(o.g, a.g);
+            o.b = std::max(o.b, a.b);
+        } else {
+            float er = a.r;
+            float eg = a.g;
+            float eb = a.b;
+            if (e.tintMode == 1) {
+                er *= e.tintR;
+                eg *= e.tintG;
+                eb *= e.tintB;
+            } else if (e.tintMode == 2) {
+                er *= 1.0f - e.tintR;
+                eg *= 1.0f - e.tintG;
+                eb *= 1.0f - e.tintB;
+            }
+            o.r = std::min(255.0f, o.r + er * e.gain);
+            o.g = std::min(255.0f, o.g + eg * e.gain);
+            o.b = std::min(255.0f, o.b + eb * e.gain);
+        }
+    }
+}
+
 struct SceneJob {
     int32_t inFd = -1;
     int64_t inSize = 0;
@@ -460,6 +665,7 @@ struct SceneJob {
     int64_t endMs = 0;
     int32_t audioOrdinal = -1;
     std::string glowSpec;
+    std::string echoSpec;
     bool denoiseOn = false;
 };
 
@@ -584,7 +790,9 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
         ? srcBitrate : kDefaultBitrate;
     const SceneGlow glow = ParseGlowSpec(job.glowSpec);
     const bool applyGlow = glow.enabled;
-    if (!applyGlow && !job.denoiseOn) {
+    const SceneEcho echo = ParseEchoSpec(job.echoSpec);
+    const bool applyEcho = echo.enabled;
+    if (!applyGlow && !job.denoiseOn && !applyEcho) {
         // 无效果时后渲染与无损结果一致：上游 ba9f0f4「置灰而不是偷偷降级」的防御纵深
         fail("no-effect");
         OH_AVSource_Destroy(source);
@@ -652,6 +860,9 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
     }
 
     std::vector<Rgb> rgb;
+    // 残影：origin = 解码原帧（累积面输入），acc = 跨帧乒乓累积面（首帧全黑）
+    std::vector<Rgb> echoOrigin;
+    std::vector<Rgb> echoAcc;
     YuvFrame in;
     YuvFrame out;
     bool trackAdded = false;
@@ -925,11 +1136,18 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
                     break;
                 }
                 I420ToRgb(in, rgb);
+                // 残影累积吃解码原帧（与实时链「链吃相机原帧」同口径），必须在降噪/光晕之前留底
+                if (applyEcho) {
+                    echoOrigin = rgb;
+                }
                 if (job.denoiseOn) {
                     BilateralFull(rgb, srcW, srcH);
                 }
                 if (applyGlow) {
                     ApplyGlow(rgb, srcW, srcH, glow);
+                }
+                if (applyEcho) {
+                    ApplyEchoFrame(echoOrigin, rgb, echoAcc, echo);
                 }
                 RgbToI420(rgb, srcW, srcH, out);
                 error = submitFrame(out, outAttr.pts);
@@ -1003,7 +1221,7 @@ SceneExporter& SceneExporter::Instance()
 
 std::string SceneExporter::Start(int32_t inFd, int64_t inSize, int32_t outFd,
     int64_t startMs, int64_t endMs, int32_t audioOrdinal,
-    const std::string& glowSpec, int32_t denoiseOn)
+    const std::string& glowSpec, const std::string& echoSpec, int32_t denoiseOn)
 {
     if (impl_ == nullptr) {
         impl_ = new Impl();
@@ -1014,9 +1232,11 @@ std::string SceneExporter::Start(int32_t inFd, int64_t inSize, int32_t outFd,
     if (inFd < 0 || outFd < 0 || endMs <= startMs || inSize <= 0) {
         return "args";
     }
-    const SceneJob job{inFd, inSize, outFd, startMs, endMs, audioOrdinal, glowSpec, denoiseOn != 0};
+    const SceneJob job{inFd, inSize, outFd, startMs, endMs, audioOrdinal, glowSpec, echoSpec,
+        denoiseOn != 0};
     const SceneGlow glow = ParseGlowSpec(glowSpec);
-    if (!glow.enabled && denoiseOn == 0) {
+    const SceneEcho echo = ParseEchoSpec(echoSpec);
+    if (!glow.enabled && !echo.enabled && denoiseOn == 0) {
         return "no-effect"; // ba9f0f4：置灰判据的防御纵深
     }
     impl_->cancelFlag.store(false);

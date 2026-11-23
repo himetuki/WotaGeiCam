@@ -7,6 +7,7 @@ import {
   sceneExportFps, sceneExportPtsUs, sceneExportShouldSubmit
 } from '../../entry/src/main/ets/player/SceneExportPlan';
 import { GLOW_DEFAULT, GlowParams } from '../../entry/src/main/ets/core/Glow';
+import { ECHO_DEFAULT, EchoMode, EchoParams, encodeEcho } from '../../entry/src/main/ets/core/Echo';
 import { VideoDenoise } from '../../entry/src/main/ets/core/Denoise';
 
 test('未开光晕未开降噪时后渲染无意义（active=false ⇒ UI 置灰判据）', () => {
@@ -81,4 +82,26 @@ test('区间判据左闭右开', () => {
   assertFalse(sceneExportShouldSubmit(2_000, 1_000, 2_000), '右开');
   assertFalse(sceneExportShouldSubmit(999, 1_000, 2_000));
   assertTrue(sceneExportShouldSubmit(5_000, 1_000, 1_000), 'end<=start = 不设上限（全收）');
+});
+
+test('残影单独开也构成后渲染（R2 第三路）', () => {
+  const echo: EchoParams = new EchoParams({ enabled: true, mode: EchoMode.TRAIL, multiplier: 5 });
+  const e: SceneExportEffects = sceneExportEffectsOf(
+    new GlowParams({ enabled: false }), false, echo);
+  assertTrue(e.active(), '只有残影开 ⇒ 后渲染有意义');
+  assertTrue(e.echo !== undefined && e.glow === undefined, '只挂残影');
+  assertEq(5, e.echo !== undefined ? e.echo.multiplier : -1);
+  const off: SceneExportEffects = sceneExportEffectsOf(
+    new GlowParams({ enabled: false }), false, ECHO_DEFAULT);
+  assertFalse(off.active(), '残影关 + 光晕关 + 降噪关 ⇒ 置灰');
+});
+
+test('残影从落盘串解析（坏串=关）', () => {
+  const raw: string = encodeEcho(new EchoParams({
+    enabled: true, mode: EchoMode.TRAIL, multiplier: 8, threshold: 0.8, gain: 1.2
+  }));
+  const e: SceneExportEffects = sceneExportEffects(undefined, VideoDenoise.OFF, raw);
+  assertTrue(e.echo !== undefined && e.echo !== undefined && e.echo.multiplier === 8, '落盘串生效');
+  const bad: SceneExportEffects = sceneExportEffects(undefined, VideoDenoise.OFF, 'enabled=9');
+  assertTrue(bad.echo === undefined, '坏串回出厂 = 关');
 });

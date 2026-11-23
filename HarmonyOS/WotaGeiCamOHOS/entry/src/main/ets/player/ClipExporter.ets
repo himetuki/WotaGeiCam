@@ -31,7 +31,8 @@ interface ClipNativeLib {
   getClipExportStatus: () => string;
   cancelClipExport: () => void;
   startSceneExport: (inFd: number, inSize: number, outFd: number, startMs: number,
-    endMs: number, audioOrdinal: number, glowSpec: string, denoiseOn: number) => string;
+    endMs: number, audioOrdinal: number, glowSpec: string, echoSpec: string,
+    denoiseOn: number) => string;
   getSceneExportStatus: () => string;
   cancelSceneExport: () => void;
   probeClipTracks: (inFd: number, inSize: number) => string;
@@ -319,7 +320,7 @@ export class ClipExporter {
    * 无 .drops.json sidecar（后渲染不经打点平移链）⇒ sidecarOk 恒 true。
    */
   static async exportScene(ctx: common.Context, clip: VideoClip, range: ClipRange,
-    audioOrdinal: number, glowSpec: string, denoiseOn: boolean,
+    audioOrdinal: number, glowSpec: string, echoSpec: string, denoiseOn: boolean,
     onProgress: (percent: number) => void): Promise<ClipExportResult> {
     const durationMs: number = clip.durationMs > 0 ? clip.durationMs :
       Math.max(range.startMs, range.endMs);
@@ -344,7 +345,7 @@ export class ClipExporter {
         fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC).fd;
       onProgress(0);
       const startError: string = lib.startSceneExport(inFd, stat.size, outFd, valid.startMs,
-        valid.endMs, audioOrdinal < 0 ? -1 : audioOrdinal, glowSpec, denoiseOn ? 1 : 0);
+        valid.endMs, audioOrdinal < 0 ? -1 : audioOrdinal, glowSpec, echoSpec, denoiseOn ? 1 : 0);
       if (startError !== '') {
         ClipExporter.closeQuietly(outFd);
         outFd = -1;

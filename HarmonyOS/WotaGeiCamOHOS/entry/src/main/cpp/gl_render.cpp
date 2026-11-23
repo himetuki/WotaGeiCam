@@ -934,6 +934,10 @@ void UnbindGlowUnit()
  */
 void BindEchoUniforms(const ProgramLocs& locs)
 {
+    // 关着时源码里没有 echo 段（location=-1）：直接返回，连纹理绑定都不做（零代价）
+    if (locs.uEchoSrc < 0) {
+        return;
+    }
     const GLuint tex = (g_echoParams.enabled && g_echoFrameTex != 0)
         ? g_echoFrameTex : g_glowBlackTex;
     glActiveTexture(GL_TEXTURE0 + kEchoSrcUnit);
@@ -3695,8 +3699,12 @@ void WotaGlRender(uint64_t timestamp)
     // Glow 离屏链（2026-10-28 批，scene layer）：**每帧一次**，上屏 pass 之前跑；
     // 本帧结果 g_glowFrameTex 由两个槽共享（编码 pass 稍后也用同一张）。关着/未就绪不改任何状态。
     TickGlow();
-    // 残影累积趟（scene layer）：同样每帧一次、只吃新相机帧；结果面两槽共享。
-    TickEcho();
+    // 残影累积趟（scene layer）：**只在本 tick 有新相机帧时累积**。
+    // 同一张 OES 帧重跑会把拖影多叠一层（vsync 重画/无帧状态刷新），上游 R2 §五.1 红线；
+    // 无新帧时保留上一帧结果面，主 pass 照常采样即可。
+    if (newFrameConsumed) {
+        TickEcho();
+    }
     // Frost 全屏链（毛玻璃）：成功产出 RT 则直接走 2D 直通上屏，跳过效果程序绘制
     // （登记：全屏版毛玻璃与监视效果互斥一帧；上游是「模糊 RT + 画板」叠加，画板几何随 HUD 批）
     if (g_frostRequested && RunFrostChain()) {

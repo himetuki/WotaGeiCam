@@ -615,8 +615,9 @@ static napi_value CancelClipExport(napi_env env, napi_callback_info info)
 /** 后渲染导出：inFd/inSize/outFd/startMs/endMs/audioOrdinal/glowSpec/denoiseOn；返回 ''=已起跑 */
 static napi_value StartSceneExport(napi_env env, napi_callback_info info)
 {
-    size_t argc = 8;
-    napi_value argv[8] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+    size_t argc = 9;
+    napi_value argv[9] = {nullptr, nullptr, nullptr, nullptr, nullptr,
+        nullptr, nullptr, nullptr, nullptr};
     napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
     if (argc < 6) {
         return MakeString(env, "args");
@@ -629,6 +630,8 @@ static napi_value StartSceneExport(napi_env env, napi_callback_info info)
     int32_t audioOrdinal = -1;
     char glowBuf[1024] = {0};
     size_t glowLen = 0;
+    char echoBuf[512] = {0};
+    size_t echoLen = 0;
     int32_t denoiseOn = 0;
     napi_get_value_int32(env, argv[0], &inFd);
     napi_get_value_int64(env, argv[1], &inSize);
@@ -640,10 +643,13 @@ static napi_value StartSceneExport(napi_env env, napi_callback_info info)
         napi_get_value_string_utf8(env, argv[6], glowBuf, sizeof(glowBuf) - 1, &glowLen);
     }
     if (argc >= 8) {
-        napi_get_value_int32(env, argv[7], &denoiseOn);
+        napi_get_value_string_utf8(env, argv[7], echoBuf, sizeof(echoBuf) - 1, &echoLen);
+    }
+    if (argc >= 9) {
+        napi_get_value_int32(env, argv[8], &denoiseOn);
     }
     return MakeString(env, wota::SceneExporter::Instance().Start(inFd, inSize, outFd,
-        startMs, endMs, audioOrdinal, std::string(glowBuf), denoiseOn));
+        startMs, endMs, audioOrdinal, std::string(glowBuf), std::string(echoBuf), denoiseOn));
 }
 
 /** idle | running:<pct> | done:<id> | cancel:<detail> | failed:<reason>（cancel 是独立终态） */

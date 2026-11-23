@@ -63,6 +63,8 @@ test('Echo链_每帧一次_乒乓_失败绑黑', () => {
   const render: number = cpp.indexOf('void WotaGlRender(');
   assertTrue(render >= 0 && cpp.substring(render, render + 4000).indexOf('TickEcho();') >= 0,
     '渲染循环每帧调用一次 TickEcho（不放进 DrawScene：一帧多次）');
+  assertTrue(cpp.indexOf('if (newFrameConsumed) {\n        TickEcho();') >= 0,
+    '只在新相机帧上累积（同帧重跑会把拖影多叠一层）');
   assertTrue(cpp.indexOf('glBindFramebuffer(GL_FRAMEBUFFER, g_echoAccFbo[1 - g_echoAccIdx])') >= 0,
     '写读不同体（乒乓）');
   assertTrue(cpp.indexOf('g_echoAccIdx = 1 - g_echoAccIdx;') >= 0, '绘制成功才交换');
@@ -93,4 +95,26 @@ test('Echo参数接线_NAPI与页面下发', () => {
   assertTrue(cam.indexOf('EchoStore.save(ctx, p);') >= 0, '面板提交即落盘');
   const store: string = sourceText('entry/src/main/ets/ui/EchoStore.ets');
   assertTrue(store.indexOf("'echo_params'") >= 0, '持久键与上游 KEY_ECHO 逐字一致');
+});
+
+test('Echo导出路_解析/累积/合成/NAPI串', () => {
+  const cpp: string = sourceText('entry/src/main/cpp/scene_exporter.cpp');
+  assertTrue(cpp.indexOf('SceneEcho ParseEchoSpec(') >= 0, '导出侧单串解析在册');
+  assertTrue(cpp.indexOf('void ApplyEchoFrame(') >= 0, '逐帧累积+合成在册');
+  assertTrue(cpp.indexOf('if (applyEcho) {\n                    echoOrigin = rgb;') >= 0,
+    '累积输入必须是解码原帧（降噪/光晕之前留底）');
+  assertTrue(cpp.indexOf('ApplyEchoFrame(echoOrigin, rgb, echoAcc, echo);') >= 0,
+    '合成发生在降噪/光晕之后（echo 包在 Glow 外层）');
+  assertTrue(cpp.indexOf('if (!applyGlow && !job.denoiseOn && !applyEcho)') >= 0,
+    'no-effect 判据含残影');
+  const napi: string = sourceText('entry/src/main/cpp/napi_init.cpp');
+  assertTrue(napi.indexOf('char echoBuf[512]') >= 0 && napi.indexOf('argv[7]') >= 0,
+    'NAPI 第 8 参 = echoSpec');
+  const clip: string = sourceText('entry/src/main/ets/player/ClipExporter.ets');
+  assertTrue(clip.indexOf('glowSpec, echoSpec, denoiseOn ? 1 : 0') >= 0, '导出调用串参数');
+  const player: string = sourceText('entry/src/main/ets/pages/Player.ets');
+  assertTrue(player.indexOf('const echoSpec: string = encodeEcho(') >= 0, '播放器编码残影串');
+  assertTrue(player.indexOf("Text('残影')") >= 0, '导出面板残影开关在册');
+  assertTrue(player.indexOf('sceneExportEffectsOf(glow, this.exportDenoiseOn, echo)') >= 0,
+    '特效集含残影');
 });

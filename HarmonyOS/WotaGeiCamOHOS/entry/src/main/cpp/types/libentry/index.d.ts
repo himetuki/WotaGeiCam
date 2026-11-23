@@ -98,9 +98,9 @@ export const getArcEffectiveMode: () => number;
 export const startClipExport: (inFd: number, inSize: number, outFd: number, startMs: number,
   endMs: number, audioOrdinal: number, audioShiftUs?: number) => string;
 export const getClipExportStatus: () => string;
-/** 后渲染导出（决策口径对拍 player/SceneExportPlan.ets；glowSpec = encodeGlow 单串；取消是独立终态 cancel:） */
+/** 后渲染导出（场景：glowSpec=encodeGlow、echoSpec=encodeEcho 单串；取消是独立终态 cancel:） */
 export const startSceneExport: (inFd: number, inSize: number, outFd: number, startMs: number,
-  endMs: number, audioOrdinal: number, glowSpec: string, denoiseOn: number) => string;
+  endMs: number, audioOrdinal: number, glowSpec: string, echoSpec: string, denoiseOn: number) => string;
 export const getSceneExportStatus: () => string;
 export const cancelSceneExport: () => void;
 export const cancelClipExport: () => void;

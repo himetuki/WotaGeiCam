@@ -34,11 +34,12 @@ public:
     /**
      * 起一轮后渲染导出。返回空串 = 已起跑；非空 = 参数错误原因（不进线程）。
      * glowSpec = core/Glow.ets encodeGlow 的单串（缺键/坏串按出厂=关处理，C++ 侧镜像解析）。
+     * echoSpec = core/Echo.ets encodeEcho 的单串（同一口径；残影是 scene layer，先累积后合成）。
      * audioOrdinal = 源文件里音频轨的序号（-1 = 不带音轨；≥N = clamp 到最后一条）。
      */
     std::string Start(int32_t inFd, int64_t inSize, int32_t outFd,
         int64_t startMs, int64_t endMs, int32_t audioOrdinal,
-        const std::string& glowSpec, int32_t denoiseOn);
+        const std::string& glowSpec, const std::string& echoSpec, int32_t denoiseOn);
 
     /** idle | running:<pct> | done:<id>:<out> | cancel:<detail> | failed:<reason>:<detail> */
     std::string Status();

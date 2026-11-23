@@ -27,6 +27,8 @@ import { SettingsStore, CameraSettings, PlayerChromeStore } from '../ui/Settings
 import { GlowStore } from '../ui/GlowStore';
 import { GlowParams } from '../core/Glow';
 import { encodeGlow } from '../core/Glow';
+import { EchoStore } from '../ui/EchoStore';
+import { ECHO_DEFAULT, EchoMode, EchoParams, encodeEcho } from '../core/Echo';
 import { SceneExportEffects, sceneExportEffectsOf } from '../player/SceneExportPlan';
 import { PlayerChrome, playerChromeOf } from '../player/PlayerChrome';
 import { BrightnessRampMath } from '../core/BrightnessRampMath';
@@ -93,6 +95,12 @@ struct Player {
   @State exportGlowGain: number = 1.0;
   @State exportGlowBlend: number = 0.6;
   @State exportGlowColor: number = 0xFFFFFFFF;
+  /** 残影（R2 第三路）：开面板时从落盘 echo_params 取初值；弹层只作用本次导出 */
+  @State exportEchoOn: boolean = false;
+  @State exportEchoMode: number = EchoMode.KEEP_BRIGHTNESS;
+  @State exportEchoMultiplier: number = 2;
+  /** 落盘的完整残影参数（阈值/强度/补丁色/容差在此底上继承） */
+  private exportEchoBase: EchoParams = ECHO_DEFAULT;
   @State exportDenoiseOn: boolean = false;
   @State exportBusy: boolean = false;
   @State exportProbing: boolean = false;
@@ -682,12 +690,24 @@ struct Player {
       blend: this.exportGlowBlend,
       color: this.exportGlowColor
     });
-    this.sceneEffects = sceneExportEffectsOf(glow, this.exportDenoiseOn);
+    const b: EchoParams = this.exportEchoBase;
+    const echo: EchoParams = new EchoParams({
+      enabled: this.exportEchoOn,
+      mode: this.exportEchoMode === EchoMode.TRAIL ? EchoMode.TRAIL : EchoMode.KEEP_BRIGHTNESS,
+      multiplier: this.exportEchoMultiplier,
+      threshold: b.threshold,
+      gain: b.gain,
+      trailColorMode: b.trailColorMode,
+      trailColor: b.trailColor,
+      trailTol: b.trailTol
+    });
+    this.sceneEffects = sceneExportEffectsOf(glow, this.exportDenoiseOn, echo);
   }
 
   /** 弹层摘要行（与可调参数实时同源） */
   private exportSceneEffectsSummary(): string {
-    return `光晕${this.exportGlowOn ? '开' : '关'} · 降噪${this.exportDenoiseOn ? '开' : '关'}`;
+    return `光晕${this.exportGlowOn ? '开' : '关'} · 残影${this.exportEchoOn ? '开' : '关'}` +
+      `（${this.exportEchoMultiplier}×） · 降噪${this.exportDenoiseOn ? '开' : '关'}`;
   }
 
   /** 导出配置行（label + Slider + 读数；弹层内可调，只作用本次导出） */
@@ -757,8 +777,14 @@ struct Player {
     this.exportGlowGain = glow.gain;
     this.exportGlowBlend = glow.blend;
     this.exportGlowColor = glow.color;
+    // 残影与光晕同口径：弹层初值取落盘真值（弹层只作用本次导出）
+    const echo: EchoParams = EchoStore.load(ctx);
+    this.exportEchoBase = echo;
+    this.exportEchoOn = echo.enabled;
+    this.exportEchoMode = echo.mode;
+    this.exportEchoMultiplier = echo.multiplier;
     this.exportDenoiseOn = this.settingsVideoDenoise();
-    this.sceneEffects = sceneExportEffectsOf(glow, this.exportDenoiseOn);
+    this.sceneEffects = sceneExportEffectsOf(glow, this.exportDenoiseOn, echo);
     const probeSeq: number = ++this.exportProbeSeq;
     ClipExporter.probe(ctx, clip).then((info: ClipTrackInfo):void => {
       if (this.disposed || probeSeq !== this.exportProbeSeq) {
@@ -817,8 +843,10 @@ struct Player {
       // 后渲染导出（上游 dcaf45b 本体）：重渲染进成片；音轨直拷、旋转写一次、曲线不重套
       const glowSpec: string = encodeGlow(this.sceneEffects.glow !== undefined
         ? this.sceneEffects.glow : new GlowParams());
+      const echoSpec: string = encodeEcho(this.sceneEffects.echo !== undefined
+        ? this.sceneEffects.echo : new EchoParams());
       ClipExporter.exportScene(ctx, clip, range, audioOrdinalOf(this.exportTrack), glowSpec,
-        this.sceneEffects.denoise,
+        echoSpec, this.sceneEffects.denoise,
         (percent: number): void => {
           if (!this.disposed) {
             this.exportProgress = percent;
@@ -1638,6 +1666,42 @@ struct Player {
               this.exportGlowBlend = v;
               this.rebuildSceneEffects();
             }, (v: number): string => v.toFixed(2))
+        }
+        Row({ space: 8 }) {
+          Text('残影')
+            .fontSize(11)
+            .fontColor(PageColor.TEXT_SECONDARY)
+          Toggle({ type: ToggleType.Switch, isOn: this.exportEchoOn })
+            .selectedColor('#FF1F7A4D')
+            .onChange((on: boolean): void => {
+              this.exportEchoOn = on;
+              this.rebuildSceneEffects();
+            })
+        }
+        .width('100%')
+        if (this.exportEchoOn) {
+          Row({ space: 6 }) {
+            Button('保持亮度')
+              .fontSize(10)
+              .backgroundColor(this.exportEchoMode === EchoMode.KEEP_BRIGHTNESS ? '#FF1F7A4D' : '#33000000')
+              .onClick((): void => {
+                this.exportEchoMode = EchoMode.KEEP_BRIGHTNESS;
+                this.rebuildSceneEffects();
+              })
+            Button('提亮拖尾')
+              .fontSize(10)
+              .backgroundColor(this.exportEchoMode === EchoMode.TRAIL ? '#FF1F7A4D' : '#33000000')
+              .onClick((): void => {
+                this.exportEchoMode = EchoMode.TRAIL;
+                this.rebuildSceneEffects();
+              })
+          }
+          .width('100%')
+          this.exportParamRow('倍数', this.exportEchoMultiplier, 2, 10,
+            (v: number): void => {
+              this.exportEchoMultiplier = Math.round(v);
+              this.rebuildSceneEffects();
+            }, (v: number): string => `${Math.round(v)}×`)
         }
         Row({ space: 8 }) {
           Text('画面降噪')

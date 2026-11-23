@@ -16,23 +16,27 @@
  * - 曲线：**刻意不读** curve_stack——录制期已烘进源片，再套一次会双倍。
  */
 import { decodeGlow, GlowParams, glowRgb } from '../core/Glow';
+import { ECHO_DEFAULT, EchoParams, decodeEcho } from '../core/Echo';
 import { VideoDenoise } from '../core/Denoise';
 
-/** 一次后渲染导出要应用的特效集（null glow = 不应用；denoise true = GPU 双边） */
+/** 一次后渲染导出要应用的特效集（null = 不应用；denoise true = GPU 双边） */
 export class SceneExportEffects {
   /** null = 不应用光晕；非 null 已 sanitize（含 enabled=true 的完整参数） */
   glow: GlowParams | undefined;
   /** true = 应用 GPU 双边降噪 */
   denoise: boolean;
+  /** null = 不应用残影；非 null 已 sanitize（R2 第三路，2026-11-23） */
+  echo: EchoParams | undefined;
 
-  constructor(glow: GlowParams | undefined, denoise: boolean) {
+  constructor(glow: GlowParams | undefined, denoise: boolean, echo: EchoParams | undefined = undefined) {
     this.glow = glow;
     this.denoise = denoise;
+    this.echo = echo;
   }
 
   /** 至少一项在作用 = 后渲染导出与无损导出才有区别；都没有时 UI 应禁用该模式 */
   active(): boolean {
-    return this.glow !== undefined || this.denoise;
+    return this.glow !== undefined || this.denoise || this.echo !== undefined;
   }
 
   /** 真实节点用的 tint（白 = 跟随原色） */
@@ -43,17 +47,22 @@ export class SceneExportEffects {
 
 const GLOW_WHITE: number = 0xFFFFFFFF;
 
-/** 弹层内当场可调的口径：光晕/降噪在弹层初始化取当前落盘值，弹层里改的只作用这一次导出 */
-export function sceneExportEffectsOf(glow: GlowParams, denoiseOn: boolean): SceneExportEffects {
+/** 弹层内当场可调的口径：光晕/残影/降噪在弹层初始化取当前落盘值，改的只作用这一次导出 */
+export function sceneExportEffectsOf(glow: GlowParams, denoiseOn: boolean,
+  echo: EchoParams = ECHO_DEFAULT): SceneExportEffects {
   const s: GlowParams = glow.sanitize();
-  return new SceneExportEffects(s.enabled ? s : undefined, denoiseOn);
+  const e: EchoParams = echo.sanitize();
+  return new SceneExportEffects(s.enabled ? s : undefined, denoiseOn,
+    e.enabled ? e : undefined);
 }
 
-/** 从落盘参数决定这一轮导出要应用什么（glowRaw = KEY_GLOW 原串；坏串 = 出厂 = 关） */
+/** 从落盘参数决定这一轮导出要应用什么（坏串 = 出厂 = 关） */
 export function sceneExportEffects(glowRaw: string | undefined,
-  denoise: VideoDenoise): SceneExportEffects {
+  denoise: VideoDenoise, echoRaw: string | undefined = undefined): SceneExportEffects {
   const glow: GlowParams = decodeGlow(glowRaw).sanitize();
-  return new SceneExportEffects(glow.enabled ? glow : undefined, denoise !== VideoDenoise.OFF);
+  const echo: EchoParams = decodeEcho(echoRaw).sanitize();
+  return new SceneExportEffects(glow.enabled ? glow : undefined,
+    denoise !== VideoDenoise.OFF, echo.enabled ? echo : undefined);
 }
 
 /** 编码帧率：源容器帧率可用就跟着源（钳 15..60），读不出按 30 */
