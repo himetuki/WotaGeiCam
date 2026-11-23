@@ -354,6 +354,12 @@ int g_echoGeomKey = -1;
 int g_echoModeKey = -1;
 /** 开关从 OFF 打到 ON 的一次性复位（旧历史不继承） */
 bool g_echoWasEnabled = false;
+/**
+ * 主 pass 的 echo 变体在本 surface 内编译失败（个别驱动的 varying/uniform 限制）：
+ * 置位后本会话不再逐帧重试，echo 整体退化为"没有拖影"（与链停用同语义）；
+ * 只由显式 OFF→ON 清位（人为动作触发一次干净重试），避免每帧重编刷日志。
+ */
+bool g_echoVariantFailed = false;
 // 累积趟 program 与 location（建一次，开关关着不建）
 GLuint g_echoAccumProgram = 0;
 GLint g_echoAPos = -1;
@@ -989,7 +995,7 @@ void UnbindEchoUnit()
 void SyncEncodeSlot(bool wantCurve)
 {
     const int wantDenoise = g_denoiseLevel;
-    const bool wantEcho = g_echoParams.enabled;
+    const bool wantEcho = g_echoParams.enabled && !g_echoVariantFailed;
     if (g_encSlotLocs.program != 0 && wantCurve == g_encSlotCurve &&
         wantDenoise == g_encSlotDenoise && wantEcho == g_encSlotEcho) {
         return;
@@ -1010,6 +1016,7 @@ void SyncEncodeSlot(bool wantCurve)
         // 残影变体编不出来：先保住曲线/降噪与录制（不把整条成片链拖黑）
         OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
             "encode slot echo variant failed, retry without echo");
+        g_echoVariantFailed = true;
         echo = false;
         built = BuildProgramLocs(WOTA_TEXTURE_VS, WotaSceneFragment(curve, denoise, false),
             g_encSlotLocs);
@@ -1057,7 +1064,7 @@ void SyncEffect()
     }
     const bool wantCurve = g_curveEnabled && !g_curveFailed && g_curveUploaded && g_curveTexId != 0;
     const int wantDenoise = g_denoiseLevel;
-    const bool wantEcho = g_echoParams.enabled;
+    const bool wantEcho = g_echoParams.enabled && !g_echoVariantFailed;
     // 编码槽先同步（wantCurve/降噪同源）：上屏槽早退路径也不能跳过它
     SyncEncodeSlot(wantCurve);
     // 纹理生命周期照上游 syncEffect：目标不再用 zebra 时删条纹瓦片；曲线关闭时删曲线纹理
@@ -1102,6 +1109,7 @@ void SyncEffect()
             // 残影变体编不出来：先保预览与其余效果（不把整屏拖黑），下一帧仍会重试
             OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
                 "scene echo variant failed, retry without echo");
+            g_echoVariantFailed = true;
             echo = false;
             built = BuildProgramLocs(WOTA_TEXTURE_VS, WotaSceneFragment(curve, denoise, false),
                 g_slotLocs);
@@ -1128,6 +1136,7 @@ void SyncEffect()
         if (!built && echo) {
             OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
                 "zebra+echo failed, retry without echo");
+            g_echoVariantFailed = true;
             echo = false;
             built = BuildProgramLocs(WOTA_TEXTURE_VS, WotaZebraFragment(curve, denoise, false),
                 g_slotLocs);
@@ -1153,6 +1162,7 @@ void SyncEffect()
         if (!built && echo) {
             OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
                 "peaking+echo failed, retry without echo");
+            g_echoVariantFailed = true;
             echo = false;
             built = BuildProgramLocs(WOTA_TEXTURE_VS, WotaPeakingFragment(curve, denoise, false),
                 g_slotLocs);
@@ -2784,7 +2794,7 @@ bool EnsureEchoTargets(int w, int h)
 bool TickEcho()
 {
     g_echoFrameTex = 0;
-    if (!g_echoParams.enabled || g_echoBroken) {
+    if (!g_echoParams.enabled || g_echoBroken || g_echoVariantFailed) {
         g_echoWasEnabled = false;
         return false;
     }
@@ -2947,6 +2957,7 @@ void ResetSessionState()
     g_echoErrorStreak = 0;
     g_echoFrameTex = 0;
     g_echoWasEnabled = false;
+    g_echoVariantFailed = false;
     g_echoGeomKey = -1;
     g_echoModeKey = -1;
 }
@@ -4427,6 +4438,7 @@ void WotaGlSetEchoParams(int enabled, int mode, int multiplier, float threshold,
     if (g_echoParams.enabled && !was) {
         // 显式开启 = 停用链的一次干净重试 + 旧历史不继承
         g_echoBroken = false;
+        g_echoVariantFailed = false;
         g_echoErrorStreak = 0;
         g_echoWasEnabled = false;
         g_echoModeKey = -1;
@@ -4454,7 +4466,7 @@ std::string WotaGlGetEchoStatus()
         return "off";
     }
     std::string status = "on:";
-    status += g_echoBroken ? "1" : "0";
+    status += (g_echoBroken || g_echoVariantFailed) ? "1" : "0";
     status += ":";
     status += std::to_string(g_echoW);
     status += ":";

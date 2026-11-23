@@ -48,7 +48,7 @@
 | 安卓 | 鸿蒙 | verdict |
 |---|---|---|
 | camera/Camera2Engine.kt (1899) | camera/GlCameraEngine.ets + KitAbility | ✅ 等价面（OHOS 会话模型不同，RequestApplier 头注登记） |
-| camera/GlRenderEngine.kt (3271) | native gl_render.cpp | 🔶 双 program 槽/降噪/Glow/霜链在册；**Echo 残影链未移植**（EchoChain/EchoProvider/SceneExportGl 的 echo 维、播放器后渲染导出 echo 三路均缺，2026-11-23 登记） |
+| camera/GlRenderEngine.kt (3271) | native gl_render.cpp | ✅ 双 program 槽/降噪/Glow/霜链/**Echo 残影**在册（Echo 预览+成片两槽 2026-11-23 落地，导出链见 scene_exporter） |
 | player/SceneExportRunner.kt (453) + SceneExportGl.kt (677) | native scene_exporter.cpp | ✅（GL→CPU 同式偏离登记，ca51f6e） |
 | record/CodecRecorder.kt (2790) | native codec_recorder.cpp | ✅ GPU 录制链 |
 | player/PlayerEngine.kt (616) | player/PlayerEngine.ets | ✅ |
@@ -73,7 +73,7 @@
 
 ## 五、2026-11-23 鸿蒙专工修复轮（本地提交，未推送）
 
-**已根治（逐项带守卫，纯测 977/977、clean release ArkTS 0 error/0 warn）**
+**已根治（逐项带守卫，纯测 992/992、clean release ArkTS 0 error/0 warn）**
 
 | 面 | 根因 | 修法 | 提交 |
 |---|---|---|---|
@@ -87,11 +87,13 @@
 | 设置页/对比页不等价 | 斑马阈值/密度、峰值强度/颜色、毛玻璃、补弧死区无入口；对比页无镜像/旋转/倍率角标 | 设置页四参数+毛玻璃+死区；对比页双窗镜/右窗转/倍率角标 | `5b98ce8`/`e8175f9` |
 | 平台告警 | 音频 `read()` 已 deprecated；ACCELEROMETER 未声明；两处 may-throw | `readData` 事件（录制/电平表）；补权限；try/catch 收口；clean build 0 ArkTS warn | `ff13af3`/`5b98ce8` |
 | 窄屏工具组被裁 | 播放顶栏 5 枚中文钮、媒体库工具组/动作行、对比顶栏与控制条都是固定 Row，360vp 溢出部分直接不可点 | 统一横向 `Scroll`：返回/关闭/标题常驻，其余可滚（上游用 30dp 图标+horizontalScroll 达成同一目的） | `b08f379` |
+| Echo 残影缺失 | 鸿蒙零实现 | 完整移植：`core/Echo.ets` 纯逻辑（双模式/倍数衰减/四模式补丁/编解码）+ 原生双 UV 乒乓累积链（每新帧一次、方向/模式变化清面、失败绑黑）+ 主 pass 条件注入（关着源码逐字不变）+ 成片编码槽同源 + 导出 CPU 累积合成 + 竖屏 Dock「残影」胶囊/横屏芯片/面板 + `echo_params` 持久化 | `3f4af53`/`338d50a` |
 
 **仍未完成（不得在本轮宣称 0 bug）**
 
-1. **Echo 残影三路**（预览/成片/播放器后渲染导出）：Android 有完整链（EchoChain/EchoProvider/
-   ProgramKey 第 5 维/SceneExportGl echo），鸿蒙 native 侧零实现。属独立大特性，需单独批次+真机。
+1. **Echo 真机观感未验**：预览/成片/导出三路代码与纯测已就位，但乒乓 RT 在真机 GPU 上的
+   拖影长度、亮度与 24/25fps 切换下的观感必须真机走查；全屏毛玻璃档下上屏走霜链直通、
+   残影不进该上屏路径（成片仍带残影）——属两效果互斥的既有登记面，待产品裁定是否叠加。
 2. **hud_pills 掩码消费**：常量与 HudLayout 命名空间在册，但固定 Dock 不读掩码；上游可按位隐藏
    控件胶囊，鸿蒙无此开关（产品形态裁定待定）。
 3. **跨五容器自由布局拖拽**：编辑页已支持换区，但录制 HUD 是固定结构，真机视觉验收未做。

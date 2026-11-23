@@ -49,13 +49,17 @@ test('Echo主pass_关着零代价_开着才注入', () => {
   assertTrue(sh.indexOf('if (echoOn) {\n        src += WOTA_ECHO_DECL;') >= 0,
     'echo 段只能条件注入（关着源码逐字不变）');
   const cpp: string = sourceText('entry/src/main/cpp/gl_render.cpp');
-  assertTrue(cpp.indexOf('const bool wantEcho = g_echoParams.enabled;') >= 0, '槽键读总开关');
+  assertTrue(cpp.indexOf('const bool wantEcho = g_echoParams.enabled && !g_echoVariantFailed;') >= 0,
+    '槽键读总开关');
   assertTrue(cpp.indexOf('wantDenoise == g_slotDenoise && wantEcho == g_slotEcho') >= 0,
     '上屏槽键含 echo 维（换开关 = 换 program）');
   assertTrue(cpp.indexOf('wantDenoise == g_encSlotDenoise && wantEcho == g_encSlotEcho') >= 0,
     '编码槽键含 echo 维（成片同源）');
   assertTrue(cpp.indexOf('if (target == kEffectNone && !wantCurve && wantDenoise == WOTA_DENOISE_OFF && !wantEcho)') >= 0,
     '全关时走常驻直通（零代价）');
+  assertTrue(cpp.indexOf('const bool wantEcho = g_echoParams.enabled && !g_echoVariantFailed;') >= 0 &&
+    cpp.indexOf('g_echoVariantFailed = true;') >= 0,
+    '变体编译失败后本会话不再逐帧重编（显式 OFF→ON 才重试）');
 });
 
 test('Echo链_每帧一次_乒乓_失败绑黑', () => {
