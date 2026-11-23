@@ -12,7 +12,7 @@ import { camera } from '@kit.CameraKit';
 import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { Diag } from '../diag/Diag';
-import { AeMode, Flash, Size, WotaTag } from '../core/Constants';
+import { AeMode, Flash, Size, WbPreset, WotaTag } from '../core/Constants';
 import { CameraAbility } from '../core/CameraAbility';
 import { ExposureCorrection, ReadoutLatch } from '../core/ExposureCorrection';
 import { LowFpsHint, LowFpsWatch } from '../core/LowFpsWatch';
@@ -747,6 +747,24 @@ export class GlCameraEngine {
           params.flash.value = actualFlash;
         }
       } catch (e) {
+      }
+      // 手动色温的会话真值回写（变焦/闪光同族）：设备域比产品滑杆域窄时 HAL 会改写目标，
+      // 不回写则读数（请求值）与画面（实际值）分叉。仅 MANUAL 档有 kelvin 语义；
+      // 差异 <10K 视为取整噪声不写（避免每次下发都触发一次 UI 刷新）。
+      if (snap.wbPreset === WbPreset.MANUAL) {
+        try {
+          const actualKelvin: number = session.getWhiteBalance();
+          if (Number.isFinite(actualKelvin) && actualKelvin > 0 &&
+            Math.abs(actualKelvin - params.kelvin.value.value) >= 10) {
+            const cur: ParamState = params.kelvin.value;
+            const shown: number = cur.range !== undefined ?
+              Math.min(cur.range.hi, Math.max(cur.range.lo, Math.round(actualKelvin))) :
+              Math.round(actualKelvin);
+            params.kelvin.value = cur.range !== undefined ?
+              ParamState.ofRange(shown, cur.range.lo, cur.range.hi) : ParamState.of(shown);
+          }
+        } catch (e) {
+        }
       }
       // 曝光下发的**真值**回写（上游 docs/plan/31，HUD 实测读数行）：手动档才有曝光可言
       // （自动档曝光键缺席 ⇒ undefined）；纠偏值 = 帧周期 − 实发，非等号档不适用 ⇒ undefined。

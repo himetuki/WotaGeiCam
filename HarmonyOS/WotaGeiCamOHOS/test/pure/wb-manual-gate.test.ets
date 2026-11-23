@@ -125,3 +125,20 @@ test('接线_AF遥测与手动档峰值提示', () => {
     camera.indexOf('手动对焦建议开「峰值」辅助') >= 0,
     '宿主页必须消费钩子给出峰值提示（方案G 最小形态）');
 });
+
+test('接线_手动色温按设备域钳制且下发后回写真值', () => {
+  const applier: string = sourceText('entry/src/main/ets/camera/RequestApplier.ets');
+  assertTrue(applier.indexOf('session.getWhiteBalanceRange()') >= 0,
+    '手动色温必须先读设备会话域（能力协商，不拿产品域冒充设备域）');
+  assertTrue(applier.indexOf('const kelvin: number = clampKelvin(session, p.kelvin);') >= 0,
+    '下发前经 clampKelvin（越界值不许直送 HAL）');
+  assertTrue(applier.indexOf('session.setWhiteBalance(kelvin);') >= 0,
+    '下发钳制后的色温');
+  assertTrue(applier.indexOf('whiteBalanceKelvin(${p.kelvin}->${kelvin})') >= 0,
+    '被钳制时报告必须自曝映射（诊断可见）');
+  const engine: string = sourceText('entry/src/main/ets/camera/GlCameraEngine.ets');
+  assertTrue(engine.indexOf('const actualKelvin: number = session.getWhiteBalance();') >= 0,
+    '下发后读回会话实际色温（读数与画面不许分叉）');
+  assertTrue(engine.indexOf('params.kelvin.value = cur.range !== undefined ?') >= 0,
+    '回写保留产品滑杆域（range 不丢）');
+});

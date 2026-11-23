@@ -172,6 +172,25 @@ export class State {
 }
 
 /**
+ * 手动色温按**设备会话域**钳制（d.ts `getWhiteBalanceRange()`，compatibleSdkVersion=20 起可用）。
+ * 产品滑杆域（2000–8000）是 UI 承诺，设备域才是 HAL 能落地的范围：越界值不先夹住，
+ * setWhiteBalance 会抛错或被静默改写，读数与实际分叉（与变焦读回同一族根因）。
+ * 查询失败保持原值——不拿产品域冒充设备域，也不阻断下发。
+ */
+function clampKelvin(session: camera.PhotoSession, kelvin: number): number {
+  try {
+    const range: Array<number> = session.getWhiteBalanceRange();
+    if (range.length >= 2 && Number.isFinite(range[0]) && Number.isFinite(range[1]) &&
+      range[1] > range[0]) {
+      return Math.min(range[1], Math.max(range[0], kelvin));
+    }
+  } catch (e) {
+    // 会话未配置/设备不报域：原值下发，由 setWhiteBalance 的失败报告如实呈现
+  }
+  return kelvin;
+}
+
+/**
  * 一次下发的参数快照（值已由引擎钳制到 State 范围内）。
  * 删除字段登记：afModeOverride / flashOverride / afRegions / aeRegions / afTrigger 在 OHOS 无对应语义；
  * focusDiopter 保留（OHOS ManualFocus.setFocusDistance 归一化 0..1，见 apply 对焦段）；
@@ -686,8 +705,10 @@ export function applySnapshot(session: camera.PhotoSession, state: State, p: Sna
         report.failed.push(`whiteBalanceMode(${e})`);
       }
       try {
-        session.setWhiteBalance(p.kelvin);
-        report.applied.push('whiteBalanceKelvin');
+        const kelvin: number = clampKelvin(session, p.kelvin);
+        session.setWhiteBalance(kelvin);
+        report.applied.push(kelvin === p.kelvin ?
+          'whiteBalanceKelvin' : `whiteBalanceKelvin(${p.kelvin}->${kelvin})`);
       } catch (e) {
         report.failed.push(`whiteBalanceKelvin(${e})`);
       }

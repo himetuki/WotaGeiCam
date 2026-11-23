@@ -80,6 +80,6 @@ test('决策_tint副轴不迁_白平衡弹层无tint控件', () => {
   assertTrue(start >= 0, 'WbPillPopup 存在');
   assertTrue(wb.indexOf('tint') < 0, 'WbPillPopup 里不许出现 tint 控件（平台无等价物，登记 PORT_MAP）');
   const applier: string = sourceText('entry/src/main/ets/camera/RequestApplier.ets');
-  assertTrue(applier.indexOf('setWhiteBalance(p.kelvin)') >= 0,
+  assertTrue(applier.indexOf('session.setWhiteBalance(kelvin);') >= 0,
     '白平衡下发只有 kelvin 一条（无增益接口的平台事实）');
 });
