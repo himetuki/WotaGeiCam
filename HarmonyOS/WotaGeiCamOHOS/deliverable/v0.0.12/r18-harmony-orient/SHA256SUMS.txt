@@ -1,2 +1,0 @@
-729aa1c54ca759a4d1343097cb973300b3e2025ba95767e990432fb3c551c804 *WotaGeiCam-0.0.12-r18-harmony-orient-signed-local.hap
-5155832af8020fb82a213d03a4460817e9a112877e149cb8aa4284820e054fa2 *WotaGeiCam-0.0.12-r18-harmony-orient-unsigned.hap
