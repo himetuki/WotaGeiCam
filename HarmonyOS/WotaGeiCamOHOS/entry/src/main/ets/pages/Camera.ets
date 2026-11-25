@@ -1169,7 +1169,15 @@ struct CameraPage {
         // 走 setFps 单一写入者（上游 docs/plan/28 §4.4）：起镜预写档位也走唯一入口，
         // 快门可选域与档位同一拍收口（applyAbility 紧随其后按新能力全量重算）
         this.params.setFps(ParamState.of(this.settings.fps));
+        const aeBefore: AeMode = this.params.aeMode.value;
         this.params.applyAbility(refined);
+        // 自动降级必提示（用户口径）：能力闸把 MANUAL/LOCK 弹回 AUTO 时说明原因，
+        // 别让用户只看到胶囊自己跳了。AE LOCKED 不支持与「范围不可读」分开说。
+        if (aeBefore !== this.params.aeMode.value && this.params.aeMode.value === AeMode.AUTO) {
+          this.appendNotice(refined.aeLockSupported === false
+            ? '本机不支持 AE 锁定/手动曝光，曝光模式已回到自动'
+            : '当前镜头不支持手动曝光，曝光模式已回到自动');
+        }
         this.syncParamLabels();
       }
       this.startStatusTimer();

@@ -110,6 +110,14 @@ test('接线_UI与总线关闸MANUAL与LOCK', () => {
     '已选 LOCK 但设备不支持时必须回 AUTO');
 });
 
+test('接线_能力闸自动降级必须提示', () => {
+  const cam: string = sourceText('entry/src/main/ets/pages/Camera.ets');
+  assertTrue(cam.indexOf('refined.aeLockSupported === false') >= 0,
+    '降级提示按 AE 锁定能力分支');
+  assertTrue(cam.indexOf('本机不支持 AE 锁定/手动曝光，曝光模式已回到自动') >= 0,
+    '自动降级必须给用户可见提示（不许静默弹回 AUTO）');
+});
+
 test('接线_下发侧先探测_不支持是skipped不是failed', () => {
   const src: string = sourceText('entry/src/main/ets/camera/RequestApplier.ets');
   assertTrue(src.indexOf('if (!session.isExposureModeSupported(desiredExposureMode))') >= 0,
