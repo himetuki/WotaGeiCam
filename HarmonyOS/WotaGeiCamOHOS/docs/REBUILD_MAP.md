@@ -97,21 +97,25 @@
 
 **仍未完成（不得在本轮宣称 0 bug）**
 
-1. **Echo 真机观感未验**：预览/成片/导出三路代码与纯测已就位，但乒乓 RT 在真机 GPU 上的
-   拖影长度、亮度与 24/25fps 切换下的观感必须真机走查；全屏毛玻璃档下上屏走霜链直通、
-   残影不进该上屏路径（成片仍带残影）——属两效果互斥的既有登记面，待产品裁定是否叠加。
-2. **hud_pills 掩码消费**：常量与 HudLayout 命名空间在册，但固定 Dock 不读掩码；上游可按位隐藏
-   控件胶囊，鸿蒙无此开关（产品形态裁定待定）。
-3. **跨五容器自由布局拖拽**：编辑页已支持换区，但录制 HUD 是固定结构，真机视觉验收未做。
-4. **编码旋转语义/预览 fps 档位**：容器 rotation hint 已按官方公式 + 前摄 180° 重写（本轮），
-   但真机横向/前摄成片方向、预览档 fps 与录制档不一致仍待真机取证（桌面构建无法验证）。
-5. **点按对焦长按坐标**：OHOS LongPressGesture 无坐标字段，解锁后由连续 AF 接管（平台偏离已登记）；
-   普通点按已补「显示→缓冲」反变换（本轮），仍需真机点按四角验证。
-6. **restool 图标检查信息性警告**：`base/media` 的 1024 分层图标会触发 restool `--icon-check` 的
-   sdpi 尺寸表上限（41/144）与「layered_image.json is not png format」提示；`ScaleImage` 已不再失败，
-   属于 restool 对分层图标的静态表判定，不是 ArkTS 编译告警。
-7. **AE 锁定支持分支未真机复验**：ALN-AL00 走的是「不支持 LOCKED」分支（MANUAL/LOCK 已关闸）；
-   支持 LOCKED 的设备仍按原 SENSOR 三件套下发，需其他机型或后续真机确认。
-8. **真机未验证**：本轮全部结论来自官方文档对拍 + 源码推导 + 纯逻辑测试 + 构建/签名回验；相机/
-   编码/音频行为必须主上真机走查后才能销项。
+1. **真机视觉/交互验收**：五容器的逐像素位置（尤其 120% 字体、横屏带高）、毛玻璃底板的圆角/混合、
+   音量表 10Hz 刷新开销，需主上真机走查；桌面构建无法替代。
+2. **HUD 编辑器未五容器化**：录制页已按真实 `hud_layout` 渲染（默认位置与安卓一致），但
+   `pages/HudEditor.ets` 仍只编排 READOUT 顺序/显隐，跨五容器拖拽未落地（上游编辑器同功能）。
+3. **音频（BT）面板是独立页**：录制中禁止离开取景页，故音频钮在录制中不打开；上游是同屏 sheet。
+4. 编码旋转语义、预览 fps 与录制档一致性、Echo 真机观感、支持 AE LOCKED 的分支仍需真机。
+5. Mimosa 扫描不完整，不宣称安全。
 
+## 六、2026-11-25 控制对齐 / 数值即时刷新 / 画面模糊轮
+
+**已根治（纯测 1041/1041、clean release ArkTS 0 error / 0 native warning）**
+
+| 面 | 根因 | 修法 |
+|---|---|---|
+| 控件功能与位置与安卓不一致 | 录制页还是早期 T31/T32 固定布局（顶栏两行读数 + 右上五个单字圆钮 + 底部两行均分胶囊），安卓早已是五容器可编排 HUD | 新增 `ui/HudZones.ets`（WotaChip/图标钮/快门/顶栏/左右 Dock/读数块/底栏/伴随带，令牌逐值对齐 HudLayer.kt/Widgets.kt）；新增 `ui/HudChipModel.ets`；录制页竖横屏统一按 `hud_layout` 表渲染五容器；右上固定件改为「站位线/分屏/设置」三圆钮；新增镜头/画幅/变焦/防抖/参考线多选/监看四参/空间/音频面板 |
+| 控件位掩码缺失 | `CamPill` 只有前 13 颗，`hud_pills` 未落地 | 补齐 `DENOISE/GLOW/TONE/ECHO`（位值与声明序对齐上游），`DEFAULT_MASK` 只隐藏 TONE/ECHO，新增 `MASK_SCHEMA/migrateMask`；`CameraSettings.hudPills/hudPillsSchema` 读写；设置页新增「取景控件」多选；录制页按掩码+运行时条件渲染 |
+| 点按后数值不即刻更新 | 两层：`settings` 非 @State（码率/帧率/画幅只写它）；`bindParamsLabels` 只桥接 11 条流（afMode/stabilize/fps/size/lens/bitrate/refLines 直读 `.value`） | 全量流订阅 + 原语镜像（`afModeNow/focusLockedNow/stabilizeNow/fpsNow/fpsExactNow/zoomNow/aeManualNow/bitrateNow/sizeNow/effectNow/curveActiveNow/recordAudioNow`）；所有 settings 写入点统一 `syncParamLabels`；ForEach 键含内容（值变即重建）；`PillNote` 改 @Prop |
+| 画面模糊（档位） | 预览档选择「先按 RGBA 过滤档池、再找尺寸、未命中取 pool[0]」，设备 RGBA 只有低清档时静默退档；画幅读数只认 4K/1080p，720p 也谎报 1080p | 抽出 `core/PreviewPick.ets` 纯函数：**尺寸优先、格式跟随**（同尺寸才偏 RGBA；画幅接近度优先、同画幅取更大像素）；页面按实际档读数，降档/升档如实提示并把请求档落成实际档（`requestSize` 单一真源） |
+| 画面模糊（喂入面） | YUV 喂入面懒建后**不随尺寸重建**：换镜头/画幅后按新尺寸往旧 geometry 面里写，错行甚至越界 | `EnsureFeedTarget` 记录实际创建尺寸并重建（`DestroyFeedTarget` 单一出口）；写入前校验 `stride × h ≤ handle->size`，不足则中止本帧+拆面重建 |
+| 毛玻璃整屏糊 | frost 成功时**直接用 1/4 分辨率（最长边 ≤512）模糊图替换整屏并提前 swap**，清晰主 pass 根本没画 | native 改「主 pass 永远清晰 + 只给左/右 Dock/底栏三块实测矩形叠圆角磨砂底板」；新增 `setFrostBoards(spec)`（像素串）与底板 program；页面 500ms 同步矩形变化，关霜即清空 |
+
+**验证**：`node scripts/pure-test.mjs` **1041/1041（108 文件）**；clean release **ArkTS 0 error / 0 ArkTS warn / native 0 warning**；新增守卫：`preview-pick.test.ets`、`hud-refresh-wiring.test.ets`、`hud-zone-parity.test.ets`、`frost-board-guard.test.ets`、`hud-pill-parity.test.ets`，并更新旧 T31/T32 断言到五容器规格。

@@ -1,0 +1,2 @@
+046b59fcb3560852c6f532655c6b507c16ff8f27a31fd63905e51b883da52d7a *WotaGeiCam-0.0.12-r19-harmony-hud-signed-local.hap
+36078b3ea20a1abd1035ed4befd49a6d05e8d5976e4ca37e04a336b08364c68e *WotaGeiCam-0.0.12-r19-harmony-hud-unsigned.hap
