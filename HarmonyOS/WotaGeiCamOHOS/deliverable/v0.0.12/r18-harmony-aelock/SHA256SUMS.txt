@@ -1,2 +1,2 @@
-86cbddbf0828cb032f42e17e30e0b961adcdf1fe34a027b02ba251d7e007e324 *WotaGeiCam-0.0.12-r18-harmony-aelock-signed-local.hap
-d57b0b84ad87c42b5f7dbe60cb9ada729a048e9f25a86552b759d86a643e6ebc *WotaGeiCam-0.0.12-r18-harmony-aelock-unsigned.hap
+cfb816e7d6a1232afcd7381b6a4ac1bb4abb2ca9baa4a88648f03f653e659e7d *WotaGeiCam-0.0.12-r18-harmony-aelock-signed-local.hap
+a6ea1ea867c93e3f6c8838822edb8dd4650d115987ec5235180ac4ff84050496 *WotaGeiCam-0.0.12-r18-harmony-aelock-unsigned.hap

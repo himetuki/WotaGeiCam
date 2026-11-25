@@ -73,11 +73,11 @@
 
 ## 五、2026-11-23–25 鸿蒙专工修复轮（本地提交，未推送）
 
-**已根治（逐项带守卫，纯测 1007/1007、clean release ArkTS 0 error/0 warn）**
+**已根治（逐项带守卫，纯测 1008/1008、clean release ArkTS 0 error/0 warn）**
 
 | 面 | 根因 | 修法 | 提交 |
 |---|---|---|---|
-| **手动对焦时 AE 下发报错（2026-11-25）** | OHOS 的 `MANUAL` 与 `LOCK` 都映射到 `EXPOSURE_MODE_LOCKED`；能力闸只看 ISO/快门范围，没探测 `isExposureModeSupported(LOCKED)`。ALN-AL00 范围可读但 LOCKED 不支持，于是每次参数下发都抛 `Operation not allowed: Feature or mode unsupported`，被 UI 当「参数下发失败」；手动对焦提示只是同屏文案 | ①会话期探测 `aeLockSupported`（`isExposureModeSupported(LOCKED)`）；②能力闸同时关 MANUAL/LOCK（UI 选项 + 总线回 AUTO）；③下发侧先探测目标档，不支持走 skipped（不是 failed），且绝不写只有 LOCKED 才生效的 SENSOR 三件套 | 见下方 `b1ca4de` |
+| **手动对焦时 AE 下发报错（2026-11-25）** | OHOS 的 `MANUAL` 与 `LOCK` 都映射到 `EXPOSURE_MODE_LOCKED`；能力闸只看 ISO/快门范围，没探测 `isExposureModeSupported(LOCKED)`。ALN-AL00 范围可读但 LOCKED 不支持，于是每次参数下发都抛 `Operation not allowed: Feature or mode unsupported`，被 UI 当「参数下发失败」；手动对焦提示只是同屏文案 | ①会话期探测 `aeLockSupported`（`isExposureModeSupported(LOCKED)`）；②能力闸同时关 MANUAL/LOCK（UI 选项 + 总线回 AUTO）；③下发侧先探测目标档，不支持走 skipped（不是 failed），且绝不写只有 LOCKED 才生效的 SENSOR 三件套；④自动降级回 AUTO 时给可见提示 | `b1ca4de`/`16f5a99` |
 | **真机全镜头方向错误（2026-11-23 晚）** | v2–v4 方向常数是模拟器 webcam 标定：上屏角只算 `display + stK`（漏 `cameraOrientation`）、`mirror=!front`（后摄镜像/前摄不镜像，整体反了）；真机竖屏后摄因此少 90° 且多一次水平翻转，用户口述「逆时针90°+水平翻转才正常」逐项吻合 | ①上屏角改鸿蒙官方公式 `cameraOrientation + displayRotation + stK`（恒等族 +180°、不镜像）；②完整移植 `PreviewOrientation` 双族矩阵识别（课本族/恒等族），编码 UV 与容器角同步；③镜像语义改 `front`；④letterbox 净角改纯函数（恒等族 +180°），不再从矩阵反解；⑤点按坐标补「显示→缓冲」反变换（官方 `calCameraPoint` 四例 + 镜像），净角/镜像统一读 native | `8e913d7` |
 | 画面压缩/letterbox | ArkTS 用 `sensor−display` 推算旋转，与 native 合成 UV 矩阵的净旋转分叉（前摄/镜像/裁剪组合必错） | native `WotaGlDisplayAxisDeg` 单一真源，letterbox 只读它 | `8dc9f8a` |
 | 录制画面漂移 | CodecRecorder 输出 PTS 用墙钟直取，24/25/30 NTSC 步长与帧号不同步 | `GridStepNs`（24/25/30/60 有理步长）+ 自适应接管 + 单调护栏 | `ec30777` |
@@ -93,7 +93,7 @@
 | Echo 残影缺失 | 鸿蒙零实现 | 完整移植：`core/Echo.ets` 纯逻辑（双模式/倍数衰减/四模式补丁/编解码）+ 原生双 UV 乒乓累积链（每新帧一次、方向/模式变化清面、失败绑黑）+ 主 pass 条件注入（关着源码逐字不变）+ 成片编码槽同源 + 导出 CPU 累积合成 + 竖屏 Dock「残影」胶囊/横屏芯片/面板 + `echo_params` 持久化 | `3f4af53`/`338d50a` |
 
 **本轮提交**：`8e913d7`（方向链/图标/版本 1001218；包已并入 `deliverable/v0.0.12/r16/`）、
-`b1ca4de`（AE 能力闸/版本 1001219；包在 `deliverable/v0.0.12/r18-harmony-aelock/`）。
+`b1ca4de`/`16f5a99`（AE 能力闸+降级提示/1001219；包在 `deliverable/v0.0.12/r18-harmony-aelock/`）。
 
 **仍未完成（不得在本轮宣称 0 bug）**
 
