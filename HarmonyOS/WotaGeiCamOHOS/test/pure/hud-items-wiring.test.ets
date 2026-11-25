@@ -166,8 +166,8 @@ test('接线_相机页typesOf驱动读数条并消费J1J2行规划', () => {
 
 test('接线_mask为零读数条整条不渲染的分支存在', () => {
   const cam: string = sourceText('entry/src/main/ets/pages/Camera.ets');
-  assertTrue(cam.indexOf('if (this.hudItemsMask !== 0)') >= 0,
-    '掩码 0（设置页全部取消）必须有整条不渲染的分支');
+  assertTrue(cam.indexOf('if (this.hudReadoutCount() > 0)') >= 0,
+    '读数条目为 0（设置页全部取消）时读数块整块不渲染（五容器版守卫）');
   const store: string = sourceText('entry/src/main/ets/ui/SettingsStore.ets');
   // 0 存得下来是这条分支的前提：maskOrDefault 不许把 0 洗回默认（行为面用例已钉，这里钉链路两端）
   assertTrue(store.indexOf('hudItems: number = HudItems.DEFAULT_MASK') >= 0,

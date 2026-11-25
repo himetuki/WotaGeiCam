@@ -93,9 +93,14 @@ test('Echo参数接线_NAPI与页面下发', () => {
   assertTrue(cam.indexOf('this.applyEchoParams(this.echoParams);') >= 0, '起镜/回页下发');
   assertTrue(cam.indexOf('lib.setEchoParams(s.enabled ? 1 : 0, s.mode, s.multiplier, s.threshold, s.gain,') >= 0,
     '八参顺序与 native 一致');
-  assertTrue(cam.indexOf("HudSpec.DOCK_ROW2.concat(['flash', 'echo'])") >= 0,
-    '竖屏 Dock 残影胶囊在册');
-  assertTrue(cam.indexOf("label: '残影',") >= 0, '横屏 float 残影芯片在册');
+  // 2026-11-25 五容器对齐：残影不再挂在旧竖横屏固定布局上，而是 CamPill.ECHO 的条目
+  // （默认落底栏伴随带：HudLayout.defaultOrderOf(BOTTOM) = ECHO → DENOISE → LENS）
+  assertTrue(cam.indexOf("return new HudChipModel(id, '残影', '', this.echoParams.enabled, started);") >= 0,
+    '残影条目模型在册（值/选中态随 echoParams）');
+  assertTrue(cam.indexOf('CamPill.ECHO') >= 0 &&
+    cam.indexOf("this.getUIContext().getComponentUtils().getRectangleById(this.pillIdOf(CamPill.ECHO))") >= 0,
+    '残影面板锚点与条目 id 同源（P16）');
+  assertTrue(cam.indexOf('if (pill === CamPill.ECHO) {') >= 0, '点按分发到残影面板');
   assertTrue(cam.indexOf('EchoStore.save(ctx, p);') >= 0, '面板提交即落盘');
   const store: string = sourceText('entry/src/main/ets/ui/EchoStore.ets');
   assertTrue(store.indexOf("'echo_params'") >= 0, '持久键与上游 KEY_ECHO 逐字一致');

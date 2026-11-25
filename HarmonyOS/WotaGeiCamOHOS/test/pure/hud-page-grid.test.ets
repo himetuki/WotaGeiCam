@@ -247,12 +247,13 @@ test('页格与Dock格的桥保留坐标与token', () => {
 // ------------------------------------------------------------------ 五、存储层上限：护栏，不是把运行时格数写死
 
 test('页格行列护栏宽过运行时盒子', () => {
+  // 2026-11-25 对齐安卓：HudPageGridTest.kt:339-347（24 个条目，列护栏 48）
   const box: GridBox = pageGridBoxOf(SAFE_W_PX, SAFE_H_PX, 68);
-  assertEq(20, gridRowHardCap());
-  assertEq(20, HudEntry.ALL.length);
+  assertEq(24, gridRowHardCap());
+  assertEq(24, HudEntry.ALL.length);
   // 行上限 = 条目总数；列上限 = 条目数 × 2
-  assertEq(20, pageGridRowCap());
-  assertEq(40, pageGridColCap());
+  assertEq(24, pageGridRowCap());
+  assertEq(48, pageGridColCap());
   // 桥：运行时的盒子必须落得进存储层的护栏，且护栏要真的宽过运行时（否则等于把运行时格数写死了）
   assertTrue(box.cols <= pageGridColCap(), '22 列必须落得进列护栏');
   assertTrue(box.rows <= pageGridRowCap(), '10 行必须落得进行护栏');

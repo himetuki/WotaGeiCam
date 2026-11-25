@@ -27,8 +27,10 @@ function sourceText(rel: string): string {
 
 test('取景页_快门与画面语义', () => {
   const cam: string = sourceText('entry/src/main/ets/pages/Camera.ets');
-  assertTrue(cam.indexOf("this.recording ? '停止录制' : '开始录制'") >= 0,
-    '图形快门必须随录制态切换读屏文本');
+  const hud: string = sourceText('entry/src/main/ets/ui/HudZones.ets');
+  assertTrue(hud.indexOf("this.recording ? '停止录制' : '开始录制'") >= 0,
+    '图形快门必须随录制态切换读屏文本（五容器 HudShutter）');
+  assertTrue(cam.indexOf('HudShutter({') >= 0 || hud.indexOf('HudShutter') >= 0, '快门组件在册');
   assertTrue(cam.indexOf(".accessibilityText('取景画面')") >= 0 &&
     cam.indexOf("'点按对焦，长按锁定对焦'") >= 0,
     '取景面必须带手势语义描述');

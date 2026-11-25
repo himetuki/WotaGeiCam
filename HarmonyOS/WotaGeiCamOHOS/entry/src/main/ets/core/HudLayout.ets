@@ -190,7 +190,16 @@ export class HudEntry {
     if (p === CamPill.LENS) {
       return HudZone.BOTTOM;
     }
+    // 降噪 / 残影（上游 2026-10-26 / 2026-11-05 用户指定）：默认落底栏 Dock **左侧**（伴随条目带，
+    // 不进「缩略图 + 快门 + 镜头」三格）；残影排降噪左侧（= 左起第一颗）。
+    if (p === CamPill.DENOISE || p === CamPill.ECHO) {
+      return HudZone.BOTTOM;
+    }
     if (p === CamPill.REFLINE || p === CamPill.MONITOR || p === CamPill.CURVE || p === CamPill.FLASH) {
+      return HudZone.LEFT;
+    }
+    // 光晕 / 色调（上游 24 §1.6 / 29 §4.4-1）：scene layer，不进底栏那三格；默认落左竖 Dock 末尾两组
+    if (p === CamPill.GLOW || p === CamPill.TONE) {
       return HudZone.LEFT;
     }
     return HudZone.RIGHT;
@@ -200,7 +209,7 @@ export class HudEntry {
     return this.kind === other.kind && this.ordinal === other.ordinal;
   }
 
-  /** 全部可编辑条目 = 13 颗 CamPill + 7 颗 HudItem；**顺序即持久化里的稳定顺序** */
+  /** 全部可编辑条目 = 17 颗 CamPill + 7 颗 HudItem；**顺序即持久化里的稳定顺序** */
   static readonly ALL: Array<HudEntry> = HudEntry.buildAll();
 
   private static buildAll(): Array<HudEntry> {
@@ -851,14 +860,15 @@ export class HudLayoutTable {
   }
 
   /**
-   * 默认表里每枚容器的条目顺序 = **B1–B3 定稿代码里的书写顺序**，逐个对过上游源码：
-   * · 顶栏 `TopCapsule` 的 buildList：SIZE → STORAGE
-   * · 左竖 Dock：参考线 → 屏幕监看 → RGB 曲线 → 闪光灯
+   * 默认表里每枚容器的条目顺序 = 上游 `defaultOrderOf` 的书写顺序，逐项对过
+   * `Android/.../ui/HudLayout.kt:650-668`（2026-11-25 对齐：补 GLOW/TONE/ECHO/DENOISE）：
+   * · 顶栏：SIZE → STORAGE
+   * · 左竖 Dock：参考线 → 屏幕监看 → RGB 曲线 → 闪光灯 → 光晕 → 色调
    * · 右竖 Dock：姿态仪 → 音量表 → 蓝牙 → 变焦 → 对焦 → 防抖
-   * · 读数块：`HudItems.typesOf(mask)` 的枚举序（快门 帧率 码率 ISO EV 白平衡 变焦）
-   * · 底栏：只有镜头那颗是可编辑条目（缩略图与快门不可隐藏，不进表）
+   * · 读数块：`HudItems.ALL` 的枚举序（快门 帧率 码率 ISO EV 白平衡 变焦；码率实际渲染在底栏伴随带）
+   * · 底栏：残影 → 降噪 → 镜头（缩略图与快门不可隐藏，不进表；残影/降噪走 Dock 左侧伴随带）
    *
-   * 这张清单**只写顺序不写坐标**：默认格子由 J2 的推导函数从它现推，
+   * 这张清单**只写顺序不写坐标**：默认格子由推导函数从它现推，
    * 于是"默认表"与"录制页今天的排布"是同一个函数的输出。
    */
   static defaultOrderOf(zone: HudZone): Array<HudEntry> {
@@ -868,7 +878,8 @@ export class HudLayoutTable {
     if (zone === HudZone.LEFT) {
       return [
         HudEntry.ofPill(CamPill.REFLINE), HudEntry.ofPill(CamPill.MONITOR),
-        HudEntry.ofPill(CamPill.CURVE), HudEntry.ofPill(CamPill.FLASH)
+        HudEntry.ofPill(CamPill.CURVE), HudEntry.ofPill(CamPill.FLASH),
+        HudEntry.ofPill(CamPill.GLOW), HudEntry.ofPill(CamPill.TONE)
       ];
     }
     if (zone === HudZone.RIGHT) {
@@ -878,7 +889,9 @@ export class HudLayoutTable {
       ];
     }
     if (zone === HudZone.BOTTOM) {
-      return [HudEntry.ofPill(CamPill.LENS)];
+      return [
+        HudEntry.ofPill(CamPill.ECHO), HudEntry.ofPill(CamPill.DENOISE), HudEntry.ofPill(CamPill.LENS)
+      ];
     }
     const readout: Array<HudEntry> = [];
     for (const item of HudItems.ALL) {

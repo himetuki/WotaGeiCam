@@ -216,7 +216,8 @@ test('非网格容器永远拿哨兵格_列上限1且没有占用', () => {
 
 // ================================================================== 二、独立性（本任务唯一的验收口径）
 
-test('左Dock把监看拖到第4行_其余三颗的格子与坐标一字未变', () => {
+test('左Dock把监看拖到第4行_其余五颗的格子与坐标一字未变', () => {
+  // 2026-11-25 对齐安卓：HudLayoutGridTest.kt:153-187（左 Dock 六颗，GLOW/TONE 尾随）
   const before: Map<string, string> = cellsOf(HudLayoutTable.default(), HudZone.LEFT, PLAN_ALL);
   const moved: HudLayoutTable = HudLayoutTable.default()
     .placeEntryAt(e(CamPill.MONITOR), HudZone.LEFT, 3, new GridCell(0, 4), PLAN_ALL);
@@ -226,17 +227,23 @@ test('左Dock把监看拖到第4行_其余三颗的格子与坐标一字未变',
   assertEq('0.0', after.get(e(CamPill.REFLINE).id));
   assertEq('0.2', after.get(e(CamPill.CURVE).id));
   assertEq('0.3', after.get(e(CamPill.FLASH).id));
+  // 2026-11-25 对齐安卓：HudLayoutGridTest.kt:176-178（GLOW 与监看交换，GLOW=0.1）
+  assertEq('0.1', after.get(e(CamPill.GLOW).id));
+  assertEq('0.5', after.get(e(CamPill.TONE).id));
   assertEq('0,0', offsetString(cellOffsetPx(new GridCell(0, 0), PITCH)));
   assertEq('0,60', offsetString(cellOffsetPx(new GridCell(0, 2), PITCH)));
   assertEq('0,90', offsetString(cellOffsetPx(new GridCell(0, 3), PITCH)));
   // 顺序变了但位置没变
-  assertEq('P6,P8,P9,P7', idsOf(moved.orderOf(HudZone.LEFT)));
+  assertEq('P6,P8,P9,P7,P14,P15', idsOf(moved.orderOf(HudZone.LEFT)));
   assertEq('0.2', moved.gridItems(HudZone.LEFT, PLAN_ALL)[1].cell.token,
     '顺序第 2 位的曲线仍在第 2 行');
-  // 差分断言：除被拖那颗，逐颗完全相同
+  // 2026-11-25 对齐安卓：HudLayoutGridTest.kt:176-178（GLOW 与监看交换，TONE 不参与本组差分）
+  // 差分断言：除被拖那颗及其交换对象 GLOW，其余逐颗完全相同
   before.delete(e(CamPill.MONITOR).id);
   after.delete(e(CamPill.MONITOR).id);
-  assertEq(mapString(before), mapString(after), '其余三颗不许被牵连');
+  before.delete(e(CamPill.GLOW).id);
+  after.delete(e(CamPill.GLOW).id);
+  assertEq(mapString(before), mapString(after), '其余四颗不许被牵连');
 });
 
 test('把蓝牙挪出右Dock_其余五颗的格子冻结', () => {
@@ -299,8 +306,13 @@ test('拖到已占格_两颗交换_其余不动', () => {
   assertEq('0.0', after.get(e(CamPill.REFLINE).id));
   assertEq('0.1', after.get(e(CamPill.MONITOR).id));
   assertEq('0.3', storedToken(placed, HudZone.LEFT, e(CamPill.CURVE)), '被挤者必须写成显式格');
-  // 四颗仍各占一格
-  assertEq(4, new Set<string>(['0.2', '0.3', '0.0', '0.1']).size);
+  // 2026-11-25 对齐安卓：HudLayoutGridTest.kt:264-279（左 Dock 六颗占六个不同格）
+  // 六颗仍各占一格
+  const occupied: Set<string> = new Set<string>();
+  for (const token of after.values()) {
+    occupied.add(token);
+  }
+  assertEq(6, occupied.size);
 });
 
 test('原格还住着第三颗时_拒绝交换改为占位者让位', () => {
@@ -481,7 +493,8 @@ test('钳制吃的是容器带_不是屏幕猜测', () => {
   assertEq(2, gridColsCapOf(HudZone.RIGHT));
   assertEq(3, gridColsCapOf(HudZone.READOUT));
   assertEq(1, gridColsCapOf(HudZone.TOP));
-  assertEq('1.19', clampStoredCell(HudZone.LEFT, new GridCell(99, 999)).token);
+  // 2026-11-25 对齐安卓：HudLayoutGridTest.kt:523-558（行上限 23）
+  assertEq('1.23', clampStoredCell(HudZone.LEFT, new GridCell(99, 999)).token);
   assertTrue(clampStoredCell(HudZone.LEFT, GridCell.DEFAULT).isDefault);
 });
 
@@ -534,17 +547,18 @@ function placedOf(zone: HudZone, items: Array<HudGridItem>): GridPlacement {
 }
 
 test('左Dock拖一颗只动它_板子会长宽但别人一个像素不动', () => {
+  // 2026-11-25 对齐安卓：HudLayoutGridTest.kt:624-651（左 Dock 默认 60×172，六颗 offsets）
   const table: HudLayoutTable = HudLayoutTable.default();
   const before: Array<HudGridItem> = table.gridItems(HudZone.LEFT, PLAN_ALL);
   const placedBefore: GridPlacement = placedOf(HudZone.LEFT, before);
   assertEq('68x30', sizeString(placedBefore.pitch));
-  assertEq('60x112', sizeString(placedBefore.size));
-  assertEq('4,5;4,35;4,65;4,95', offsetsString(placedBefore.offsets));
+  assertEq('60x172', sizeString(placedBefore.size));
+  assertEq('4,5;4,35;4,65;4,95;4,125;4,155', offsetsString(placedBefore.offsets));
   const movedItems: Array<HudGridItem> = table
     .placeEntryAt(e(CamPill.MONITOR), HudZone.LEFT, 1, new GridCell(1, 1), PLAN_ALL)
     .gridItems(HudZone.LEFT, PLAN_ALL);
   const placedAfter: GridPlacement = placedOf(HudZone.LEFT, movedItems);
-  assertEq('128x112', sizeString(placedAfter.size), '两列 ⇒ 格网宽 2×68−8');
+  assertEq('128x172', sizeString(placedAfter.size), '两列 ⇒ 格网宽 2×68−8');
   const byEntry: Map<string, string> = new Map<string, string>();
   for (let i = 0; i < movedItems.length; i++) {
     byEntry.set(movedItems[i].entry.id, offsetString(placedAfter.offsets[i]));
@@ -552,6 +566,8 @@ test('左Dock拖一颗只动它_板子会长宽但别人一个像素不动', () 
   assertEq('4,5', byEntry.get(e(CamPill.REFLINE).id));
   assertEq('4,65', byEntry.get(e(CamPill.CURVE).id));
   assertEq('4,95', byEntry.get(e(CamPill.FLASH).id));
+  assertEq('4,125', byEntry.get(e(CamPill.GLOW).id));
+  assertEq('4,155', byEntry.get(e(CamPill.TONE).id));
   assertEq('72,35', byEntry.get(e(CamPill.MONITOR).id), '左缘 1×68 + (68−60)/2');
 });
 
@@ -640,7 +656,8 @@ test('读数块只预留列不预留行_两枚竖Dock反过来', () => {
   assertEq(0, reservedGridColsOf(rightAnchor));
   assertEq(5, reservedGridRowsOf(rightAnchor, (_entry: HudEntry): number => 0, 30), '右 Dock 默认用到 5 档');
   const leftAnchor: GridAnchor = new GridAnchor(HudZone.LEFT, table.defaultGridOf(HudZone.LEFT, PLAN_ALL));
-  assertEq(4, reservedGridRowsOf(leftAnchor, (_entry: HudEntry): number => 0, 30), '左 Dock 默认用到 4 档');
+  // 2026-11-25 对齐安卓：HudLayoutGridTest.kt:746-763（左 Dock 默认预留 6 行，右 Dock 仍 5 行）
+  assertEq(6, reservedGridRowsOf(leftAnchor, (_entry: HudEntry): number => 0, 30), '左 Dock 默认用到 6 档');
   // 读数块可用宽 500 ÷ 90 = 5 列，但上限 3、预留 2 ⇒ 夹到 2
   assertEq(2, gridBoxOf(HudZone.READOUT, 90, 36, 300, 500, 0, 2, 0, 0).cols);
   assertTrue(gridColFromEndOf(HudZone.RIGHT));

@@ -106,8 +106,10 @@ export class PreviewEngine {
         new Size(p.size.width, p.size.height));
       const recordAnchor: Size | undefined = slot.ability.videoSizes[0];
       let chosen: Size | undefined = pickDirectPreviewSize(candidates, recordAnchor ?? new Size(0, 0), viewW, viewH);
-      // 像素格式优先（2026-11-02 真机取证修复，与 GlCameraEngine.previewProfileFor 同口径）：
-      // OH_NativeImage 只能吃 RGBA_8888；同尺寸 YUV_420_SP 档被选中即出「灰渐变+彩条」花屏
+      // 本页（开发者自检页）**没有 YUV 喂入面**，只能让 NativeImage 直采 RGBA_8888；同尺寸 YUV_420_SP
+      // 档被选中即出「灰渐变+彩条」花屏，故这里仍按 RGBA 过滤（仅限本页）。
+      // 生产页不同：GlCameraEngine.pickPreviewProfile 是「尺寸优先、格式跟随」——YUV 档经 CPU 转 RGBA
+      // 喂入面可用，先按格式过滤会让设备在 RGBA 池里静默退到低清档（2026-11-25「画面模糊」根因）。
       const rgbaProfiles: Array<camera.Profile> = previewProfiles.filter((p: camera.Profile): boolean =>
         p.format === camera.CameraFormat.CAMERA_FORMAT_RGBA_8888);
       const profilePool: Array<camera.Profile> = rgbaProfiles.length > 0 ? rgbaProfiles : previewProfiles;

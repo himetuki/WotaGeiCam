@@ -194,6 +194,29 @@ static napi_value SetDisplayFit(napi_env env, napi_callback_info info)
     return nullptr;
 }
 
+/**
+ * HUD 霜底板矩形表：只取 ArkTS 字符串，实际解析与校验在 gl_render 的请求态 setter 内完成。
+ * 不在此处提前 throw；空串/非字符串/截断均交给 native 统一按「无底板或丢单块」处理。
+ */
+static napi_value SetFrostBoards(napi_env env, napi_callback_info info)
+{
+    size_t argc = 1;
+    napi_value argv[1] = {nullptr};
+    napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+    std::string spec;
+    if (argc >= 1) {
+        size_t length = 0;
+        if (napi_get_value_string_utf8(env, argv[0], nullptr, 0, &length) == napi_ok) {
+            std::vector<char> buffer(length + 1, '\0');
+            if (napi_get_value_string_utf8(env, argv[0], buffer.data(), buffer.size(), &length) == napi_ok) {
+                spec.assign(buffer.data(), length);
+            }
+        }
+    }
+    WotaGlSetFrostBoards(spec);
+    return nullptr;
+}
+
 static napi_value SetEffect(napi_env env, napi_callback_info info)
 {
     size_t argc = 1;
@@ -269,7 +292,7 @@ static napi_value UploadCurveLut(napi_env env, napi_callback_info info)
     return result;
 }
 
-/** 毛玻璃全屏链开关（GL-3） */
+/** 毛玻璃底板链开关（GL-3；产物只供 HUD 底板取样，绝不替换主预览） */
 static napi_value SetFrostEnabled(napi_env env, napi_callback_info info)
 {
     size_t argc = 1;
@@ -827,6 +850,7 @@ static napi_value Init(napi_env env, napi_value exports)
         {"getNativeImageError", nullptr, GetNativeImageError, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setDisplayGeometry", nullptr, SetDisplayGeometry, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setDisplayFit", nullptr, SetDisplayFit, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"setFrostBoards", nullptr, SetFrostBoards, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setEffect", nullptr, SetEffect, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setCurveEnabled", nullptr, SetCurveEnabled, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setZebraParams", nullptr, SetZebraParams, nullptr, nullptr, nullptr, napi_default, nullptr},

@@ -24,6 +24,8 @@ export struct AttitudeMeter {
   @Prop @Watch('redraw') isLevel: boolean;
   /** 数值模式（点击整卡切换；会话态，不进 prefs） */
   @State private numeric: boolean = false;
+  /** 裸件：五容器 Dock 的格子里已由底板提供底/内边距，本件不再重复铺底（2026-11-25） */
+  @Prop bare: boolean = false;
   private settings: RenderingContextSettings = new RenderingContextSettings(true);
   private canvas: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
   private ready: boolean = false;
@@ -139,9 +141,9 @@ export struct AttitudeMeter {
         .maxLines(1)
     }
     // 宽度包内容（两模式自然宽度都 > 46vp，不设 min 假守卫）
-    .padding({ left: 4, right: 4, top: 5, bottom: 5 })
-    .backgroundColor(HudColor.PILL_BG)
-    .borderRadius(HudShape.CARD_RADIUS)
+    .padding(this.bare ? { left: 4, right: 4 } : { left: 4, right: 4, top: 5, bottom: 5 })
+    .backgroundColor(this.bare ? Color.Transparent : HudColor.PILL_BG)
+    .borderRadius(this.bare ? 0 : HudShape.CARD_RADIUS)
     .onClick((): void => {
       this.numeric = !this.numeric;
     })

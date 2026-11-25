@@ -47,12 +47,17 @@ test('媒体库顶栏_×圆钮与工具胶囊', () => {
     '裸文本按钮必须移除');
 });
 
-test('取景页_右上双圆钮', () => {
+test('取景页_右上三圆钮_安卓同排同序', () => {
+  // 2026-11-25 五容器对齐：右上固定件 = 站位线 / 分屏 / 设置，各 38dp 圆形、间距 6dp；
+  // 旧的五枚单字圆钮（分/位/曲/设/库）撤销：曲线归左 Dock，媒体库归底栏缩略图。
+  const hud: string = sourceText('entry/src/main/ets/ui/HudZones.ets');
+  assertTrue(hud.indexOf("HudIcon({ kind: 'marker'") >= 0, '站位线钮在册');
+  assertTrue(hud.indexOf("HudIcon({ kind: 'split'") >= 0, '分屏钮在册');
+  assertTrue(hud.indexOf("HudIcon({ kind: 'gear'") >= 0, '设置钮在册');
+  assertTrue(hud.indexOf('CHROME_ICON') >= 0, '38dp 圆形令牌在册');
   const cam: string = sourceText('entry/src/main/ets/pages/Camera.ets');
-  assertTrue(cam.indexOf(".width(40)\n              .height(40)\n              .borderRadius(20)\n              .backgroundColor(HudColor.PILL_BG)\n              .border({ width: 1, color: HudColor.DIVIDER })") >= 0,
-    '设置/媒体库入口必须为 40vp 描边圆钮（对齐安卓右上双圆钮）');
-  const round: number = cam.split('.borderRadius(20)').length - 1;
-  assertTrue(round >= 2, '双圆钮成对存在');
+  assertTrue(cam.indexOf('HudTopChrome({') >= 0, '取景页挂载三圆钮');
+  assertEq(cam.indexOf("Text('分')"), -1, '旧单字圆钮必须消失');
 });
 
 test('更多面板_曲线编辑可见入口', () => {

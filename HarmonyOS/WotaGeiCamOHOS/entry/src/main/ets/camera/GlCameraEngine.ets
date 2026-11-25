@@ -18,7 +18,8 @@ import { ExposureCorrection, ReadoutLatch } from '../core/ExposureCorrection';
 import { LowFpsHint, LowFpsWatch } from '../core/LowFpsWatch';
 import { ParamState, WotaParams } from '../core/WotaParams';
 import { LensSlot, LensType, lensTypeName, maxVideoPixels, pickCapabilityDefault } from '../core/LensSlot';
-import { VideoSizeCandidates, sizeCloseTo } from '../core/VideoSizePicker';
+import { VideoSizeCandidates } from '../core/VideoSizePicker';
+import { PreviewCandidate, PreviewSelection, pickPreviewIndex } from '../core/PreviewPick';
 import { concurrentPartnersOf, enumerateKitLenses, findDeviceById, pickDefaultLens } from './KitLens';
 import { abilityRefineWithSession } from './KitAbility';
 import {
@@ -40,34 +41,32 @@ export class GlLensInfo {
 }
 
 /**
- * 预览档选择：有 wantSize 先按容差命中；未命中优先 1080p；再退首档。
- * 默认 wantSize=1920×1080（与 Index 预览口径一致，GlPreview 两参 start 行为不变）。
+ * 预览档选择结果（2026-11-25 画面模糊根因修复）。
+ * - `kind = 'exact'`：与请求尺寸容差内命中；
+ * - `kind = 'down'`：设备没有该尺寸，取了**不超过请求像素量**的最大档（如实降档）；
+ * - `kind = 'up'`：设备连「不超过请求」的档都没有，取了最小可用档（比请求更大）。
+ * 页面按 `kind` 决定是否提示，不许把降档谎报成「1080p」。
  */
-function previewProfileFor(profiles: Array<camera.Profile>,
-  wantSize: Size = new Size(1920, 1080)): camera.Profile | undefined {
-  if (profiles.length === 0) {
+export class PreviewPick {
+  readonly profile: camera.Profile;
+  readonly kind: string;
+
+  constructor(profile: camera.Profile, kind: string) {
+    this.profile = profile;
+    this.kind = kind;
+  }
+}
+
+/** 选档：全表尺寸优先、格式跟随（纯逻辑在 core/PreviewPick.ets；这里只做 Profile ↔ 下标映射） */
+export function pickPreviewProfile(profiles: Array<camera.Profile>, wantSize: Size): PreviewPick | undefined {
+  const candidates: Array<PreviewCandidate> = profiles.map((p: camera.Profile): PreviewCandidate =>
+    new PreviewCandidate(p.size.width, p.size.height, p.format as number));
+  const sel: PreviewSelection | undefined = pickPreviewIndex(candidates, wantSize.width, wantSize.height,
+    VideoSizeCandidates.TOLERANCE_PX, camera.CameraFormat.CAMERA_FORMAT_RGBA_8888 as number);
+  if (sel === undefined) {
     return undefined;
   }
-  // **像素格式优先（2026-11-02 真机取证修复）**：预览经 OH_NativeImage 消费，只能吃
-  // RGBA_8888；真机预览档表里同尺寸常同时有 YUV_420_SP（1003）与 RGBA_8888（3），
-  // 只按尺寸取会命中 YUV 档 —— 帧被当 RGBA 采样，画面即「上半灰渐变+下半青绿紫蓝
-  // 条带」（用户真机截图实证）。故先收 RGBA 档池再按尺寸匹配；无 RGBA 档时才回退
-  // 全表（并打告警——那种设备上预览必然异常，至少有日志可归因）。
-  const rgba: Array<camera.Profile> = profiles.filter((p: camera.Profile): boolean =>
-    p.format === camera.CameraFormat.CAMERA_FORMAT_RGBA_8888);
-  const pool: Array<camera.Profile> = rgba.length > 0 ? rgba : profiles;
-  if (rgba.length === 0) {
-    Diag.w(WotaTag.ABILITY, 'preview profiles have no RGBA_8888 entry, fallback may garble');
-  }
-  const hit: camera.Profile | undefined = pool.find((p: camera.Profile): boolean =>
-    sizeCloseTo(new Size(p.size.width, p.size.height), wantSize, VideoSizeCandidates.TOLERANCE_PX));
-  if (hit !== undefined) {
-    return hit;
-  }
-  const fallback1080: Size = new Size(1920, 1080);
-  const hit1080: camera.Profile | undefined = pool.find((p: camera.Profile): boolean =>
-    sizeCloseTo(new Size(p.size.width, p.size.height), fallback1080, VideoSizeCandidates.TOLERANCE_PX));
-  return hit1080 ?? pool[0];
+  return new PreviewPick(profiles[sel.index], sel.kind);
 }
 
 /** AF 状态遥测的拍点间隔（上游 4457e4a 方案F）：1s 一拍，d 级（详细档才记） */
@@ -141,6 +140,8 @@ export class GlCameraEngine {
   private slots: Array<LensSlot> = [];
   private currentSlot: LensSlot | undefined = undefined;
   private chosenSize: Size | undefined = undefined;
+  /** 最近一次预览选档结果（'exact' / 'down' / 'up'；'' = 尚未起镜）。页面据此如实提示降档 */
+  private lastPreviewKind: string = '';
   private zoomRange: Array<number> = [1, 1];
   private previewSizes: Array<Size> = [];
   private lastZoom: number = 1;
@@ -330,6 +331,11 @@ export class GlCameraEngine {
     return this.chosenSize;
   }
 
+  /** 最近一次预览选档结果：'exact' 精确命中 / 'down' 设备无该尺寸取了更小档 / 'up' 取了更大档 / '' 未起镜 */
+  previewPickKind(): string {
+    return this.lastPreviewKind;
+  }
+
   currentLens(): LensSlot | undefined {
     return this.currentSlot;
   }
@@ -441,10 +447,21 @@ export class GlCameraEngine {
       const capability: camera.CameraOutputCapability =
         mgr.getSupportedOutputCapability(device, camera.SceneMode.NORMAL_PHOTO);
       const profiles: Array<camera.Profile> = capability.previewProfiles ?? [];
-      const profile: camera.Profile | undefined = previewProfileFor(profiles,
+      const pick: PreviewPick | undefined = pickPreviewProfile(profiles,
         wantSize === undefined ? new Size(1920, 1080) : wantSize);
-      if (profile === undefined) {
+      if (pick === undefined) {
         return 'gl camera failed: no preview profile';
+      }
+      const profile: camera.Profile = pick.profile;
+      this.lastPreviewKind = pick.kind;
+      // 选档留痕：kind=exact 为精确命中；down/up = 设备没有请求尺寸，按像素量就近取档。
+      // 真机「画面模糊」取证第一眼就看这行（旧实现会在 RGBA 池里静默退到低清档）。
+      Diag.i(WotaTag.ABILITY,
+        `preview profile ${profile.size.width}x${profile.size.height} format=${profile.format}` +
+        ` want=${wantSize === undefined ? 'default' : `${wantSize.width}x${wantSize.height}`}` +
+        ` kind=${pick.kind} table=${profiles.length}`);
+      if (pick.kind !== 'exact') {
+        Diag.w(WotaTag.ABILITY, `preview size degraded: kind=${pick.kind}`);
       }
       // 帧源通路（2026-11-02 真机取证修复 v2）：RGBA 预览档 → 原生 NativeImage 采样；
       // 否则（YUV_420_SP 等）→ 仍用 NativeImage 面（唯一实测能收帧的消费面），native 侧改走

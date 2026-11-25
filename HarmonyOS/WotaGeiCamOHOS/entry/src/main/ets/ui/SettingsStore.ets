@@ -20,7 +20,7 @@ import { preferences } from '@kit.ArkData';
 import { BrightnessRampMath } from '../core/BrightnessRampMath';
 import { CurvePanelSize } from '../core/CurvePanelSize';
 import { common } from '@kit.AbilityKit';
-import { ArcMergeDeadband, HudItems, Size, WotaTiers } from '../core/Constants';
+import { ArcMergeDeadband, CamPills, HudItems, Size, WotaTiers } from '../core/Constants';
 import { UIOrientation, UIOrientations } from '../core/UIOrientation';
 import { UserSettings } from '../core/UserSettings';
 import { Diag } from '../diag/Diag';
@@ -38,6 +38,10 @@ const KEY_SLIDER_CONTINUOUS: string = 'slider_continuous';
 const KEY_LEVEL_BUZZ: string = 'level_buzz_enabled';
 /** 取景读数条位掩码（上游 WotaSettings.KEY_HUD_ITEMS，逐字一致；不在 24 键白名单——纯 UI 设置，设置页直读直写） */
 const KEY_HUD_ITEMS: string = 'hud_items';
+/** 控件胶囊显隐掩码（上游 WotaSettings.KEY_HUD_PILLS，逐字一致；位没置位 = 隐藏） */
+const KEY_HUD_PILLS: string = 'hud_pills';
+/** 显隐位清单的版本号（上游 KEY_HUD_PILLS_SCHEMA；升级只补「用户不可能关过」的新位） */
+const KEY_HUD_PILLS_SCHEMA: string = 'hud_pills_schema';
 /** HUD 位置表（上游 WotaSettings.KEY_HUD_LAYOUT，逐字一致；值为 HudLayoutTable.encode 的串） */
 const KEY_HUD_LAYOUT: string = 'hud_layout';
 /** 界面方向（上游 WotaSettings.KEY_UI_ORIENTATION，逐字一致；'portrait' | 'landscape'） */
@@ -208,6 +212,13 @@ export class CameraSettings {
   refLines: number = 0;
   /** 取景读数条位掩码（上游 hud_items；默认上屏四档，0 = 读数条整条不渲染） */
   hudItems: number = HudItems.DEFAULT_MASK;
+  /**
+   * 控件胶囊显隐掩码（上游 hud_pills；默认 = 全开 − TONE − ECHO）。读侧经
+   * CamPills.migrateMask 把老版本缺的新位补上（纯读不写回，下一次 save 落盘新掩码与版本号）。
+   */
+  hudPills: number = CamPills.DEFAULT_MASK;
+  /** 掩码对应的清单版本（读时迁移到 CamPills.MASK_SCHEMA） */
+  hudPillsSchema: number = 0;
   /** 「启动后自动亮屏」延迟秒（0=关闭；冷启首次进取景页延迟后 7s 渐变到满亮度） */
   cameraBrightenDelaySec: number = 1;
   /** 「起播渐亮」时长十分之一秒（0=关闭；单播放页首次起播从当前亮度渐到满） */
@@ -324,6 +335,15 @@ export class SettingsStore {
       // 坏值（非有限数/负数）收口在 HudItems.maskOrDefault；类型不符（手改 prefs）按缺失回默认
       const hudRaw: preferences.ValueType = await store.get(KEY_HUD_ITEMS, s.hudItems);
       s.hudItems = typeof hudRaw === 'number' ? HudItems.maskOrDefault(hudRaw as number) : s.hudItems;
+      // 控件胶囊显隐掩码：坏值回出厂默认；再按清单版本补位（TONE/ECHO 默认关，不在补位表）
+      const pillsRaw: preferences.ValueType = await store.get(KEY_HUD_PILLS, s.hudPills);
+      const rawMask: number = typeof pillsRaw === 'number' && Number.isFinite(pillsRaw as number) &&
+        (pillsRaw as number) >= 0 ? Math.floor(pillsRaw as number) : CamPills.DEFAULT_MASK;
+      const schemaRaw: preferences.ValueType = await store.get(KEY_HUD_PILLS_SCHEMA, s.hudPillsSchema);
+      const fromSchema: number = typeof schemaRaw === 'number' && Number.isFinite(schemaRaw as number)
+        ? Math.trunc(schemaRaw as number) : 0;
+      s.hudPills = CamPills.migrateMask(rawMask, fromSchema);
+      s.hudPillsSchema = CamPills.MASK_SCHEMA;
       // 亮度两项：读侧钳（坏值/越界回默认，0=关闭是合法档不当坏值兜底）
       const wakeRaw: preferences.ValueType = await store.get(KEY_CAMERA_BRIGHTEN_DELAY_SEC, s.cameraBrightenDelaySec);
       s.cameraBrightenDelaySec =
@@ -419,6 +439,8 @@ export class SettingsStore {
       await store.put(KEY_LEVEL_BUZZ, s.levelBuzz);
       await store.put(KEY_DEFAULT_REF_LINES, s.refLines);
       await store.put(KEY_HUD_ITEMS, s.hudItems);
+      await store.put(KEY_HUD_PILLS, s.hudPills);
+      await store.put(KEY_HUD_PILLS_SCHEMA, s.hudPillsSchema);
       await store.put(KEY_CAMERA_BRIGHTEN_DELAY_SEC, s.cameraBrightenDelaySec);
       await store.put(KEY_PLAYER_BRIGHTEN_RAMP_TENTHS, s.playerBrightenRampTenths);
       await store.put(KEY_MOTION, s.motionMode);

@@ -25,7 +25,7 @@ import { HudColor, HudShape, HudSpace, HudTouch, HudType } from '../ui/HudTokens
 import { WindowChrome } from '../ui/WindowChrome';
 import { SliderKey, decodeContinuousSliders, encodeContinuousSliders } from '../ui/SliderSnap';
 import { formatSize } from '../media/MediaFormat';
-import { ArcMergeDeadband, HudItem, HudItems } from '../core/Constants';
+import { ArcMergeDeadband, CamPill, CamPills, HudItem, HudItems } from '../core/Constants';
 import { REF_LINE_ENTRIES, RefLine, RefLineEntry } from '../core/RefLine';
 import { UIOrientation } from '../core/UIOrientation';
 import { UserSettings } from '../core/UserSettings';
@@ -1137,6 +1137,38 @@ struct Settings {
     .width('100%')
   }
 
+  /** 取景控件显隐（2026-11-25）：hud_pills 位掩码；镜头/缩略图/快门不在本表（关掉等于锁死） */
+  @Builder
+  private hudPillsGroup() {
+    Column({ space: SettingsVisual.HEAD_GAP }) {
+      this.sectionTitle('取景控件')
+      Column() {
+        this.rowHeader('控件显隐',
+          '控制取景页五容器里的功能胶囊是否显示；镜头/缩略图/快门不可隐藏。默认全开，色调与残影默认关。',
+          `${this.hudPillCount()} 项`)
+        Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
+          ForEach(CamPills.ALL, (pill: CamPill): void => {
+            this.pill(CamPills.label(pill), CamPills.isOn(this.settings.hudPills, pill), (): void => {
+              this.settings.hudPills = CamPills.toggle(this.settings.hudPills, pill);
+              this.settings.hudPillsSchema = CamPills.MASK_SCHEMA;
+              this.persist();
+            })
+          }, (pill: CamPill): string => CamPills.nameOf(pill))
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .padding(SettingsVisual.CARD_PAD)
+      .backgroundColor(SettingsVisual.CARD_BG)
+      .borderRadius(SettingsVisual.CARD_RADIUS)
+    }
+    .width('100%')
+  }
+
+  private hudPillCount(): number {
+    return CamPills.ALL.length - CamPills.hiddenOf(this.settings.hudPills).size;
+  }
+
   /**
    * 屏幕监看分组（安卓侧撤「更多」面板后，取景页的效果循环与蓝牙入口由设置页承载）：
    * 效果四档胶囊单选（下标直写 settings.effect，0..3）走原 persist()；蓝牙音箱行只做路由跳转。
@@ -1455,6 +1487,7 @@ struct Settings {
   private rightColumn() {
     Column({ space: SettingsVisual.SECTION_GAP }) {
       this.hudItemsGroup()
+      this.hudPillsGroup()
       this.monitorGroup()
       this.compareTickGroup()
       this.textScaleGroup()
@@ -1481,6 +1514,7 @@ struct Settings {
       this.textScaleGroup()
       this.uiOrientationGroup()
       this.hudItemsGroup()
+      this.hudPillsGroup()
       this.permissionGroup()
       this.diagGroup()
       this.feedbackGroup()

@@ -443,8 +443,12 @@ export class WotaTag {
 
 /**
  * 录制页上「点了会弹面板」的控件胶囊（#54）。与 HudItem 的常驻读数分两套位掩码：
- * 读数走 hud_items，控件走 hud_pills，默认全开。labelKey 对应上游 R.string 键名。
+ * 读数走 hud_items，控件走 hud_pills。labelKey 对应上游 R.string 键名。
  * 快门、缩略图、设置齿轮不在这一套里：关掉它们等于把应用锁死。
+ *
+ * 位值与**声明序**都必须与上游 `core/Constants.kt` 的 `CamPill` 逐项一致：位值进 `hud_pills`
+ * 掩码持久化，声明序是 `hud_layout` 串里 `P<ordinal>` 的下标（`HudEntry`），错一位存量配置即错位。
+ * 2026-11-25 对齐补齐：DENOISE / GLOW / TONE / ECHO 四颗此前缺失（本侧只有前 13 颗）。
  */
 export enum CamPill {
   LEVEL = 1,
@@ -459,18 +463,37 @@ export enum CamPill {
   FLASH = 512,
   LENS = 1024,
   SIZE = 2048,
-  STORAGE = 4096
+  STORAGE = 4096,
+  /** 降噪：一颗胶囊管音频降噪 + 画面降噪，默认开；默认落底栏 Dock 左侧 */
+  DENOISE = 8192,
+  /** 光晕（scene layer），默认开；默认落左竖 Dock 第 5 组 */
+  GLOW = 16384,
+  /** 色调（四滑条，scene layer），**默认关**；默认落左竖 Dock 第 6 组 */
+  TONE = 32768,
+  /** 残影（R2 高光拖影，scene layer），**默认关**；默认落底栏 Dock 左起第一颗 */
+  ECHO = 65536
 }
 
 export class CamPills {
+  /** 顺序 = 上游 `CamPill.values()` 的声明序；`HudEntry` 的 `P<ordinal>` 以此为下标，不许重排 */
   static readonly ALL: Array<CamPill> = [
     CamPill.LEVEL, CamPill.VOLUME, CamPill.BT, CamPill.ZOOM, CamPill.FOCUS, CamPill.STAB,
     CamPill.REFLINE, CamPill.MONITOR, CamPill.CURVE, CamPill.FLASH, CamPill.LENS, CamPill.SIZE,
-    CamPill.STORAGE
+    CamPill.STORAGE, CamPill.DENOISE, CamPill.GLOW, CamPill.TONE, CamPill.ECHO
   ];
 
   static bit(t: CamPill): number {
     return t as number;
+  }
+
+  /** 多选态判据（设置页 chip 选中态；与 RefLines/HudItems 同形态，调用点不许手写位运算） */
+  static isOn(mask: number, t: CamPill): boolean {
+    return (mask & CamPills.bit(t)) !== 0;
+  }
+
+  /** 多选切换：再点一次关回去（设置页唯一写入口） */
+  static toggle(mask: number, t: CamPill): number {
+    return CamPills.isOn(mask, t) ? (mask & ~CamPills.bit(t)) : (mask | CamPills.bit(t));
   }
 
   static labelKey(t: CamPill): string {
@@ -492,12 +515,74 @@ export class CamPills {
       case CamPill.LENS: return 'LENS';
       case CamPill.SIZE: return 'SIZE';
       case CamPill.STORAGE: return 'STORAGE';
+      case CamPill.DENOISE: return 'DENOISE';
+      case CamPill.GLOW: return 'GLOW';
+      case CamPill.TONE: return 'TONE';
+      case CamPill.ECHO: return 'ECHO';
       default: return '';
     }
   }
 
+  /** 控件胶囊的中文短名（录制页胶囊副标签；与上游 strings_camera.xml 的 cam_pill_* 同义） */
+  static label(t: CamPill): string {
+    switch (t) {
+      case CamPill.LEVEL: return '水平仪';
+      case CamPill.VOLUME: return '音量';
+      case CamPill.BT: return '蓝牙';
+      case CamPill.ZOOM: return '变焦';
+      case CamPill.FOCUS: return '对焦';
+      case CamPill.STAB: return '防抖';
+      case CamPill.REFLINE: return '参考线';
+      case CamPill.MONITOR: return '监看';
+      case CamPill.CURVE: return '曲线';
+      case CamPill.FLASH: return '闪光灯';
+      case CamPill.LENS: return '镜头';
+      case CamPill.SIZE: return '画幅';
+      case CamPill.STORAGE: return '空间';
+      case CamPill.DENOISE: return '降噪';
+      case CamPill.GLOW: return '光晕';
+      case CamPill.TONE: return '色调';
+      case CamPill.ECHO: return '残影';
+      default: return '';
+    }
+  }
+
+  /**
+   * 出厂显隐掩码：全开 − **TONE − ECHO**（上游 29 §4.4-2 / R2 口径：这两颗默认关，
+   * 其余胶囊默认全开 = 与改造前界面一致）。
+   */
   static readonly DEFAULT_MASK: number = CamPills.ALL.reduce(
-    (acc: number, t: CamPill): number => acc | CamPills.bit(t), 0);
+    (acc: number, t: CamPill): number => acc | CamPills.bit(t), 0) &
+    ~CamPills.bit(CamPill.TONE) & ~CamPills.bit(CamPill.ECHO);
+
+  /** 显隐位清单的版本号：每加一颗新胶囊就 +1（上游 MASK_SCHEMA=4：3=TONE、4=ECHO） */
+  static readonly MASK_SCHEMA: number = 4;
+
+  /**
+   * 「这一位是在哪一版加进来的」：升级时只补这些位（用户不可能关过的位），其余保持用户原样。
+   * TONE（3）/ ECHO（4）刻意不在表里：它们默认关，老用户升级不该被自动打开。
+   */
+  static readonly ADDED_IN_SCHEMA: Map<number, number> = new Map<number, number>([
+    [1, CamPills.bit(CamPill.DENOISE)],
+    [2, CamPills.bit(CamPill.GLOW)]
+  ]);
+
+  /**
+   * 把 `fromSchema` 版的掩码升级到当前版：只 OR 进「从那一版之后新加的位」。
+   * 纯函数、幂等：已是当前版 ⇒ 原样返回；负值与未来版本一律原样返回
+   * （上游 Y38：负值若进区间迭代会从 -2^31 起循环约 21 亿次，拖死主线程）。
+   */
+  static migrateMask(mask: number, fromSchema: number): number {
+    if (fromSchema >= CamPills.MASK_SCHEMA || fromSchema < 0) {
+      return mask;
+    }
+    let out: number = mask;
+    for (let v: number = fromSchema + 1; v <= CamPills.MASK_SCHEMA; v++) {
+      const added: number | undefined = CamPills.ADDED_IN_SCHEMA.get(v);
+      out |= added === undefined ? 0 : added;
+    }
+    return out;
+  }
 
   /** 掩码里没置位的那些就是要隐藏的胶囊 */
   static hiddenOf(mask: number): Set<CamPill> {

@@ -83,8 +83,15 @@ void WotaGlSetHistogramEnabled(bool on);
 /** 取直方图快照（4×64 计数 R/G/B/Y，出参容量 ≥256；无样本返回 false）。归一在 ArkTS core/HistogramMath */
 bool WotaGlGetHistogramSnapshot(int32_t* out, int capacity);
 
-/** 毛玻璃全屏链开关（GL-3：OES→2D 拷贝→横向高斯→纵向高斯→2D 直通上屏） */
+/** 毛玻璃底板链开关（GL-3：OES→2D 拷贝→横向高斯→纵向高斯，产物只供 HUD 底板取样） */
 void WotaGlSetFrostEnabled(bool on);
+
+/**
+ * HUD 霜底板矩形表（只写状态，渲染线程下一帧消费）：窗口 px，原点左上，
+ * 格式 "l,t,r,b,radius;l,t,r,b,radius;..."，空串=无底板，最多 8 块。
+ * 坏串/负值/宽高≤0 的单块丢弃，不抛异常；开关关闭与 surface 销毁时清空。
+ */
+void WotaGlSetFrostBoards(const std::string& spec);
 
 /** 曲线 LUT：256×1 交错 RGB，768 字节（core CurveStack.bakeBytes 同一契约）；返回长度校验结果 */
 bool WotaGlUploadCurveLut(const void* data, size_t length);

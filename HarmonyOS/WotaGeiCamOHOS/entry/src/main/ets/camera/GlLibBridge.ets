@@ -58,6 +58,11 @@ export function setDisplayFit(fitX: number, fitY: number): void {
   glLib.setDisplayFit(fitX, fitY);
 }
 
+/** HUD 霜底板矩形表（窗口 px、左上原点）；空串清空，主预览始终清晰 */
+export function setFrostBoards(spec: string): void {
+  glLib.setFrostBoards(spec);
+}
+
 export function setEffect(effect: number): void {
   glLib.setEffect(effect);
 }

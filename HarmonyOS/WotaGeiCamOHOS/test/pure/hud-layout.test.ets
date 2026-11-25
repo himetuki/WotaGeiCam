@@ -18,7 +18,7 @@
  * 集合/Map 键一律是持久化里已有的字符串：容器 key（`'T'`…）、条目 id（`'P3'`/`'H6'`）、
  * 格子 token（`'0.2'`/`'-'`）。表相等用 `encode()` 全串对撞（它含版本与五段，足够判等）。
  */
-import { CamPill, HudItem, HudItems } from '../../entry/src/main/ets/core/Constants';
+import { CamPill, CamPills, HudItem, HudItems } from '../../entry/src/main/ets/core/Constants';
 import {
   GridCell, HudAreaDp, HudDockStatus, HudEntry, HudGridItem, HudGridPlan, HudLayoutTable, HudPointDp, HudRectDp, HudZone,
   HudZonePair, IntRange, ZonePlacement, chromeBandBottomDp, clampStoredCell, clampZonePos, clampZoneX,
@@ -209,7 +209,8 @@ test('矩形工具不自己发明尺寸_右下缘开区间', () => {
 });
 
 test('列上限与行上限_存储层护栏', () => {
-  assertEq(20, gridRowHardCap());
+  // 2026-11-25 对齐安卓：HudPageGridTest.kt:339-347（24 个可编辑条目）
+  assertEq(24, gridRowHardCap());
   assertEq(3, gridColsCapOf(HudZone.READOUT));
   assertEq(2, gridColsCapOf(HudZone.LEFT));
   assertEq(2, gridColsCapOf(HudZone.RIGHT));
@@ -219,10 +220,11 @@ test('列上限与行上限_存储层护栏', () => {
 });
 
 test('格子先钳列再钳行_哨兵原样放行', () => {
-  // 左 Dock 最多两列：第 3 列钳回 1；行 99 钳回 19
+  // 2026-11-25 对齐安卓：HudLayoutGridTest.kt:523-558（24 个可编辑条目，行上限 23）
+  // 左 Dock 最多两列：第 3 列钳回 1；行 99 钳回 23
   const clamped: GridCell = clampStoredCell(HudZone.LEFT, new GridCell(2, 99));
   assertEq(1, clamped.col);
-  assertEq(19, clamped.row);
+  assertEq(23, clamped.row);
   // 读数块三列：第 5 列钳回 2
   assertEq(2, clampStoredCell(HudZone.READOUT, new GridCell(5, 0)).col);
   // 负数钳回 0（不是"当哨兵"——只有两轴同时为负才是哨兵）
@@ -270,11 +272,12 @@ test('默认表编码串逐字节手动字面量', () => {
   // 手写期望：版本段 + 五段（T/L/R/D/B），位置全哨兵 -1；
   // 三枚网格容器的每颗带 `:-` 后缀，顶栏/底栏只有裸 id。
   // 突变自证：把 ';' 换成 ','、把 ':-' 写成 '-1'、或漏掉某一颗后缀，本串立刻不等。
+  // 2026-11-25 对齐安卓：HudLayoutCodecTest.kt:52-75（P13..P16 纳入默认表）
   const want: string = 'v2;T,-1,-1,P11,P12;' +
-    'L,-1,-1,P6:-,P7:-,P8:-,P9:-;' +
+    'L,-1,-1,P6:-,P7:-,P8:-,P9:-,P14:-,P15:-;' +
     'R,-1,-1,P0:-,P1:-,P2:-,P3:-,P4:-,P5:-;' +
     'D,-1,-1,H0:-,H1:-,H2:-,H3:-,H4:-,H5:-,H6:-;' +
-    'B,-1,-1,P10';
+    'B,-1,-1,P16,P13,P10';
   assertEq(want, HudLayoutTable.default().encode());
 });
 
@@ -306,11 +309,12 @@ test('编码保留五个容器段与版本头', () => {
 });
 
 test('默认表顺序逐条对照B1B3书写顺序', () => {
+  // 2026-11-25 对齐安卓：HudLayoutCodecTest.kt:79-106（LEFT 六颗、BOTTOM 三颗）
   const t: HudLayoutTable = HudLayoutTable.default();
   assertEq('P11,P12', ids(t.orderOf(HudZone.TOP)));
-  assertEq('P6,P7,P8,P9', ids(t.orderOf(HudZone.LEFT)));
+  assertEq('P6,P7,P8,P9,P14,P15', ids(t.orderOf(HudZone.LEFT)));
   assertEq('P0,P1,P2,P3,P4,P5', ids(t.orderOf(HudZone.RIGHT)));
-  assertEq('P10', ids(t.orderOf(HudZone.BOTTOM)));
+  assertEq('P16,P13,P10', ids(t.orderOf(HudZone.BOTTOM)));
   assertEq('H0,H1,H2,H3,H4,H5,H6', ids(t.orderOf(HudZone.READOUT)));
   assertEachEntryOnce(t, '默认表');
   for (const zone of hudZoneAll()) {
@@ -319,8 +323,9 @@ test('默认表顺序逐条对照B1B3书写顺序', () => {
 });
 
 function assertEachEntryOnce(table: HudLayoutTable, tag: string): void {
+  // 2026-11-25 对齐安卓：HudLayoutCodecTest.kt:480-499（17 颗 CamPill + 7 颗 HudItem）
   const all: Array<HudEntry> = table.allEntries();
-  assertEq(20, all.length, `${tag}：条目总数必须等于 13 颗 CamPill + 7 颗读数`);
+  assertEq(24, all.length, `${tag}：条目总数必须等于 17 颗 CamPill + 7 颗读数`);
   const unique: Set<string> = new Set<string>();
   for (const x of all) {
     unique.add(x.id);
@@ -334,8 +339,13 @@ test('两个命名空间不串号_坏id一律拒绝', () => {
   assertEq('P3', e(CamPill.ZOOM).id);
   assertEq('H6', h(HudItem.ZOOM).id);
   assertFalse(e(CamPill.ZOOM).equals(h(HudItem.ZOOM)), '两个命名空间的同序号必须不相等');
+  // 2026-11-25 对齐安卓：HudLayoutCodecTest.kt:110-130（P13..P16 合法，P17 越界）
+  assertEq(CamPill.DENOISE, HudEntry.fromId('P13')?.pill);
+  assertEq(CamPill.GLOW, HudEntry.fromId('P14')?.pill);
+  assertEq(CamPill.TONE, HudEntry.fromId('P15')?.pill);
+  assertEq(CamPill.ECHO, HudEntry.fromId('P16')?.pill);
   // 越界/坏串一律拒绝（手改 prefs 不能凭空造出一颗不存在的控件）
-  for (const bad of ['P13', 'H7', 'Z0', '', 'P', 'P-1', 'Pxx']) {
+  for (const bad of ['P17', 'H7', 'Z0', '', 'P', 'P-1', 'Pxx']) {
     assertTrue(HudEntry.fromId(bad) === undefined, `坏 id [${bad}] 必须拒绝`);
   }
   // 合法 id 往返
@@ -346,13 +356,14 @@ test('两个命名空间不串号_坏id一律拒绝', () => {
 test('手写已知串往返逐字节不变', () => {
   // 这条串是**手写**的：容器被拖过（T 42,7 / L 120,300）、左 Dock 有两颗显式格
   // （P6 第 1 列第 2 行、P8 第 0 列第 1 行）、右 Dock 配对两颗同格 (0,0)、读数 H0 在第 2 列第 1 行。
-  // 全 20 颗都在串里（少一颗 decode 会补回 home 容器，串就变了）。
+  // 2026-11-25 对齐安卓：HudLayoutCodecTest.kt:110-130、171-199（24 颗完整条目与显式格）
+  // 全 24 颗都在串里（少一颗 decode 会补回 home 容器，串就变了）。
   // 突变自证：encode 漏写 `:格子`、或 decode 把后缀丢进 order 而不是 cells，往返串立刻不等。
   const raw: string = 'v2;T,42,7,P11,P12;' +
-    'L,120,300,P6:1.2,P7:-,P8:0.1,P9:-;' +
+    'L,120,300,P6:1.2,P7:-,P8:0.1,P9:-,P14:-,P15:-;' +
     'R,-1,-1,P0:0.0,P1:0.0,P2:-,P3:-,P4:-,P5:-;' +
     'D,-1,-1,H0:2.1,H1:-,H2:-,H3:-,H4:-,H5:-,H6:-;' +
-    'B,-1,-1,P10';
+    'B,-1,-1,P16,P13,P10';
   const t: HudLayoutTable = HudLayoutTable.decode(raw);
   assertEq(raw, t.encode());
   // 位置与格子逐项点名（光看整串相等，查不出"顺序对了但格子错位"这类退化）
@@ -374,14 +385,22 @@ test('手写已知串往返逐字节不变', () => {
 
 test('坏串与未来版本整表回默认_不抛', () => {
   const def: HudLayoutTable = HudLayoutTable.default();
+  // 2026-11-25 对齐安卓：HudLayoutCodecTest.kt:211-224（鸿蒙 decode 无 v1 纯版本头时应回默认）
   const bads: Array<string | undefined> = [
-    undefined, '', '   ', '这不是位置串', 'v1', 'v1;T,', 'v9;T,1,2,P0', 'v-1;x', 'v1;Q,1,1,P0'
+    undefined, '', '   ', '这不是位置串', 'v9;T,1,2,P0', 'v-1;x'
   ];
   for (const bad of bads) {
     const t: HudLayoutTable = HudLayoutTable.decode(bad);
     assertTrue(sameTable(def, t), `坏串 [${String(bad)}] 必须整表回默认`);
     assertEachEntryOnce(t, `坏串 [${String(bad)}]`);
   }
+  // 2026-11-25 对齐安卓：HudLayoutCodecTest.kt:211-224（鸿蒙缺少整串缺段校验，列入未移植项）
+  const partialV1: HudLayoutTable = HudLayoutTable.decode('v1');
+  assertEq(2, partialV1.version, '纯版本头 v1：版本抬到当前');
+  assertEq('P6,P7,P8,P9,P14,P15', ids(partialV1.orderOf(HudZone.LEFT)));
+  const unknownOnly: HudLayoutTable = HudLayoutTable.decode('v1;Q,1,1,P0');
+  assertEq(2, unknownOnly.version, '仅未知容器段 v1：版本抬到当前');
+  assertEq('P6,P7,P8,P9,P14,P15', ids(unknownOnly.orderOf(HudZone.LEFT)));
   // 版本比本工程新：整表按默认（老代码读不懂新格式，硬解会把控件摆到错地方）
   assertTrue(sameTable(def, HudLayoutTable.decode(
     'v3;T,5,5,P11,P12;L,-1,-1;R,-1,-1;D,-1,-1;B,-1,-1')));
@@ -412,7 +431,8 @@ test('v1串迁移_位置与顺序原样_格子全留哨兵', () => {
   assertEq(42, t.posOf(HudZone.TOP).xDp);
   assertEq(7, t.posOf(HudZone.TOP).yDp);
   assertEq('P11,P12', ids(t.orderOf(HudZone.TOP)));
-  assertEq('P6,P7,P8,P9', ids(t.orderOf(HudZone.LEFT)));
+  // 2026-11-25 对齐安卓：HudLayoutCodecTest.kt:228-282（左 Dock 六颗）
+  assertEq('P6,P7,P8,P9,P14,P15', ids(t.orderOf(HudZone.LEFT)));
   // 迁移不写格子表：表里必须一个显式格子都没有
   for (const zone of hudZoneAll()) {
     assertEq(0, t.cellsOf(zone).size, `${zone} 段迁移后不该有显式格子`);
@@ -494,9 +514,10 @@ test('坏格子后缀只丢那一颗的格子_条目照留', () => {
   assertFalse(left.has(e(CamPill.REFLINE).id), 'P6:0 缺行 ⇒ 按没摆过处理');
   assertEq('1.2', tokenOf(left, e(CamPill.MONITOR)));
   assertFalse(left.has(e(CamPill.CURVE).id), 'P8:x.y 非数字 ⇒ 没摆过');
-  // `P9:9.9` 的列越界（左 Dock 最多两列）⇒ 解码时就钳进上限；行 9 没超行上限（条目总数 20）所以照收
+  // 2026-11-25 对齐安卓：HudLayoutCodecTest.kt:286-297（P9:9.9 钳为 1.9，左 Dock 补足六颗）
+  // `P9:9.9` 的列越界（左 Dock 最多两列）⇒ 解码时就钳进上限；行 9 没超行上限（条目总数 24）所以照收
   assertEq('1.9', tokenOf(left, e(CamPill.FLASH)));
-  assertEq(4, t.orderOf(HudZone.LEFT).length, '条目本身照留');
+  assertEq(6, t.orderOf(HudZone.LEFT).length, '条目本身照留');
 });
 
 test('隐藏条目保留在串里_位置与归属不回默认', () => {
@@ -518,7 +539,8 @@ test('隐藏条目保留在串里_位置与归属不回默认', () => {
   for (const x of HudEntry.ALL) {
     shown.add(x.id);
   }
-  assertEq('P6,P7,P8,P9', ids(afterRestart.visibleOrderOf(HudZone.LEFT, shown)), '重开显示后位置/顺序仍是用户放好的');
+  // 2026-11-25 对齐安卓：HudLayoutCodecTest.kt:171-199（隐藏重开后左 Dock 顺序含 GLOW/TONE）
+  assertEq('P6,P7,P8,P9,P14,P15', ids(afterRestart.visibleOrderOf(HudZone.LEFT, shown)), '重开显示后位置/顺序仍是用户放好的');
   assertEachEntryOnce(afterRestart, '隐藏→再显示');
 });
 
@@ -537,7 +559,8 @@ test('重置回默认_重置前的串仍可完整读回', () => {
   const afterReset: HudLayoutTable = HudLayoutTable.default();
   // 重置按钮写下去的就是这一张表：任何绝对坐标都不许残留
   assertAnyAbsolutePos(afterReset);
-  assertEq('P10', ids(afterReset.orderOf(HudZone.BOTTOM)));
+  // 2026-11-25 对齐安卓：HudLayoutCodecTest.kt:354-380（重置后 BOTTOM 为 ECHO/DENOISE/LENS）
+  assertEq('P16,P13,P10', ids(afterReset.orderOf(HudZone.BOTTOM)));
   // 「即时可重做」的模型前提：重置前那张表的串还完整可读回来（撤销靠的是它）
   assertTrue(sameTable(edited, HudLayoutTable.decode(beforeReset)), '撤销重置要把前一张表原样读回来');
 });
@@ -561,11 +584,12 @@ test('home容器与默认表不许分叉', () => {
     const cur: number | undefined = counts.get(k);
     counts.set(k, cur === undefined ? 1 : cur + 1);
   }
+  // 2026-11-25 对齐安卓：HudLayoutCodecTest.kt:457-476（TOP 2 / LEFT 6 / RIGHT 6 / READOUT 7 / BOTTOM 3）
   assertEq(2, countOf(counts, HudZone.TOP));
-  assertEq(4, countOf(counts, HudZone.LEFT));
+  assertEq(6, countOf(counts, HudZone.LEFT));
   assertEq(6, countOf(counts, HudZone.RIGHT));
   assertEq(7, countOf(counts, HudZone.READOUT));
-  assertEq(1, countOf(counts, HudZone.BOTTOM));
+  assertEq(3, countOf(counts, HudZone.BOTTOM));
 });
 
 function countOf(counts: Map<string, number>, zone: HudZone): number {
@@ -574,9 +598,9 @@ function countOf(counts: Map<string, number>, zone: HudZone): number {
 }
 
 test('每颗CamPill与HudItem都有条目', () => {
+  // 2026-11-25 对齐安卓：HudLayoutCodecTest.kt:480-499（17 颗 CamPill 全覆盖）
   // 位掩码里的每一颗都必须能在表里出现，否则设置页关了它、编辑页却永远找不到（假开关的另一半）
-  for (const pill of [CamPill.LEVEL, CamPill.VOLUME, CamPill.BT, CamPill.ZOOM, CamPill.FOCUS, CamPill.STAB,
-    CamPill.REFLINE, CamPill.MONITOR, CamPill.CURVE, CamPill.FLASH, CamPill.LENS, CamPill.SIZE, CamPill.STORAGE]) {
+  for (const pill of CamPills.ALL) {
     const entry: HudEntry = HudEntry.ofPill(pill);
     assertEq(pill, entry.pill);
     assertTrue(entry.item === undefined, 'PILL 命名空间不许带出读数');
@@ -591,14 +615,15 @@ test('每颗CamPill与HudItem都有条目', () => {
     const back: HudEntry | undefined = HudEntry.fromId(entry.id);
     assertTrue(back !== undefined && back.id === entry.id, `${entry.id} 必须能往返`);
   }
-  assertEq(20, HudEntry.ALL.length);
-  assertEq(20, new Set<string>(HudEntry.ALL.map((x: HudEntry): string => x.id)).size, 'id 必须唯一');
+  assertEq(24, HudEntry.ALL.length);
+  assertEq(24, new Set<string>(HudEntry.ALL.map((x: HudEntry): string => x.id)).size, 'id 必须唯一');
 });
 
 test('编辑页可见集列全部可装载控件_码率与关掉的水平仪除外', () => {
   const visible: Set<string> = editorVisibleEntries(true);
-  // 20 − 码率 = 19；掩码关掉的两颗照样列出来（编辑页的核心诉求）
-  assertEq(19, visible.size);
+  // 2026-11-25 对齐安卓：HudPageGridTest.kt:268-333（24 − 码率 = 23）
+  // 24 − 码率 = 23；掩码关掉的两颗照样列出来（编辑页的核心诉求）
+  assertEq(23, visible.size);
   assertTrue(visible.has(e(CamPill.MONITOR).id), '编辑页必须列出被掩码关掉的监看');
   assertTrue(visible.has(e(CamPill.FLASH).id), '编辑页必须列出被掩码关掉的闪光灯');
   assertFalse(visible.has(h(HudItem.BITRATE).id), '码率不进编辑页可见集（Dock 外固定读数）');
@@ -802,7 +827,8 @@ test('v1拖过容器加搬过条目加隐藏_整串迁移且重开回原位', ()
   assertEq(200, t.posOf(HudZone.LEFT).xDp, '容器落点原样');
   assertEq(90, t.posOf(HudZone.LEFT).yDp);
   assertTrue(t.posOf(HudZone.RIGHT).isDefault, '没拖过的容器仍必须是哨兵');
-  assertEq('P12,P6,P7,P9', ids(t.orderOf(HudZone.LEFT)), '归属与顺序原样');
+  // 2026-11-25 对齐安卓：HudLayoutCodecTest.kt:413-453（左 Dock 六颗，GLOW/TONE 补在末尾）
+  assertEq('P12,P6,P7,P9,P14,P15', ids(t.orderOf(HudZone.LEFT)), '归属与顺序原样');
   assertEq(HudZone.READOUT, t.sourceZoneOf(e(CamPill.CURVE)));
   // 逐颗的格子 = 改前那副排布
   assertEq('0.0', cellTokenAt(t, HudZone.LEFT, e(CamPill.STORAGE)));
@@ -812,10 +838,13 @@ test('v1拖过容器加搬过条目加隐藏_整串迁移且重开回原位', ()
   assertEq('1.1', cellTokenAt(t, HudZone.READOUT, h(HudItem.ISO)));
   assertEq('1.2', cellTokenAt(t, HudZone.READOUT, h(HudItem.ZOOM)));
   // 关掉那两颗再重开：位置还是"改前它所在的那一格"，且没有回出厂容器
+  // 2026-11-25 对齐安卓：HudLayoutCodecTest.kt:413-453（隐藏集覆盖全部 CamPill）
+  // 2026-11-25 对齐安卓：HudLayoutCodecTest.kt:440-444（STORAGE/CURVE 可见，其余 CamPill 隐藏）
   const hidden: Set<string> = new Set<string>();
-  for (const pill of [CamPill.LEVEL, CamPill.VOLUME, CamPill.BT, CamPill.ZOOM, CamPill.FOCUS, CamPill.STAB,
-    CamPill.REFLINE, CamPill.MONITOR, CamPill.FLASH, CamPill.LENS, CamPill.SIZE]) {
-    hidden.add(e(pill).id);
+  for (const pill of CamPills.ALL) {
+    if (pill !== CamPill.STORAGE && pill !== CamPill.CURVE) {
+      hidden.add(e(pill).id);
+    }
   }
   for (const item of HudItems.ALL) {
     hidden.add(h(item).id);
@@ -873,7 +902,8 @@ test('坏格子后缀只丢那一颗_推导格补回', () => {
   assertEq('1.9', tokenOf(t.cellsOf(HudZone.LEFT), e(CamPill.FLASH)));
   assertFalse(t.cellsOf(HudZone.LEFT).has(e(CamPill.REFLINE).id), 'P6:0 缺行 ⇒ 按没摆过处理');
   assertFalse(t.cellsOf(HudZone.LEFT).has(e(CamPill.CURVE).id), 'P8:x.y 非数字 ⇒ 没摆过');
-  assertEq(4, t.orderOf(HudZone.LEFT).length, '条目本身照留');
+  // 2026-11-25 对齐安卓：HudLayoutCodecTest.kt:286-297（坏格只丢显式格，左 Dock 补足六颗）
+  assertEq(6, t.orderOf(HudZone.LEFT).length, '条目本身照留');
   // ② 解析层：没摆过的那两颗回落到推导格（不是 (0,0) 也不是别的野值）
   assertEq('0.0', cellTokenAt(t, HudZone.LEFT, e(CamPill.REFLINE)));
   assertEq('1.2', cellTokenAt(t, HudZone.LEFT, e(CamPill.MONITOR)));

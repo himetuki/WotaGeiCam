@@ -7,7 +7,7 @@
  * 半段（带边界输入下两个 rows/cols 源真的分叉），钉扎半段如实留 J3。
  *
  * ## 真断言在哪
- * - 每次操作后都查「20 颗可编辑控件全表恰好各出现一次」；
+ * - 每次操作后都查「24 颗可编辑控件全表恰好各出现一次」；
  * - `movingEntryOutDoesNotResetContainerPosition` 钉的是"挪条目顺手把容器位置写回默认"这种退化；
  * - `dropIndex` 三档入参是**手摆的矩形**，与实现的读序方式无关，数格子那条算式错了会当场红；
  * - SwapGuard 那段全用**真实高度**（76/60/144/142px），"渲染格 ≠ 存储格"的自相矛盾表在这里红。
@@ -78,14 +78,15 @@ const PLAN_ALL: HudGridPlan = new HudGridPlan(
 );
 
 test('跨容器挪动_两张清单都自洽', () => {
+  // 2026-11-25 对齐安卓：HudLayoutDragTest.kt:55-76（LEFT 七颗、BOTTOM 三颗）
   const t: HudLayoutTable = HudLayoutTable.default().moveEntryTo(e(CamPill.ZOOM), HudZone.LEFT, 0, PLAN_ALL);
-  assertEq('P3,P6,P7,P8,P9', idsOf(t.orderOf(HudZone.LEFT)));
+  assertEq('P3,P6,P7,P8,P9,P14,P15', idsOf(t.orderOf(HudZone.LEFT)));
   assertEq('P0,P1,P2,P4,P5', idsOf(t.orderOf(HudZone.RIGHT)));
   assertEq(HudZone.LEFT, t.sourceZoneOf(e(CamPill.ZOOM)));
   once(t, '跨容器');
   assertEq(idsOf(HudLayoutTable.defaultOrderOf(HudZone.TOP)), idsOf(t.orderOf(HudZone.TOP)));
   assertEq(idsOf(HudLayoutTable.defaultOrderOf(HudZone.READOUT)), idsOf(t.orderOf(HudZone.READOUT)));
-  assertEq('P10', idsOf(t.orderOf(HudZone.BOTTOM)));
+  assertEq('P16,P13,P10', idsOf(t.orderOf(HudZone.BOTTOM)));
 });
 
 test('挪回原容器_顺序回到原样', () => {
@@ -141,9 +142,13 @@ test('挪条目不许顺手重置容器位置', () => {
 });
 
 test('底栏可以被清空', () => {
-  const t: HudLayoutTable = HudLayoutTable.default().moveEntryTo(e(CamPill.LENS), HudZone.TOP, 1, PLAN_ALL);
+  // 2026-11-25 对齐安卓：HudLayoutDragTest.kt:136-148（依次挪 LENS、DENOISE、ECHO）
+  const t: HudLayoutTable = HudLayoutTable.default()
+    .moveEntryTo(e(CamPill.LENS), HudZone.TOP, 1, PLAN_ALL)
+    .moveEntryTo(e(CamPill.DENOISE), HudZone.TOP, 2, PLAN_ALL)
+    .moveEntryTo(e(CamPill.ECHO), HudZone.TOP, 3, PLAN_ALL);
   assertEq(0, t.orderOf(HudZone.BOTTOM).length);
-  assertEq('P11,P10,P12', idsOf(t.orderOf(HudZone.TOP)));
+  assertEq('P11,P10,P13,P16,P12', idsOf(t.orderOf(HudZone.TOP)));
   once(t, '底栏清空');
 });
 

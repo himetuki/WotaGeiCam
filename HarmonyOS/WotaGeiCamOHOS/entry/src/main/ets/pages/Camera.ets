@@ -63,8 +63,8 @@ import { GlRecordLib, GlRecorder } from '../camera/GlRecorder';
 import { requestCameraPermission } from '../camera/PermGate';
 import { CurveStack } from '../core/CurveModel';
 import { ContentPoint, PreviewBox, PreviewFit } from '../core/PreviewFit';
-import { AeMode, AfMode, ArcMergeDeadband, Flash, FrameEffect, HudItem, HudItems, Size, WotaTiers, segmentCapApproached } from '../core/Constants';
-import { CameraAbility, FpsDecision, forcedShutterOutOfRange } from '../core/CameraAbility';
+import { AeMode, AfMode, ArcMergeDeadband, CamPill, CamPills, Flash, FrameEffect, HudItem, HudItems, Size, Stabilize, WotaTiers, segmentCapApproached } from '../core/Constants';
+import { CameraAbility, FpsDecision, RangeF, forcedShutterOutOfRange } from '../core/CameraAbility';
 import { ParamState, WotaParams } from '../core/WotaParams';
 import { ApplyReport } from '../camera/RequestApplier';
 import { AutoStopMonitor } from '../record/AutoStopMonitor';
@@ -93,9 +93,10 @@ import { PlayerEngine } from '../player/PlayerEngine';
 import { MediaRepo, VideoClip } from '../media/MediaRepo';
 import { ClipFilter } from '../media/MediaTag';
 import { AbRange } from '../player/PlayerModel';
-import { RefLine, RefLineType } from '../core/RefLine';
+import { RefLine, RefLineEntry, RefLineType } from '../core/RefLine';
 import { HUD_ROW_GAP_DP, hudPerRowFor, hudRoomDp } from '../core/HudMetrics';
-import { HudEntry, HudLayoutTable, HudZone, hudRowGroups } from '../core/HudLayout';
+import { HudEntry, HudLayoutTable, HudZone, ReadoutRowPlan, hudRowGroups, planReadoutRow } from '../core/HudLayout';
+import { capacityTierText, freeSpaceShort, recordRemainSecOf, recordRemainText, sizePillText, sizeTierShort, zoomPillText } from '../core/HudPillText';
 import { UserSettings } from '../core/UserSettings';
 import { FocusTapArbiter, FocusTapMath } from '../core/FocusTap';
 import { TapPoint } from '../core/Constants';
@@ -103,7 +104,10 @@ import { LowFpsHint } from '../core/LowFpsWatch';
 import { WindowBrightness } from '../ui/WindowBrightness';
 import { HudSpec } from '../ui/HudSpec';
 import { HudColor, HudShape, HudSpace, HudTouch, HudType, PageColor } from '../ui/HudTokens';
-import { HudPill } from '../ui/HudPill';
+import { HudChipModel } from '../ui/HudChipModel';
+import {
+  HudBottomBand, HudBottomZone, HudChip, HudDockZone, HudReadoutZone, HudTopChrome, HudTopZone, Hzt
+} from '../ui/HudZones';
 import { CurvePopup } from '../ui/CurvePopup';
 import { GlowPanel } from '../ui/GlowPanel';
 import { GlowStore } from '../ui/GlowStore';
@@ -118,7 +122,8 @@ import { TonePanel } from '../ui/TonePanel';
 import { AudioLevelProbe } from '../ui/AudioLevelProbe';
 import { SafeAreaStore, SafeInsets, WindowChrome } from '../ui/WindowChrome';
 import { evText, shutterText, wbShort } from '../ui/ParamFormat';
-import { PillChoices, PillNote, PillOption, PillRect, WotaPillPopup } from '../ui/PillPopup';
+import { PillChoices, PillNote, PillOption, PillRect, WotaPillPopup, PillSlider } from '../ui/PillPopup';
+import { SliderKey } from '../ui/SliderSnap';
 import {
   EvPillPopup, FocusPillPopup, IsoPillPopup, ShutterPillPopup, WbPillPopup, pillEditableDuringRecording
 } from '../ui/ParamPills';
@@ -141,6 +146,8 @@ interface GlLibApi extends GlRecordLib {
   setPeakingParams: (strength: number, colorIndex: number) => void;
   uploadCurveLut: (data: ArrayBuffer) => boolean;
   setFrostEnabled: (on: boolean) => void;
+  /** 毛玻璃底板矩形串（像素，`l,t,r,b,radius;...`；空串 = 不叠底板，主预览保持清晰） */
+  setFrostBoards: (spec: string) => void;
   /** 直方图（曲线框背景，f31d18c）：弹窗可见才开采；快照 3×64 计数，无样本 undefined */
   setHistogramEnabled: (on: boolean) => void;
   getHistogramSnapshot: () => Int32Array | undefined;
@@ -424,6 +431,45 @@ struct CameraPage {
   @State hudItemsMask: number = HudItems.DEFAULT_MASK;
   /** 读数条容器实测宽（vp）：首帧按屏幕宽兜底，onAreaChange 接管（J1 宽度账要实测宽） */
   @State hudStripWidthVp: number = 0;
+  // ---- 五容器 HUD（2026-11-25 对齐上游批）----
+  /** 控件胶囊显隐掩码（上游 hud_pills；默认全开 − TONE − ECHO） */
+  @State hudPillsMask: number = CamPills.DEFAULT_MASK;
+  /** `hud_layout` 原文镜像：设置页/编辑页返回后 onPageShow 重读，表随 @State 变化重建 */
+  @State hudLayoutRaw: string = '';
+  /**
+   * 参数流 → 原语镜像（结构性刷新防线）：Compose 的 `collectAsStateWithLifecycle` 在 ArkUI 的
+   * 等价物不存在，只有被 build 读到的 @State 变化才会重渲染。此前只桥接了 11 条流，
+   * afMode/stabilize/fps/size/lens/bitrate/refLines 等直接读 `.value`/`settings` 的控件
+   * 点完不刷新（2026-11-25 真机反馈「所有控件数值不即刻更新」的结构性根因）。
+   */
+  @State afModeNow: AfMode = AfMode.CONTINUOUS_VIDEO;
+  @State focusLockedNow: boolean = false;
+  @State stabilizeNow: number = Stabilize.OFF as number;
+  @State fpsNow: number = 30;
+  @State fpsExactNow: boolean = true;
+  @State zoomNow: number = 1;
+  @State aeManualNow: boolean = false;
+  @State recordAudioNow: boolean = true;
+  @State bitrateNow: number = 0;
+  @State sizeNow: Size = new Size(1920, 1080);
+  @State effectNow: number = FrameEffect.NONE as number;
+  @State curveActiveNow: boolean = false;
+  // 五容器实测尺寸（vp）：锚点/避让账全部吃实测值，不写机型常数
+  @State hudTopW: number = 0;
+  @State hudTopH: number = 0;
+  @State hudDockLeftW: number = 0;
+  @State hudDockLeftH: number = 0;
+  @State hudDockRightW: number = 0;
+  @State hudDockRightH: number = 0;
+  @State hudReadoutW: number = 0;
+  @State hudReadoutH: number = 0;
+  @State hudBottomW: number = 0;
+  @State hudBottomH: number = 0;
+  @State hudBandW: number = 0;
+  @State hudBandH: number = 0;
+  /** 毛玻璃底板串缓存（页面侧去抖；native 仅在变化时重解析） */
+  private frostBoardsSpec: string = '';
+  private lastFrostBoardMs: number = 0;
   /** TFC 批：对焦标记（点按对焦的可视反馈；窗口 vp 坐标，800ms 自动隐） */
   @State focusMarkVisible: boolean = false;
   @State focusMarkX: number = 0;
@@ -765,6 +811,8 @@ struct CameraPage {
       this.syncLabels();
       this.refMask = s.refLines;
       this.hudItemsMask = s.hudItems;
+      this.hudPillsMask = s.hudPills;
+      this.hudLayoutRaw = s.hudLayout;
       this.curveStack = CurveStack.decode(s.curveStackRaw);
       // 设置页「屏幕监看」改的是 settings.effect：返回取景页即重下发，取景效果即时生效
       this.applyEffect();
@@ -917,6 +965,9 @@ struct CameraPage {
       this.gridOn = s.grid;
       this.refMask = s.refLines;
       this.effectIndex = s.effect;
+      this.hudItemsMask = s.hudItems;
+      this.hudPillsMask = s.hudPills;
+      this.hudLayoutRaw = s.hudLayout;
       this.glowParams = GlowStore.load(ctx);
       // 冷启回读后下发一次（native 尚未装载时是空操作，装载后 initNativeParams 再补一次）
       this.applyGlowParams(this.glowParams);
@@ -978,6 +1029,8 @@ struct CameraPage {
     this.effectIndex = this.settings.effect;
     this.gridOn = this.settings.grid;
     this.denoiseOn = this.settings.videoDenoise;
+    // 五容器读数：settings 侧字段（fps/bitrate/size/effect）不是 @State，统一折进原语镜像
+    this.syncParamLabels();
   }
 
   private loadNativeModule(): void {
@@ -1129,15 +1182,24 @@ struct CameraPage {
       }
       const actual: Size | undefined = this.engine.currentSize();
       if (actual !== undefined) {
-        this.sizeLabel = actual.width >= 3840 ? '4K' : '1080p';
-        const requestedLarge: boolean = this.settings.sizeW >= 3840;
-        const actualLarge: boolean = actual.width >= 3840;
-        if (requestedLarge && !actualLarge) {
-          this.message = '该镜头不支持 4K 预览，已回退 1080p';
-          this.settings.sizeW = RECORD_WIDTH_1080;
-          this.settings.sizeH = RECORD_HEIGHT_1080;
+        // 2026-11-25 清晰度修复：画幅读**实际选中的预览档**，不再用「>=3840 ? 4K : 1080p」把
+        // 720p/480p 谎报成 1080p。选择器保证设备有更高档时不会静默退低清（pickPreviewProfile）。
+        this.sizeLabel = sizeTierShort(actual.width, actual.height);
+        const kind: string = this.engine.previewPickKind();
+        const requested: Size = new Size(this.settings.sizeW, this.settings.sizeH);
+        if (actual.width !== requested.width || actual.height !== requested.height) {
+          if (kind === 'down') {
+            this.message = `该镜头无 ${requested.width}×${requested.height} 预览档，已按 ${actual.width}×${actual.height} 显示`;
+          } else if (kind === 'up') {
+            this.message = `该镜头最小预览档为 ${actual.width}×${actual.height}，已按实际档显示`;
+          }
+          // 尺寸单一真源：起镜 want/录制档都用这路实际尺寸，请求档同步落成实际档
+          this.settings.sizeW = actual.width;
+          this.settings.sizeH = actual.height;
+          this.params.requestSize(new Size(actual.width, actual.height));
           this.persistSettings();
         }
+        this.sizeNow = new Size(actual.width, actual.height);
       }
       const initialZoom: number = this.engine.currentZoom();
       this.zoomIndex = this.nearestZoomIndex(initialZoom);
@@ -1238,6 +1300,18 @@ struct CameraPage {
     // 变焦/闪光：总线是唯一真源（HAL 实际值由 engine.applyParams 回写），标签随总线刷新
     this.params.zoom.subscribe(recompute);
     this.params.flash.subscribe(recompute);
+    // 2026-11-25 补齐：此前只桥接了 11 条流，下面这些直接读 `.value` 的控件点完不重渲染
+    // （对焦模式/防抖是已证实的「弹层内变了、Dock 不变」；fps/size/镜头/码率/参考线同理）
+    this.params.afMode.subscribe(recompute);
+    this.params.focusLocked.subscribe(recompute);
+    this.params.stabilize.subscribe(recompute);
+    this.params.fps.subscribe(recompute);
+    this.params.size.subscribe(recompute);
+    this.params.lens.subscribe(recompute);
+    this.params.bitrate.subscribe(recompute);
+    this.params.refLines.subscribe(recompute);
+    this.params.levelEnabled.subscribe(recompute);
+    this.params.manualFocusDiopter.subscribe(recompute);
     // 站位线三参数镜像（值流 → 页面原语 State；覆盖层/浮层读镜像才重渲染）
     const markerSync = (): void => {
       this.markerCount = this.params.markerCount.value;
@@ -1333,6 +1407,20 @@ struct CameraPage {
     this.flashOn = this.params.flash.value === Flash.TORCH;
     this.flashMode = this.params.flash.value === Flash.TORCH ? 3
       : (this.params.flash.value === Flash.ON ? 2 : (this.params.flash.value === Flash.AUTO ? 1 : 0));
+    // 2026-11-25 五容器：缺流的原语镜像（页面 build 只读这些 @State，不读 settings/.value）
+    this.afModeNow = this.params.afMode.value;
+    this.focusLockedNow = this.params.focusLocked.value;
+    this.stabilizeNow = this.params.stabilize.value as number;
+    this.fpsNow = this.settings.fps;
+    this.fpsExactNow = this.params.fps.value.exact;
+    this.zoomNow = this.params.zoom.value.value;
+    this.aeManualNow = this.params.aeMode.value === AeMode.MANUAL;
+    this.recordAudioNow = this.settings.recordAudioEnabled;
+    this.bitrateNow = this.settings.bitrate;
+    this.sizeNow = new Size(this.settings.sizeW, this.settings.sizeH);
+    this.effectNow = this.effectIndex === 2 ? FrameEffect.ZEBRA as number
+      : (this.effectIndex === 3 ? FrameEffect.PEAKING as number : FrameEffect.NONE as number);
+    this.curveActiveNow = !this.curveStack.isPassthrough || !this.toneParams.isIdentity();
   }
 
   /**
@@ -1400,7 +1488,7 @@ struct CameraPage {
   private openGlow(): void {
     this.glowAnchor = { left: 0, top: 0, right: 0, bottom: 0 };
     try {
-      const info = this.getUIContext().getComponentUtils().getRectangleById(this.pillAnchorId('glow'));
+      const info = this.getUIContext().getComponentUtils().getRectangleById(this.pillIdOf(CamPill.GLOW));
       this.glowAnchor = {
         left: info.windowOffset.x,
         top: info.windowOffset.y,
@@ -1461,7 +1549,7 @@ struct CameraPage {
   private openEcho(): void {
     this.echoAnchor = { left: 0, top: 0, right: 0, bottom: 0 };
     try {
-      const info = this.getUIContext().getComponentUtils().getRectangleById(this.pillAnchorId('echo'));
+      const info = this.getUIContext().getComponentUtils().getRectangleById(this.pillIdOf(CamPill.ECHO));
       this.echoAnchor = {
         left: info.windowOffset.x,
         top: info.windowOffset.y,
@@ -1483,7 +1571,7 @@ struct CameraPage {
   private openTone(): void {
     this.toneAnchor = { left: 0, top: 0, right: 0, bottom: 0 };
     try {
-      const info = this.getUIContext().getComponentUtils().getRectangleById(this.pillAnchorId('tone'));
+      const info = this.getUIContext().getComponentUtils().getRectangleById(this.pillIdOf(CamPill.TONE));
       this.toneAnchor = {
         left: info.windowOffset.x,
         top: info.windowOffset.y,
@@ -1707,6 +1795,8 @@ struct CameraPage {
     this.settings.sizeW = want4k ? RECORD_WIDTH_4K : RECORD_WIDTH_1080;
     this.settings.sizeH = want4k ? RECORD_HEIGHT_4K : RECORD_HEIGHT_1080;
     this.sizeLabel = want4k ? '4K' : '1080p';
+    this.sizeNow = new Size(this.settings.sizeW, this.settings.sizeH);
+    this.syncParamLabels();
     this.persistSettings();
     // 画幅循环是参数动作完成点：SettingsStore 已写 default_size，这里再收一次总线侧的待落盘改动
     this.flushParamsNow();
@@ -1850,6 +1940,7 @@ struct CameraPage {
   private onCurveCommit(stack: CurveStack, persist: boolean): void {
     this.curveStack = stack;
     this.applyCurve();
+    this.syncParamLabels();
     if (persist) {
       this.settings.curveStackRaw = stack.encode();
       this.persistSettings();
@@ -2221,7 +2312,7 @@ struct CameraPage {
    * onPageShow 重读设置后原文变化即自动失效）。坏串/空串 → 默认表（decode 内收口）。
    */
   private readoutTable(): HudLayoutTable {
-    const raw: string = this.settings.hudLayout;
+    const raw: string = this.hudLayoutRaw !== '' ? this.hudLayoutRaw : this.settings.hudLayout;
     if (this.hudTableCache === undefined || this.hudTableRaw !== raw) {
       this.hudTableCache = HudLayoutTable.decode(raw);
       this.hudTableRaw = raw;
@@ -2512,6 +2603,7 @@ struct CameraPage {
         this.lastGlowStatusMs = now;
         this.refreshGlowStatus();
         this.refreshEchoStatus();
+        this.syncFrostBoards();
       }
       if (now - this.lastReadoutMs >= 2000) {
         this.lastReadoutMs = now;
@@ -3106,6 +3198,859 @@ struct CameraPage {
     return this.gridOn ? (this.refMask | gridBit) : this.refMask;
   }
 
+  // ------------------------------------------------------------------ 五容器 HUD（2026-11-25 对齐上游）
+
+  /** 一枚 CamPill 的锚点 id = `HudEntry.id`（`P<ordinal>`）：条目、弹层量框、持久化同一串 */
+  private pillIdOf(pill: CamPill): string {
+    return HudEntry.ofPill(pill).id;
+  }
+
+  /**
+   * 这一帧真正可见的条目 id 集：`hud_pills` 显隐掩码 + 运行时条件（上游 CameraScreen.kt:1420-1427）。
+   * 运行时条件只影响"是否渲染"，不改掩码：LEVEL 要显示开关，VOLUME 只在录制且音频开启时出现。
+   * 码率移出读数网格（底栏伴随带）；EV 仅 AUTO 档显示（manual 下值无意义）。
+   */
+  private hudVisibleEntryIds(): Set<string> {
+    const hidden: Set<CamPill> = CamPills.hiddenOf(this.hudPillsMask);
+    const visible: Set<string> = new Set<string>();
+    for (const entry of HudEntry.ALL) {
+      const pill: CamPill | undefined = entry.pill;
+      if (pill !== undefined) {
+        if (hidden.has(pill)) {
+          continue;
+        }
+        if (pill === CamPill.LEVEL && !(this.levelOn && this.levelAvailable)) {
+          continue;
+        }
+        if (pill === CamPill.VOLUME && !(this.recording && this.recordAudioNow)) {
+          continue;
+        }
+        visible.add(entry.id);
+        continue;
+      }
+      const item: HudItem | undefined = entry.item;
+      if (item === undefined) {
+        continue;
+      }
+      if (item === HudItem.BITRATE) {
+        continue;
+      }
+      if (!HudItems.isOn(this.hudItemsMask, item)) {
+        continue;
+      }
+      if (item === HudItem.EV && this.aeManualNow) {
+        continue;
+      }
+      visible.add(entry.id);
+    }
+    return visible;
+  }
+
+  /** 某容器这一帧的可见条目（顺序 = hud_layout 位置表；隐藏条目保留位置不回默认） */
+  private hudZoneEntries(zone: HudZone): Array<HudEntry> {
+    return this.readoutTable().visibleOrderOf(zone, this.hudVisibleEntryIds());
+  }
+
+  private hudReadoutCount(): number {
+    return this.hudZoneEntries(HudZone.READOUT).length;
+  }
+
+  /**
+   * 读数块这一帧的几何裁决（上游 planReadoutRow 唯一入口）：
+   * dockStripH 用实测底栏高 + 上下外距；baseline 传**外部下边距**（6dp）——计划内部会减掉块自身
+   * 6dp 内边距，对齐的是胶囊可见底边与底板可见底边（第 6 条那笔账）。
+   */
+  private hudReadoutPlan(): ReadoutRowPlan {
+    const dockWidth: number = this.hudBottomW > 0 ? this.hudBottomW : Hzt.DOCK_WIDTH_FALLBACK;
+    const dockStrip: number = this.hudBottomH > 0
+      ? this.hudBottomH + 2 * Hzt.DOCK_OUTER_PAD_V : Hzt.DOCK_STRIP_FALLBACK;
+    return planReadoutRow(this.hudReadoutCount(), this.hudFontScale,
+      this.winWvp - this.safeLeft - this.safeRight, dockWidth, dockStrip,
+      Hzt.DOCK_OUTER_PAD_V, Hzt.EDGE_PAD, Hzt.DOCK_ROW_GAP, this.isLandscape, this.hudReadoutW);
+  }
+
+  private hudBitrateBps(): number {
+    return BitratePolicy.resolve(this.settings.bitrate, this.sizeNow.width,
+      this.sizeNow.height, this.fpsNow, false);
+  }
+
+  private hudBitrateText(): string {
+    return `${Math.trunc(this.hudBitrateBps() / 1_000_000)}M`;
+  }
+
+  /** 画幅胶囊文案：`1920x1080 16:9`（上游 SIZE pill） */
+  private hudSizeText(): string {
+    return sizePillText(this.sizeNow.width, this.sizeNow.height);
+  }
+
+  private hudStorageText(): string {
+    const room: number = Math.min(240, Math.max(120, this.winWvp * 0.52));
+    return capacityTierText(this.freeMb, recordRemainSecOf(this.freeMb, this.hudBitrateBps()), room);
+  }
+
+  private hudStorageWarn(): boolean {
+    return this.freeMb >= 0 && this.freeMb < 200; // 上游 200MB 告警阈值
+  }
+
+  private hudMonitorLabel(): string {
+    if (this.effectNow === FrameEffect.ZEBRA as number) {
+      return '斑马纹';
+    }
+    if (this.effectNow === FrameEffect.PEAKING as number) {
+      return '峰值对焦';
+    }
+    return '监看';
+  }
+
+  private hudStabilizePossible(): boolean {
+    if (this.ability === undefined) {
+      return true;
+    }
+    return this.ability.oisAvailable || this.ability.eisAvailable;
+  }
+
+  private hudLevelNumericHint(): string {
+    return this.levelIsLevel ? '已回正' : '偏斜中';
+  }
+
+  /**
+   * CamPill → 条目模型。值/选中/可用全部读**已同步的 @State**（afModeNow/stabilizeNow/effectNow…），
+   * 不直接读 `settings` 或 `.value`——后者在 ArkUI 里不构成依赖，点完不刷新（2026-11-25 根因）。
+   */
+  private hudPillModel(pill: CamPill): HudChipModel {
+    const id: string = this.pillIdOf(pill);
+    const started: boolean = this.cameraStarted;
+    const editable: boolean = !this.recording && !this.stopPending;
+    if (pill === CamPill.LEVEL) {
+      return new HudChipModel(id, '水平仪', '', false, this.levelOn && this.levelAvailable, false, 'level');
+    }
+    if (pill === CamPill.VOLUME) {
+      return new HudChipModel(id, '音量', '', false, true, false, 'volume');
+    }
+    if (pill === CamPill.BT) {
+      return new HudChipModel(id, '音频', '', false, started, false, 'bt');
+    }
+    if (pill === CamPill.ZOOM) {
+      return new HudChipModel(id, zoomPillText(this.zoomNow), '', false, started);
+    }
+    if (pill === CamPill.FOCUS) {
+      return new HudChipModel(id, '对焦', '',
+        this.afModeNow === AfMode.MANUAL || this.focusLockedNow, started);
+    }
+    if (pill === CamPill.STAB) {
+      return new HudChipModel(id, '防抖', '', this.stabilizeNow !== (Stabilize.OFF as number),
+        started && this.hudStabilizePossible());
+    }
+    if (pill === CamPill.REFLINE) {
+      return new HudChipModel(id, '参考线', '', this.refLineMask() !== 0, started, false, 'refline');
+    }
+    if (pill === CamPill.MONITOR) {
+      return new HudChipModel(id, this.hudMonitorLabel(), '',
+        this.effectNow !== (FrameEffect.NONE as number), started);
+    }
+    if (pill === CamPill.CURVE) {
+      return new HudChipModel(id, 'RGB 曲线', '', this.curveActiveNow, started);
+    }
+    if (pill === CamPill.FLASH) {
+      const icon: string = this.flashMode === 3 ? 'flashTorch'
+        : (this.flashMode === 2 ? 'flashOn' : (this.flashMode === 1 ? 'flashAuto' : 'flashOff'));
+      return new HudChipModel(id, '闪光灯', '', this.flashMode !== 0,
+        started && !this.flashUnsupported, false, icon);
+    }
+    if (pill === CamPill.LENS) {
+      return new HudChipModel(id, this.lensLabel, '', false, editable);
+    }
+    if (pill === CamPill.SIZE) {
+      return new HudChipModel(id, this.hudSizeText(), '', false, editable);
+    }
+    if (pill === CamPill.STORAGE) {
+      return new HudChipModel(id, this.hudStorageText(), '', false, started);
+    }
+    if (pill === CamPill.DENOISE) {
+      return new HudChipModel(id, '降噪', '', this.denoiseOn, started);
+    }
+    if (pill === CamPill.GLOW) {
+      return new HudChipModel(id, '光晕', '', this.glowParams.enabled, started);
+    }
+    if (pill === CamPill.TONE) {
+      return new HudChipModel(id, '色调', '', !this.toneParams.isIdentity(), started);
+    }
+    // ECHO
+    return new HudChipModel(id, '残影', '', this.echoParams.enabled, started);
+  }
+
+  /** 读数条目 → `值 + 副名` 模型（上游 READOUT chip：主值 13sp、副名 11sp 同一行） */
+  private hudReadoutModel(item: HudItem): HudChipModel {
+    const id: string = HudEntry.ofItem(item).id;
+    const started: boolean = this.cameraStarted;
+    if (item === HudItem.SHUTTER) {
+      return new HudChipModel(id, this.rowShutter, '快门', false, started, true);
+    }
+    if (item === HudItem.FPS) {
+      const exact: boolean = this.fpsExactNow;
+      return new HudChipModel(id, `${this.fpsNow}${exact ? '' : '※'}`, '帧率', false, started, true);
+    }
+    if (item === HudItem.ISO) {
+      return new HudChipModel(id, this.rowIso, '感光度', false, started, true);
+    }
+    if (item === HudItem.EV) {
+      return new HudChipModel(id, this.rowEv, 'EV', false, started, true);
+    }
+    if (item === HudItem.WB) {
+      return new HudChipModel(id, this.rowWb, '白平衡', false, started, true);
+    }
+    if (item === HudItem.ZOOM) {
+      return new HudChipModel(id, zoomPillText(this.zoomNow), '变焦', false, started, true);
+    }
+    return new HudChipModel(id, this.hudBitrateText(), '码率', false, started, true);
+  }
+
+  private hudLeftDockModels(): Array<HudChipModel> {
+    const out: Array<HudChipModel> = [];
+    for (const entry of this.hudZoneEntries(HudZone.LEFT)) {
+      const pill: CamPill | undefined = entry.pill;
+      if (pill !== undefined) {
+        out.push(this.hudPillModel(pill));
+      }
+    }
+    return out;
+  }
+
+  /**
+   * 右竖 Dock：水平仪与音量表**相邻时并成一格横排**（上游 S2-2B 规则，`rightDockPacksLevelAndVolume`）。
+   * 并排时合成一枚 `levelvolume` 特殊件（id 用 LEVEL 的条目 id，两者都没有弹层锚点需求）。
+   */
+  private hudRightDockModels(): Array<HudChipModel> {
+    const entries: Array<HudEntry> = this.hudZoneEntries(HudZone.RIGHT);
+    const levelId: string = this.pillIdOf(CamPill.LEVEL);
+    const volumeId: string = this.pillIdOf(CamPill.VOLUME);
+    let packed: boolean = false;
+    for (let i: number = 0; i + 1 < entries.length; i++) {
+      const a: string = entries[i].id;
+      const b: string = entries[i + 1].id;
+      if ((a === levelId && b === volumeId) || (a === volumeId && b === levelId)) {
+        packed = true;
+        break;
+      }
+    }
+    const out: Array<HudChipModel> = [];
+    let consumedLevel: boolean = false;
+    let consumedVolume: boolean = false;
+    for (let i: number = 0; i < entries.length; i++) {
+      const entry: HudEntry = entries[i];
+      const id: string = entry.id;
+      if (packed && (id === levelId || id === volumeId)) {
+        if (consumedLevel || consumedVolume) {
+          continue;
+        }
+        consumedLevel = true;
+        consumedVolume = true;
+        out.push(new HudChipModel(levelId, '水平仪', '', false,
+          this.levelOn && this.levelAvailable, false, 'levelvolume'));
+        continue;
+      }
+      const pill: CamPill | undefined = entry.pill;
+      if (pill !== undefined) {
+        out.push(this.hudPillModel(pill));
+      }
+    }
+    return out;
+  }
+
+  /** 读数块分行模型：条目顺序/换行档与 planReadoutRow 同源 */
+  private hudReadoutRows(): Array<Array<HudChipModel>> {
+    const groups: Array<Array<HudEntry>> = hudRowGroups(HudZone.READOUT,
+      this.hudZoneEntries(HudZone.READOUT), this.hudReadoutPlan().perRow);
+    const out: Array<Array<HudChipModel>> = [];
+    for (const group of groups) {
+      const row: Array<HudChipModel> = [];
+      for (const entry of group) {
+        const item: HudItem | undefined = entry.item;
+        if (item !== undefined) {
+          row.push(this.hudReadoutModel(item));
+        }
+      }
+      if (row.length > 0) {
+        out.push(row);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * 底栏伴随带：从左到右 ECHO → DENOISE → BITRATE（上游 CameraScreen.kt:4578-4622）。
+   * ECHO/DENOISE 来自 BOTTOM 容器顺序（可见才渲染）；BITRATE 由 hud_items 掩码控制。
+   */
+  private hudBandModels(): Array<HudChipModel> {
+    const out: Array<HudChipModel> = [];
+    for (const entry of this.hudZoneEntries(HudZone.BOTTOM)) {
+      const pill: CamPill | undefined = entry.pill;
+      if (pill === undefined || pill === CamPill.LENS) {
+        continue;
+      }
+      if (pill === CamPill.ECHO || pill === CamPill.DENOISE) {
+        out.push(this.hudPillModel(pill));
+      }
+    }
+    if (HudItems.isOn(this.hudItemsMask, HudItem.BITRATE)) {
+      out.push(new HudChipModel(HudEntry.ofItem(HudItem.BITRATE).id, this.hudBitrateText(), '码率',
+        false, this.cameraStarted, true));
+    }
+    return out;
+  }
+
+  private hudLensMain(): string {
+    return this.lensLabel;
+  }
+
+  /** 条目 id → 动作（`P<n>` = 控件，`H<n>` = 读数） */
+  private onHudEntryTap(id: string): void {
+    const entry: HudEntry | undefined = HudEntry.fromId(id);
+    if (entry === undefined) {
+      return;
+    }
+    const pill: CamPill | undefined = entry.pill;
+    if (pill !== undefined) {
+      this.onHudPillTap(pill, id);
+      return;
+    }
+    const item: HudItem | undefined = entry.item;
+    if (item === undefined) {
+      return;
+    }
+    const name: string = item === HudItem.SHUTTER ? 'shutter'
+      : (item === HudItem.FPS ? 'fps' : (item === HudItem.ISO ? 'iso'
+        : (item === HudItem.EV ? 'ev' : (item === HudItem.WB ? 'wb'
+          : (item === HudItem.ZOOM ? 'zoom' : 'bitrate')))));
+    this.openPill(name, id);
+  }
+
+  private onHudPillTap(pill: CamPill, id: string): void {
+    if (pill === CamPill.LEVEL || pill === CamPill.VOLUME) {
+      return; // 水平仪自己处理点按（气泡/数值切换）；音量表纯读数
+    }
+    if (pill === CamPill.BT) {
+      if (!this.recording && !this.stopPending) {
+        this.getUIContext().getRouter().pushUrl({ url: 'pages/BtPanel' }).catch((e: Object): void => {
+          this.message = `打开音频面板失败: ${e}`;
+        });
+      }
+      return;
+    }
+    if (pill === CamPill.CURVE) {
+      this.openCurveEditor();
+      return;
+    }
+    if (pill === CamPill.GLOW) {
+      this.openGlow();
+      return;
+    }
+    if (pill === CamPill.TONE) {
+      this.openTone();
+      return;
+    }
+    if (pill === CamPill.ECHO) {
+      this.openEcho();
+      return;
+    }
+    if (pill === CamPill.REFLINE) {
+      this.openPill('refline', id);
+      return;
+    }
+    if (pill === CamPill.MONITOR) {
+      this.openPill('monitor', id);
+      return;
+    }
+    if (pill === CamPill.LENS) {
+      this.openPill('lens', id);
+      return;
+    }
+    if (pill === CamPill.SIZE) {
+      this.openPill('size', id);
+      return;
+    }
+    if (pill === CamPill.STORAGE) {
+      this.openPill('storage', id);
+      return;
+    }
+    if (pill === CamPill.STAB) {
+      this.openPill('stab', id);
+      return;
+    }
+    if (pill === CamPill.DENOISE) {
+      this.openPill('denoise', id);
+      return;
+    }
+    if (pill === CamPill.FLASH) {
+      this.openPill('flash', id);
+      return;
+    }
+    if (pill === CamPill.ZOOM) {
+      this.openPill('zoom', id);
+      return;
+    }
+    if (pill === CamPill.FOCUS) {
+      this.openPill('focus', id);
+    }
+  }
+
+  private onHudEntryLongPress(id: string): void {
+    const entry: HudEntry | undefined = HudEntry.fromId(id);
+    if (entry !== undefined && entry.pill === CamPill.LENS) {
+      this.openPill('lens', id);
+    }
+  }
+
+  // ---- 五容器几何（全部吃实测尺寸；竖横屏同一模型）----
+
+  private hudTopX(): number {
+    return this.safeLeft + Hzt.EDGE_PAD;
+  }
+
+  private hudTopY(): number {
+    return this.safeTop + Hzt.TOP_TOP_PAD;
+  }
+
+  private hudChromeRowWidth(): number {
+    return Hzt.CHROME_ICON * 3 + Hzt.CHROME_GAP * 2 + Hzt.DOCK_PAD_H * 2;
+  }
+
+  private hudChromeX(): number {
+    return this.winWvp - this.safeRight - Hzt.EDGE_PAD - this.hudChromeRowWidth();
+  }
+
+  private hudBandTop(): number {
+    // 顶栏带高 = 与右端固定件同高的那一排（44dp 兜底）；只量到 26dp 的元信息壳会让竖 Dock 上移
+    const h: number = Math.max(Hzt.TOP_BAR_FALLBACK, this.hudTopH);
+    return this.safeTop + h;
+  }
+
+  /** 竖 Dock 可用带高（超出时容器内纵向滚动，上游同口径） */
+  private hudDockBandHeight(): number {
+    return Math.max(80, this.winHvp - this.safeBottom - this.hudBandTop());
+  }
+
+  private hudLeftDockX(): number {
+    return this.safeLeft + Hzt.EDGE_PAD;
+  }
+
+  private hudLeftDockY(): number {
+    const top: number = this.hudBandTop();
+    const bottom: number = this.winHvp - this.safeBottom;
+    const avail: number = Math.max(0, bottom - top);
+    const h: number = Math.min(this.hudDockLeftH, avail);
+    return top + Math.max(0, (avail - h) / 2);
+  }
+
+  private hudRightDockX(): number {
+    const w: number = this.hudDockRightW > 0 ? this.hudDockRightW : 96;
+    return this.winWvp - this.safeRight - Hzt.EDGE_PAD - w;
+  }
+
+  private hudRightDockY(): number {
+    return this.hudBandTop();
+  }
+
+  private hudReadoutX(): number {
+    const w: number = this.hudReadoutW > 0 ? this.hudReadoutW : 200;
+    return this.winWvp - this.safeRight - Hzt.EDGE_PAD - w;
+  }
+
+  private hudReadoutY(): number {
+    const bottom: number = this.winHvp - this.safeBottom - this.hudReadoutPlan().bottomAvoidDp;
+    return bottom - this.hudReadoutH;
+  }
+
+  private hudBottomX(): number {
+    const w: number = this.hudBottomW > 0 ? this.hudBottomW : Hzt.DOCK_WIDTH_FALLBACK;
+    return Math.max(Hzt.EDGE_PAD + this.safeLeft, (this.winWvp - w) / 2);
+  }
+
+  private hudBottomY(): number {
+    const h: number = this.hudBottomH > 0 ? this.hudBottomH : Hzt.DOCK_HEIGHT_FALLBACK;
+    return this.winHvp - this.safeBottom - Hzt.DOCK_OUTER_PAD_V - h;
+  }
+
+  /** 伴随带 x：贴 Dock 左缘外 8dp；越左缘就上移一整条 Dock 带（上游三档退让） */
+  private hudBandX(): number {
+    const dockLeft: number = this.hudBottomX();
+    const wanted: number = dockLeft - Hzt.BAND_GAP - this.hudBandW;
+    return wanted >= Hzt.EDGE_PAD + this.safeLeft ? wanted : Hzt.EDGE_PAD + this.safeLeft;
+  }
+
+  private hudBandY(): number {
+    const dockLeft: number = this.hudBottomX();
+    const wanted: number = this.hudBandX();
+    if (wanted + this.hudBandW > dockLeft) {
+      // 贴左缘仍压到 Dock：整条上移「Dock 带高 + 8dp」
+      return this.hudBottomY() - Hzt.BAND_GAP - this.hudBandH;
+    }
+    return this.hudBottomY() + (this.hudBottomH > 0 ? this.hudBottomH : Hzt.DOCK_HEIGHT_FALLBACK)
+      - this.hudBandH;
+  }
+
+  private hudElapsedText(): string {
+    return formatElapsed(this.elapsedMs);
+  }
+
+  /** 水平仪 + 音量表并排（一格）：两件都无弹层，整格只做读数 */
+  @Builder
+  hudLevelVolumeCell() {
+    Row({ space: 4 }) {
+      AttitudeMeter({
+        roll: this.levelRoll,
+        pitch: this.levelPitch,
+        isLevel: this.levelIsLevel,
+        bare: true
+      })
+      this.hudVolumeMeter()
+    }
+    .alignItems(VerticalAlign.Center)
+  }
+
+  /** 音量表：6 格竖向 LED（16×5、圆角 2、间距 4；顶格红/次格橙/其余强调蓝，未亮描边色） */
+  @Builder
+  hudVolumeMeter() {
+    Column({ space: 4 }) {
+      ForEach([6, 5, 4, 3, 2, 1], (slot: number): void => {
+        Column()
+          .width(16)
+          .height(5)
+          .borderRadius(2)
+          .backgroundColor(this.audioLevelSampled && this.hudVolumeLitCount() >= slot
+            ? (slot === 6 ? HudColor.RECORD_DOT : (slot === 5 ? HudColor.WARN : PageColor.ACCENT_BLUE))
+            : '#33FFFFFF')
+      }, (slot: number): string => `${slot}|${this.audioLevelSampled ? this.hudVolumeLitCount() : 0}`)
+    }
+    .padding({ top: 1, bottom: 1 })
+  }
+
+  private hudVolumeLitCount(): number {
+    if (!this.audioLevelSampled) {
+      return 0;
+    }
+    const pct: number = Math.max(0, Math.min(100, this.audioLevelPct));
+    return Math.round(pct / 100 * 6);
+  }
+
+  /** Dock 特殊件注入（水平仪/音量/音频）：Dock 组件的 BuilderParam */
+  @Builder
+  hudDockSpecial(kind: string, id: string) {
+    if (kind === 'levelvolume') {
+      this.hudLevelVolumeCell()
+    } else if (kind === 'level') {
+      AttitudeMeter({
+        roll: this.levelRoll,
+        pitch: this.levelPitch,
+        isLevel: this.levelIsLevel,
+        bare: true
+      })
+    } else if (kind === 'volume') {
+      this.hudVolumeMeter()
+    } else {
+      HudChip({
+        main: '音频',
+        padH: Hzt.CHIP_PAD_H_DOCK,
+        chipEnabled: this.cameraStarted,
+        onTap: (): void => {
+          this.onHudEntryTap(id);
+        }
+      })
+    }
+  }
+
+  // ---- 五容器弹层的数据面（镜头/画幅/变焦/防抖/参考线/监看/空间）----
+
+  private lensOptions(): Array<PillOption> {
+    const out: Array<PillOption> = [];
+    for (let i: number = 0; i < this.lenses.length; i++) {
+      const slot: LensSlot = this.lenses[i];
+      const mm: string = slot.eqFocal > 0 ? ` ${Math.round(slot.eqFocal)}mm` : '';
+      out.push(new PillOption(i, `${this.lensName(slot)}${mm}`, !this.recording && !this.stopPending));
+    }
+    return out;
+  }
+
+  private lensSelectedIndex(): number {
+    for (let i: number = 0; i < this.lenses.length; i++) {
+      if (this.lenses[i].key === this.lensKey) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  /** 镜头面板选档（与 Dock 循环同一落盘/重开链；显式选择永久关闭能力协商默认） */
+  private pickLensIndex(index: number): void {
+    if (this.recording || this.stopPending || this.startingCamera ||
+      index < 0 || index >= this.lenses.length) {
+      return;
+    }
+    const slot: LensSlot = this.lenses[index];
+    if (slot.key === this.lensKey) {
+      this.closePill();
+      return;
+    }
+    this.lensKey = slot.key;
+    this.lensLabel = this.lensName(slot);
+    this.settings.lensUserPicked = true;
+    this.settings.lensKey = this.lensKey;
+    this.persistSettings();
+    this.syncParamLabels();
+    this.closePill();
+    this.engine.stop().then((): void => {
+      this.cameraStarted = false;
+      this.tryStartCamera();
+    });
+  }
+
+  /** 画幅候选：预览表去重 + 按像素量降序（与 Android SIZE 面板同语义） */
+  private sizeCandidates(): Array<Size> {
+    const out: Array<Size> = [];
+    const seen: Set<string> = new Set<string>();
+    for (const s of this.engine.supportedPreviewSizes()) {
+      if (!(s.width > 0) || !(s.height > 0)) {
+        continue;
+      }
+      const key: string = `${s.width}x${s.height}`;
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      out.push(new Size(s.width, s.height));
+    }
+    out.sort((a: Size, b: Size): number => b.width * b.height - a.width * a.height);
+    return out;
+  }
+
+  private sizeOptions(): Array<PillOption> {
+    const out: Array<PillOption> = [];
+    const sizes: Array<Size> = this.sizeCandidates();
+    for (let i: number = 0; i < sizes.length; i++) {
+      out.push(new PillOption(i, sizePillText(sizes[i].width, sizes[i].height),
+        !this.recording && !this.stopPending));
+    }
+    return out;
+  }
+
+  private sizeSelectedIndex(): number {
+    const sizes: Array<Size> = this.sizeCandidates();
+    for (let i: number = 0; i < sizes.length; i++) {
+      if (sizes[i].width === this.sizeNow.width && sizes[i].height === this.sizeNow.height) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  private pickSizeIndex(index: number): void {
+    if (this.recording || this.stopPending || this.startingCamera) {
+      return;
+    }
+    const sizes: Array<Size> = this.sizeCandidates();
+    if (index < 0 || index >= sizes.length) {
+      return;
+    }
+    const s: Size = sizes[index];
+    this.settings.sizeW = s.width;
+    this.settings.sizeH = s.height;
+    this.sizeLabel = sizeTierShort(s.width, s.height);
+    // 尺寸单一真源：settings 是起镜 want 的输入，同时写总线 requestSize 供持久化/能力表同源
+    this.params.requestSize(s);
+    this.sizeNow = s;
+    this.persistSettings();
+    this.flushParamsNow();
+    this.syncParamLabels();
+    this.closePill();
+    this.restartCamera();
+  }
+
+  private zoomHi(): number {
+    const r: RangeF | undefined = this.ability === undefined ? undefined : this.ability.zoomRatioRange;
+    if (r !== undefined && Number.isFinite(r.hi) && r.hi > 1) {
+      return r.hi;
+    }
+    return 8;
+  }
+
+  /** 变焦滑杆逐帧：下发实际值并写回总线（唯一真源；失败静默保持旧值） */
+  private applyZoomValue(v: number): void {
+    if (!this.cameraStarted) {
+      return;
+    }
+    const actual: number = this.engine.applyZoom(v);
+    if (actual > 0) {
+      this.params.zoom.value = ParamState.of(actual);
+      this.zoomIndex = this.nearestZoomIndex(actual);
+      this.syncParamLabels();
+      this.flushParamsDeferred();
+    }
+  }
+
+  private stabOptions(): Array<PillOption> {
+    const ois: boolean = this.ability !== undefined && this.ability.oisAvailable;
+    return [
+      new PillOption(Stabilize.OFF as number, '关', true),
+      new PillOption(Stabilize.OIS as number, 'OIS', ois),
+      // PhotoSession 拿不到 EIS（d.ts：仅 VideoSession 有 isVideoStabilizationModeSupported）
+      new PillOption(Stabilize.EIS as number, 'EIS', false),
+      new PillOption(Stabilize.OIS_EIS as number, 'OIS+EIS', false)
+    ];
+  }
+
+  private pickStabilize(mode: number): void {
+    this.params.stabilize.value = mode as Stabilize;
+    this.applyParamsFromPills();
+    this.closePill();
+  }
+
+  private monitorOptions(): Array<PillOption> {
+    return [
+      new PillOption(FrameEffect.NONE as number, '无效果', true),
+      new PillOption(FrameEffect.ZEBRA as number, '斑马纹', true),
+      new PillOption(FrameEffect.PEAKING as number, '峰值对焦', true)
+    ];
+  }
+
+  /** 监看档切换（效果槽 + settings 落盘 + 即时下发；录制中仍可切，与上游一致） */
+  private pickMonitor(effect: number): void {
+    this.effectIndex = effect === FrameEffect.ZEBRA as number ? 2
+      : (effect === FrameEffect.PEAKING as number ? 3 : 0);
+    this.settings.effect = this.effectIndex;
+    this.persistSettings();
+    this.applyEffect();
+    this.syncParamLabels();
+  }
+
+  /** 监看四参数（斑马阈值/密度、峰值强度/颜色）：滑杆/选项共用唯一写入口 */
+  private applyMonitorParams(): void {
+    const lib: GlLibApi | undefined = this.glLib;
+    if (lib === undefined) {
+      return;
+    }
+    try {
+      lib.setZebraParams(this.settings.zebraThresholdPct / 100, this.settings.zebraDensity);
+      lib.setPeakingParams(this.settings.peakingStrengthPct / 100, this.settings.peakingColor);
+    } catch (e) {
+      Diag.w(WOTA_RECORD_TAG, `monitor params failed: ${e}`);
+    }
+    this.persistSettings();
+  }
+
+  private peakingColorOptions(): Array<PillOption> {
+    const labels: Array<string> = ['白', '绿', '蓝', '橙', '红'];
+    const out: Array<PillOption> = [];
+    for (let i: number = 0; i < labels.length; i++) {
+      out.push(new PillOption(i, labels[i], true));
+    }
+    return out;
+  }
+
+  /** 等距刻度梯（连续滑杆必须给梯；梯不足 2 点会被 PillSlider 判禁用） */
+  private ladderOf(lo: number, hi: number, step: number): Array<number> {
+    const out: Array<number> = [];
+    if (!(step > 0) || !(hi >= lo)) {
+      return out;
+    }
+    const n: number = Math.floor((hi - lo) / step + 1e-6);
+    for (let i: number = 0; i <= n; i++) {
+      out.push(Number((lo + i * step).toFixed(3)));
+    }
+    return out;
+  }
+
+  private refLineTypes(): Array<RefLineEntry> {
+    return RefLine.all();
+  }
+
+  private refLineTypeOn(type: RefLineType): boolean {
+    if (type === RefLineType.GRID_3X3) {
+      return this.gridOn;
+    }
+    return RefLine.isOn(this.refMask, type);
+  }
+
+  /** 参考线多选：网格归 gridOn（旧三分法开关），其余走 default_ref_lines 掩码 */
+  private toggleRefLineType(type: RefLineType): void {
+    if (type === RefLineType.GRID_3X3) {
+      this.toggleGrid();
+      this.syncParamLabels();
+      return;
+    }
+    this.settings.refLines = RefLine.toggle(this.settings.refLines, type);
+    this.refMask = this.settings.refLines;
+    this.persistSettings();
+    this.syncParamLabels();
+  }
+
+  private storagePanelText(): string {
+    const remain: string = recordRemainSecOf(this.freeMb, this.hudBitrateBps()) < 0
+      ? '—' : recordRemainText(recordRemainSecOf(this.freeMb, this.hudBitrateBps()));
+    return `剩余空间 ${this.freeMb >= 0 ? freeSpaceShort(this.freeMb) : '—'}\n` +
+      `按当前码率约可录 ${remain}`;
+  }
+
+  /**
+   * 毛玻璃底板同步（2026-11-25）：五容器里有实底的三块（左/右 Dock、底栏）按实测窗口矩形推给 native；
+   * native 只在底板区域内叠加模糊，**主预览永远清晰**（旧实现整屏替换成 1/4 分辨率霜 RT）。
+   * 只在变化时下发；关掉霜即清空。
+   */
+  private syncFrostBoards(): void {
+    const lib: GlLibApi | undefined = this.glLib;
+    if (lib === undefined) {
+      return;
+    }
+    const now: number = Date.now();
+    if (now - this.lastFrostBoardMs < 500) {
+      return;
+    }
+    this.lastFrostBoardMs = now;
+    if (!this.settings.frostBlur) {
+      if (this.frostBoardsSpec !== '') {
+        this.frostBoardsSpec = '';
+        try {
+          lib.setFrostBoards('');
+        } catch (e) {
+        }
+      }
+      return;
+    }
+    let density: number = 1;
+    try {
+      const d: display.Display = display.getDefaultDisplaySync();
+      density = d.densityPixels > 0 ? d.densityPixels : 1;
+    } catch (e) {
+      density = 1;
+    }
+    const parts: Array<string> = [];
+    const addBoard = (id: string, radiusDp: number): void => {
+      try {
+        const info = this.getUIContext().getComponentUtils().getRectangleById(id);
+        const w: number = info.size.width;
+        const h: number = info.size.height;
+        if (!(w > 2) || !(h > 2)) {
+          return;
+        }
+        const l: number = Math.round(info.windowOffset.x);
+        const t: number = Math.round(info.windowOffset.y);
+        parts.push(`${l},${t},${Math.round(info.windowOffset.x + w)},${Math.round(info.windowOffset.y + h)},${Math.round(radiusDp * density)}`);
+      } catch (e) {
+      }
+    };
+    addBoard('hud_board_left', 14);
+    addBoard('hud_board_right', 14);
+    addBoard('hud_board_bottom', 30);
+    const spec: string = parts.join(';');
+    if (spec !== this.frostBoardsSpec) {
+      this.frostBoardsSpec = spec;
+      try {
+        lib.setFrostBoards(spec);
+      } catch (e) {
+        Diag.w(WOTA_RECORD_TAG, `setFrostBoards failed: ${e}`);
+      }
+    }
+  }
+
   private onDockTap(key: string): void {
     if (key === 'lens') {
       this.cycleLens();
@@ -3459,908 +4404,13 @@ struct CameraPage {
       .height('100%')
       .hitTestBehavior(HitTestMode.None)
 
-      // ---------- 姿态仪（水平仪/俯仰仪）：顶栏下方的右上角浮层，点按切换气泡/数值
-      // 真机取证修正（2026-10-26）：对齐用 Stack 的 alignContent（Row 上 .align() 无效，浮层被
-      // 页面 Stack 按 Center 落到屏幕中部）；包装层自身 hitTest None 不拦触摸，子层点按保留。
-      if (this.levelOn && this.levelAvailable) {
-        Stack({ alignContent: Alignment.TopEnd }) {
-          AttitudeMeter({
-            roll: this.levelRoll,
-            pitch: this.levelPitch,
-            isLevel: this.levelIsLevel
-          })
-        }
-        .width('100%')
-        .height('100%')
-        .hitTestBehavior(HitTestMode.None)
-        .padding({
-          right: HudSpec.SAFE_MARGIN,
-          top: this.safeTop + HudSpec.TOP_BAR_HEIGHT + HudSpace.M
-        })
-        // 横屏姿态仪收进右侧「水平仪 + 对焦」竖排容器（见下方横屏 HUD），这里让位
-        .visibility(this.isLandscape ? Visibility.None : Visibility.Visible)
-      }
-
-      // 竖屏 T31 列整段包进方向闸（块内缩进保持原样：vis-align 测试按源码缩进钉右上双圆钮，不许重排）
-      if (!this.isLandscape) {
-      Column() {
-        // 顶部组吃剩余高度：空间不足时收缩并裁切（信息让位），底部录制簇保持自然高度、
-        // 永不挤出屏幕——旧结构「固定顶栏+Blank+固定底栏」在告警/满读数/大字号同场时
-        // 会把最后一个孩子（快门）顶出屏外（真机「录制键超出画面」根因）。
-        Column() {
-        // ---------- 顶栏：固定两行读数（镜头/画幅/电量/空间 + 时长）+ 右侧 48vp 深色入口胶囊
-        Row({ space: HudSpace.M }) {
-          Column({ space: HudSpace.XS }) {
-            // 两行读数直接内联（不用按值 @Builder：@Builder 值参数会在首帧冻结，不随 @State 刷新）
-            Row({ space: HudSpace.S }) {
-              ForEach(HudSpec.HUD_ROW1, (key: string): void => {
-                Column({ space: 1 }) {
-                  Text(HudSpec.rowLabelOf(key))
-                    .fontSize(HudType.LABEL)
-                    .fontColor(HudColor.TEXT_TERTIARY)
-                    .maxLines(1)
-                  Text(this.readoutText(key))
-                    .fontSize(HudType.VALUE)
-                    .fontColor(HudColor.TEXT_PRIMARY)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                }
-                .layoutWeight(1)
-                .alignItems(HorizontalAlign.Start)
-              }, (key: string): string => key)
-            }
-            .width('100%')
-            Row({ space: HudSpace.S }) {
-              ForEach(HudSpec.HUD_ROW2, (key: string): void => {
-                Column({ space: 1 }) {
-                  Text(HudSpec.rowLabelOf(key))
-                    .fontSize(HudType.LABEL)
-                    .fontColor(HudColor.TEXT_TERTIARY)
-                    .maxLines(1)
-                  // J3a：快门/ISO/EV/WB 迁入下方读数条，固定行只留时长（readoutText 兜底分支）
-                  Text(this.readoutText(key))
-                    .fontSize(HudType.VALUE)
-                    .fontColor(key === 'duration' && this.recording
-                      ? HudColor.DANGER : HudColor.TEXT_PRIMARY)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                }
-                .layoutWeight(1)
-                .alignItems(HorizontalAlign.Start)
-              }, (key: string): string => key)
-            }
-            .width('100%')
-          }
-          .layoutWeight(1)
-          .alignItems(HorizontalAlign.Start)
-
-          // VIS 批：右上入口改圆形描边单字钮（对齐安卓取景页右上双圆钮的信息架构；
-          // 承载语言为鸿蒙描边圆钮 + 令牌色板）。
-          // 回归修复：竖屏此前没有曲线入口（横屏左侧 float 有 RGB 曲线）——右起第三枚「曲」补上，
-          // 横排三枚 40vp（3×40 + 2×6 = 132）不压顶栏两行读数，录制中也可开（曲线/LUT 上传与录制无冲突）。
-          Row({ space: HudSpace.S }) {
-            Text('分')
-              .fontSize(HudType.VALUE)
-              .fontColor(HudColor.TEXT_PRIMARY)
-              .width(40)
-              .height(40)
-              .borderRadius(20)
-              .backgroundColor(this.splitOn ? PageColor.ACCENT_BLUE : HudColor.PILL_BG)
-              .border({ width: 1, color: HudColor.DIVIDER })
-              .textAlign(TextAlign.Center)
-              .accessibilityText('分屏')
-              .onClick((): void => {
-                this.toggleSplit();
-              })
-            Text('位')
-              .fontSize(HudType.VALUE)
-              .fontColor(HudColor.TEXT_PRIMARY)
-              .width(40)
-              .height(40)
-              .borderRadius(20)
-              .backgroundColor(this.markerPanelOpen ? PageColor.ACCENT_BLUE : HudColor.PILL_BG)
-              .border({ width: 1, color: HudColor.DIVIDER })
-              .textAlign(TextAlign.Center)
-              .accessibilityText('站位线')
-              .id(MARKER_BTN_ID)
-              .onClick((): void => {
-                this.toggleMarkerPanel();
-              })
-              .gesture(
-                LongPressGesture({ repeat: false, duration: 500 })
-                  .onAction((): void => {
-                    this.openMarkerColor();
-                  })
-              )
-            Text('曲')
-              .fontSize(HudType.VALUE)
-              .fontColor(HudColor.TEXT_PRIMARY)
-              .width(40)
-              .height(40)
-              .borderRadius(20)
-              .backgroundColor(HudColor.PILL_BG)
-              .border({ width: 1, color: HudColor.DIVIDER })
-              .textAlign(TextAlign.Center)
-              .accessibilityText('RGB 曲线')
-              .id(PILL_CURVE_ID)
-              .onClick((): void => {
-                this.openCurveEditor();
-              })
-            Text('设')
-              .fontSize(HudType.VALUE)
-              .fontColor(!this.recording && !this.stopPending ? HudColor.TEXT_PRIMARY : HudColor.TEXT_DISABLED)
-              .width(40)
-              .height(40)
-              .borderRadius(20)
-              .backgroundColor(HudColor.PILL_BG)
-              .border({ width: 1, color: HudColor.DIVIDER })
-              .textAlign(TextAlign.Center)
-              .accessibilityText('设置')
-              .onClick((): void => {
-                if (!this.recording && !this.stopPending) {
-                  this.getUIContext().getRouter().pushUrl({ url: 'pages/Settings' });
-                }
-              })
-            Text('库')
-              .fontSize(HudType.VALUE)
-              .fontColor(!this.recording && !this.stopPending ? HudColor.TEXT_PRIMARY : HudColor.TEXT_DISABLED)
-              .width(40)
-              .height(40)
-              .borderRadius(20)
-              .backgroundColor(HudColor.PILL_BG)
-              .border({ width: 1, color: HudColor.DIVIDER })
-              .textAlign(TextAlign.Center)
-              .accessibilityText('媒体库')
-              .onClick((): void => {
-                if (!this.recording && !this.stopPending) {
-                  this.getUIContext().getRouter().pushUrl({ url: 'pages/Gallery' });
-                }
-              })
-          }
-          .width(224)
-        }
-        .width('100%')
-        .height(HudSpec.TOP_BAR_HEIGHT + this.safeTop)
-        .alignItems(VerticalAlign.Top)
-        .padding({
-          left: HudSpec.SAFE_MARGIN,
-          right: HudSpec.SAFE_MARGIN,
-          top: this.safeTop + HudSpace.S
-        })
-
-        // ---------- 运行时告警三行（上游 91e6353+36917e5）：状态行排在读数条之上，
-        // WARN 色小字；换段预提示只在录制在场时有意义（与上游 segNearCap && recording 同闸）
-        if (this.lowFpsNote !== '' || (this.segNearCap && this.recording) || this.approxManual) {
-          Column({ space: 2 }) {
-            if (this.lowFpsNote !== '') {
-              Text(this.lowFpsNote)
-                .fontSize(HudType.LABEL)
-                .fontColor(HudColor.WARN)
-                .maxLines(2)
-            }
-            if (this.segNearCap && this.recording) {
-              Text('接近单段大小上限，即将自动换段写入新文件')
-                .fontSize(HudType.LABEL)
-                .fontColor(HudColor.WARN)
-                .maxLines(1)
-            }
-            if (this.approxManual) {
-              Text('当前帧率档为本机近似档：暗光下实际帧率可能低于所选值')
-                .fontSize(HudType.LABEL)
-                .fontColor(HudColor.WARN)
-                .maxLines(1)
-            }
-          }
-          .width('100%')
-          .alignItems(HorizontalAlign.Start)
-          .padding({
-            left: HudSpec.SAFE_MARGIN,
-            right: HudSpec.SAFE_MARGIN,
-            top: HudSpace.XS
-          })
-        }
-
-        // ---------- 读数条（J3a：hud_items 位掩码驱动；**临时落位**在固定两行之下，J3b 挪进 READOUT
-        // zone 并换 planReadoutRow 的同行裁决）。条目/分组/换行档全在 hudReadoutRowGroups()（J1/J2 算式）；
-        // 掩码 0（设置页全部取消）整条不渲染。默认档少显 EV/WB 是与上游 DEFAULT_MASK 对齐的故意行为。
-        if (this.hudItemsMask !== 0) {
-          Column() {
-            Column({ space: HUD_ROW_GAP_DP }) {
-              ForEach(this.hudReadoutRowGroups(), (row: Array<HudEntry>): void => {
-                Row({ space: HUD_ROW_GAP_DP }) {
-                  ForEach(row, (entry: HudEntry): void => {
-                    Column({ space: 1 }) {
-                      Text(this.hudStripLabel(entry))
-                        .fontSize(HudType.LABEL)
-                        .fontColor(HudColor.TEXT_TERTIARY)
-                        .maxLines(1)
-                      Text(this.hudStripValue(entry))
-                        .fontSize(HudType.VALUE)
-                        .fontColor(HudColor.TEXT_PRIMARY)
-                        .maxLines(1)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    }
-                    .layoutWeight(1)
-                    .alignItems(HorizontalAlign.Start)
-                  }, (entry: HudEntry): string => entry.id)
-                }
-                .width('100%')
-              }, (row: Array<HudEntry>): string => {
-                // 行 key = 行内条目 id 串（mask 或换行档变化 → 分组变化 → 重建行）
-                let key: string = '';
-                for (const entry of row) {
-                  key += (key === '' ? '' : ',') + entry.id;
-                }
-                return key;
-              })
-            }
-            .width('100%')
-            .onAreaChange((_old: Area, area: Area): void => {
-              // 实测宽接管首帧的屏幕宽兜底（J1 宽度账：可用宽必须与换行档同一份实测）
-              const w: number = area.width as number;
-              if (w > 0 && Math.abs(w - this.hudStripWidthVp) > 0.5) {
-                this.hudStripWidthVp = w;
-              }
-            })
-          }
-          .width('100%')
-          .padding({
-            left: HudSpec.SAFE_MARGIN,
-            right: HudSpec.SAFE_MARGIN,
-            top: HudSpace.XS
-          })
-        }
-
-        // ---------- 等号档实测读数行（r42）：与读数条同位独立一行；手动 AE 且实发在场才渲染。
-        // 上游钉在「预览：<档位>」DisplayScaleReadout 正下方；本侧无该行，落读数条之下同语义位
-        if (this.expTelemetryText !== '') {
-          Text(this.expTelemetryText)
-            .fontSize(HudType.LABEL)
-            .fontColor(HudColor.TEXT_TERTIARY)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .width('100%')
-            .padding({
-              left: HudSpec.SAFE_MARGIN,
-              right: HudSpec.SAFE_MARGIN,
-              top: HudSpace.XS
-            })
-        }
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .clip(true)
-        .alignItems(HorizontalAlign.Start)
-        .justifyContent(FlexAlign.Start)
-
-        // ---------- 底栏：状态提示 + 两行主胶囊 + 码率/快门
-        Column({ space: HudSpace.S }) {
-          if (this.permissionGranted === false) {
-            Button(this.permissionRequesting ? '请求权限中…' : '相机权限被拒绝，点按重试')
-              .fontSize(HudType.VALUE)
-              .fontColor(HudColor.TEXT_PRIMARY)
-              .height(HudTouch.BUTTON_HEIGHT)
-              .borderRadius(HudShape.PILL_RADIUS)
-              .backgroundColor(HudColor.PILL_BG_ACTIVE)
-              .enabled(!this.permissionRequesting)
-              .onClick((): void => {
-                this.ensureCameraPermission();
-              })
-          }
-          if (this.message !== '') {
-            Text(this.message)
-              .fontSize(HudType.CAPTION)
-              .fontColor(HudColor.WARN)
-              .maxLines(2)
-              .textAlign(TextAlign.Center)
-              .width('100%')
-          }
-          if (!this.cameraStarted && this.permissionGranted && !this.loading) {
-            Button(this.startingCamera ? '启动中…' : '重试相机')
-              .fontSize(HudType.VALUE)
-              .fontColor(HudColor.TEXT_PRIMARY)
-              .height(HudTouch.BUTTON_HEIGHT)
-              .borderRadius(HudShape.PILL_RADIUS)
-              .backgroundColor(HudColor.PILL_BG_ACTIVE)
-              .enabled(!this.startingCamera)
-              .onClick((): void => {
-                this.retryCamera();
-              })
-          }
-          if (this.isLandscape) {
-            // 横屏 Dock 改为根 Stack 底部右侧浮层（见下方「横屏 Dock 浮层」）：
-            // 不参与 HUD 纵向流式布局——首版流式实测被顶部读数挤到屏外（快门出屏）。
-          } else {
-            // 竖屏（T31 布局 + 2026-10-28 闪光入行）：第一行 4 颗、第二行 6 颗（均分宽度、48vp；无横向 Scroll）。
-            // HudPill 是 @Component+@Prop：父 @State 变即刷新（旧 @Builder 值参数会冻结）
-            Row({ space: HudSpace.S }) {
-              ForEach(HudSpec.DOCK_ROW1, (key: string): void => {
-                // 外层 Row 拿 layoutWeight（4 等分）与锚点 id（量框定位弹层用）；内层胶囊铺满
-                Row() {
-                  HudPill({
-                    label: this.dockValue(key),
-                    secondary: this.dockLabelName(key),
-                    pillEnabled: this.dockEnabled(key),
-                    active: false,
-                    onTap: (): void => {
-                      this.onDockTap(key);
-                    }
-                  })
-                }
-                .layoutWeight(1)
-                .id(`pill_${key}`)
-              }, (key: string): string => key)
-            }
-            .width('100%')
-            Row({ space: HudSpace.S }) {
-              ForEach(this.dockRow2Keys, (key: string): void => {
-                Row() {
-                  HudPill({
-                    label: this.dockValue(key),
-                    secondary: this.dockLabelName(key),
-                    pillEnabled: this.dockEnabled(key),
-                    active: false,
-                    onTap: (): void => {
-                      this.onDockTap(key);
-                    }
-                  })
-                }
-                .layoutWeight(1)
-                // 闪光不被 engine 支持时保留禁用观感（仍可点出一句提示）
-                .opacity(key === 'flash' && this.flashUnsupported ? 0.55 : 1)
-                .id(`pill_${key}`)
-              }, (key: string): string => key)
-            }
-            .width('100%')
-
-            // 圆形快门（居中）；左端码率胶囊（替代已移除的旧入口）、右侧对称占位
-            Stack({ alignContent: Alignment.Center }) {
-              Row() {
-                Row() {
-                  HudPill({
-                    label: this.bitratePillLabel(),
-                    pillEnabled: this.cameraStarted,
-                    active: false,
-                    onTap: (): void => {
-                      this.openPill('bitrate', PILL_BITRATE_ID);
-                    }
-                  })
-                }
-                .width(76)
-                .id(PILL_BITRATE_ID)
-                Blank()
-                // 右侧占位与左侧码率胶囊同宽，快门保持屏幕中线
-                Row().width(76)
-              }
-              .width('100%')
-
-              Stack() {
-                // 外环（72vp 白环）
-                Column()
-                  .width(HudTouch.SHUTTER)
-                  .height(HudTouch.SHUTTER)
-                  .borderRadius(HudTouch.SHUTTER / 2)
-                  .border({ width: 3, color: HudColor.RECORD_RING })
-                  .backgroundColor(HudColor.SCRIM_TRANSLUCENT)
-                // 内芯：72vp 圆外 44vp 红点；录制中 24vp 红方块；收尾中灰显
-                Column()
-                  .width(this.recording ? HudTouch.SHUTTER_STOP : HudTouch.SHUTTER_INNER)
-                  .height(this.recording ? HudTouch.SHUTTER_STOP : HudTouch.SHUTTER_INNER)
-                  .borderRadius(this.recording ? HudShape.STOP_RADIUS : HudTouch.SHUTTER_INNER / 2)
-                  .backgroundColor(this.stopPending ? HudColor.TEXT_DISABLED
-                    : (this.recording ? HudColor.RECORD_DOT_RECORDING : HudColor.RECORD_DOT))
-              }
-              .width(HudTouch.SHUTTER)
-              .height(HudTouch.SHUTTER)
-              .enabled(!this.stopPending && this.glFatal === '')
-              .accessibilityText(this.recording ? '停止录制' : '开始录制')
-              .onClick((): void => {
-                this.toggleRecord();
-              })
-
-              // 收尾态文案走状态提示行（避免百分比定位叠加层）
-            }
-            .width('100%')
-            .height(HudTouch.SHUTTER)
-          }
-        }
-        .width('100%')
-        .padding({
-          left: HudSpec.SAFE_MARGIN,
-          right: HudSpec.SAFE_MARGIN,
-          bottom: this.safeBottom + HudSpace.S
-        })
-      }
-      .width('100%')
-      .height('100%')
-      .hitTestBehavior(HitTestMode.Transparent)
-      // TFC：点按对焦。挂在 HUD 列（Transparent）上：空白区点击由列消费（onPreviewTap），
-      // 按钮子节点各自消费（内层手势优先，不会双触发）；姿态仪浮层是下层兄弟，同理内层优先。
-      // XComponent(SURFACE) 的 onClick 在模拟器/真机上均不触发（平台行为，登记）——不挂它。
-      // 坐标用 windowX/windowY（窗口 vp），归一化/钳制在 core/FocusTapMath。
-      .onClick((event: ClickEvent): void => {
-        this.onPreviewTap(event.windowX, event.windowY);
-      })
-      .gesture(
-        LongPressGesture({ repeat: false, duration: 500 })
-          .onAction((_e: GestureEvent): void => {
-            this.onPreviewLongPress();
-          })
-      )
-      }
-
-      // ---------- 横屏 HUD（T32 复刻安卓 r03 截图，逐项）
-      // 全屏 Stack 统一承载点按对焦/长按解锁（Transparent + 子钮内层消费，口径同竖屏列）；
-      // 所有控件 .position 贴边浮动，中间画面裸露；屏 816×377vp（2856×1320px @3.5）。
-      if (this.isLandscape) {
-        Stack({ alignContent: Alignment.TopStart }) {
-          // 7. 白色细线安全框（1.5vp，内缩一圈；不参与触摸，压在所有控件之下；
-          //    底边被录制簇/右下读数盖住 = 截图里白框从底部控件背后穿过的观感）
-          Stack() {
-            Column()
-              .width('100%')
-              .height('100%')
-              .border({ width: 1.5, color: HudColor.TEXT_PRIMARY })
-              .opacity(0.85)
-          }
-          .width('100%')
-          .height('100%')
-          .padding({
-            left: this.landFrameSide(),
-            right: this.landFrameSide(),
-            top: this.landFrameTop(),
-            bottom: this.landFrameBottom()
-          })
-          .hitTestBehavior(HitTestMode.None)
-
-          // 1. 左上：分辨率胶囊（1920x1080 16:9，点按循环画幅）+ 下方红字「预览：原片」
-          Column({ space: HudSpace.XS }) {
-            Button() {
-              Text(this.resolutionLabel())
-                .fontSize(HudType.VALUE)
-                .fontColor(HudColor.TEXT_PRIMARY)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-            }
-            .type(ButtonType.Normal)
-            .width(150)
-            .height(30)
-            .borderRadius(15)
-            .backgroundColor(LAND_PANEL_BG)
-            .padding({ left: 12, right: 12 })
-            .accessibilityText('画幅，点按切换')
-            .id(this.pillAnchorId('size'))
-            .onClick((): void => {
-              this.cycleSize();
-            })
-
-            Text('预览：原片')
-              .fontSize(HudType.LABEL)
-              .fontColor(HudColor.RECORD_DOT)
-              .maxLines(1)
-              .margin({ left: HudSpace.XS })
-          }
-          .alignItems(HorizontalAlign.Start)
-          .position({ x: this.landLeft(), y: this.landTop() })
-
-          // 2. 右上：三颗圆形深色按钮（参考线快切 / HUD 位置编辑 / 设置）
-          //    功能错位修复（2026-10-28）：第一钮原误接「网格」，与左侧圆形网格钮重复；
-          //    按安卓位语义（外框图标）改「参考线」全开/关快切，网格只归左侧圆钮。
-          Row({ space: LAND_ROUND_GAP }) {
-            Button() {
-              Column({ space: 4 }) {
-                Column()
-                  .width(20)
-                  .height(13)
-                  .border({ width: 1.5, color: HudColor.TEXT_PRIMARY })
-                  .borderRadius(1)
-              }
-            }
-            .type(ButtonType.Normal)
-            .width(LAND_ROUND)
-            .height(LAND_ROUND)
-            .borderRadius(LAND_ROUND / 2)
-            // 颜色吃 @State refMask（settings 对象字段变更不触发重渲染，2026-10-28 实测：
-            // 切换已落盘 2047 但按钮不蓝）
-            .backgroundColor(this.refMask !== 0 ? LAND_ACCENT_BLUE : LAND_PANEL_BG)
-            .padding(0)
-            .accessibilityText('参考线')
-            .onClick((): void => {
-              this.toggleRefLines();
-            })
-
-            // 中钮 = HUD 位置编辑页（安卓侧无旧面板，2026-10-28 用户裁决）
-            Row() {
-              Button() {
-                Row({ space: 3 }) {
-                  Column().width(4).height(4).borderRadius(2).backgroundColor(HudColor.TEXT_PRIMARY)
-                  Column().width(4).height(4).borderRadius(2).backgroundColor(HudColor.TEXT_PRIMARY)
-                  Column().width(4).height(4).borderRadius(2).backgroundColor(HudColor.TEXT_PRIMARY)
-                }
-              }
-              .type(ButtonType.Normal)
-              .width(LAND_ROUND)
-              .height(LAND_ROUND)
-              .borderRadius(LAND_ROUND / 2)
-              .backgroundColor(LAND_PANEL_BG)
-              .padding(0)
-              .accessibilityText('编辑 HUD 位置')
-              .onClick((): void => {
-                this.getUIContext().getRouter().pushUrl({ url: 'pages/HudEditor' });
-              })
-            }
-
-            Button() {
-              LandGearIcon()
-            }
-            .type(ButtonType.Normal)
-            .width(LAND_ROUND)
-            .height(LAND_ROUND)
-            .borderRadius(LAND_ROUND / 2)
-            .backgroundColor(LAND_PANEL_BG)
-            .padding(0)
-            .accessibilityText('设置')
-            .onClick((): void => {
-              this.openSettingsPage();
-            })
-          }
-          .position({ x: this.landRoundRowX(), y: this.landTop() })
-
-          // 4. 右侧竖排：水平仪气泡（复用 AttitudeMeter）+ 音量表 + 下方「对焦」蓝色钮（现有对焦弹层）
-          Column({ space: HudSpace.S }) {
-            if (this.levelOn && this.levelAvailable) {
-              AttitudeMeter({
-                roll: this.levelRoll,
-                pitch: this.levelPitch,
-                isLevel: this.levelIsLevel
-              })
-            }
-            // 音量表（水平仪下方）：探针只在取景且未录制时采样；未采样显 —
-            // 图标用 4 根细柱拼出 ▮▮▯ 电平符号（不走字形：▮/▯ 的字宽随字体漂，52vp 内宽会溢出）
-            Row({ space: 4 }) {
-              Row({ space: 2 }) {
-                Column().width(3).height(12).borderRadius(1.5).backgroundColor(HudColor.TEXT_TERTIARY)
-                Column().width(3).height(9).borderRadius(1.5).backgroundColor(HudColor.TEXT_TERTIARY)
-                Column().width(3).height(6).borderRadius(1.5).backgroundColor(HudColor.TEXT_TERTIARY)
-                Column().width(3).height(4).borderRadius(1.5).backgroundColor(HudColor.TEXT_TERTIARY)
-              }
-              .height(12)
-              .alignItems(VerticalAlign.Bottom)
-              Text(this.audioLevelText())
-                .fontSize(HudType.LABEL)
-                .fontColor(HudColor.TEXT_PRIMARY)
-                .maxLines(1)
-                .layoutWeight(1)
-                .textAlign(TextAlign.Center)
-                .accessibilityText('音量表')
-            }
-            .width('100%')
-            .height(20)
-            .alignItems(VerticalAlign.Center)
-            Row() {
-              Button('对焦')
-                .type(ButtonType.Normal)
-                .fontSize(HudType.VALUE)
-                .fontColor(HudColor.TEXT_PRIMARY)
-                .fontWeight(FontWeight.Medium)
-                .width('100%')
-                .height(36)
-                .borderRadius(18)
-                .backgroundColor(LAND_ACCENT_BLUE)
-                // 容器内宽只有 52vp：默认按钮左右内边距会把两字挤成省略号
-                .padding({ left: 2, right: 2 })
-                .labelStyle({ maxLines: 1, overflow: TextOverflow.Ellipsis })
-                .onClick((): void => {
-                  this.openPill('focus', 'pill_focus');
-                })
-            }
-            .width('100%')
-            .id(this.pillAnchorId('focus'))
-
-            // 闪光胶囊（对焦下方，2026-10-28）：关/常亮循环；不支持时半透明禁用观感并给提示
-            Row() {
-              Button(this.flashOn ? '常亮' : '关')
-                .type(ButtonType.Normal)
-                .fontSize(HudType.LABEL)
-                .fontColor(HudColor.TEXT_PRIMARY)
-                .fontWeight(FontWeight.Medium)
-                .width('100%')
-                .height(36)
-                .borderRadius(18)
-                .backgroundColor(LAND_CHIP_BG)
-                // 76vp 容器内宽 60vp：值单独成段（名由 accessibilityText 承担），旧「闪光:常亮」5 字必截
-                .padding({ left: 0, right: 0 })
-                .labelStyle({ maxLines: 1, overflow: TextOverflow.Ellipsis })
-                .opacity(this.flashUnsupported || !this.cameraStarted ? 0.55 : 1)
-                .accessibilityText(`闪光，当前${this.flashOn ? '常亮' : '关闭'}`)
-                .onClick((): void => {
-                  this.toggleFlash();
-                })
-            }
-            .width('100%')
-            .id(PILL_FLASH_ID)
-          }
-          .width(LAND_SIDE_W)
-          .padding(HudSpace.S)
-          .borderRadius(HudShape.PILL_RADIUS)
-          .backgroundColor(LAND_PANEL_BG)
-          .position({ x: this.landW() - this.landRight() - LAND_SIDE_W, y: this.landTop() + LAND_ROUND + LAND_ROUND_GAP })
-
-          // 3. 左侧竖排 float 芯片组：蓝色圆形网格钮 + RGB 曲线 + 光晕 + 色调
-          Column({ space: 10 }) {
-            Button() {
-              Column({ space: 3 }) {
-                Row({ space: 3 }) {
-                  Column().width(6).height(6).borderRadius(1.5).backgroundColor(HudColor.TEXT_PRIMARY)
-                  Column().width(6).height(6).borderRadius(1.5).backgroundColor(HudColor.TEXT_PRIMARY)
-                }
-                Row({ space: 3 }) {
-                  Column().width(6).height(6).borderRadius(1.5).backgroundColor(HudColor.TEXT_PRIMARY)
-                  Column().width(6).height(6).borderRadius(1.5).backgroundColor(HudColor.TEXT_PRIMARY)
-                }
-              }
-            }
-            .width(40)
-            .height(40)
-            .borderRadius(20)
-            .backgroundColor(this.gridOn ? LAND_ACCENT_BLUE : LAND_CHIP_BG)
-            .padding(0)
-            .accessibilityText('网格')
-            .onClick((): void => {
-              this.toggleGrid();
-            })
-
-            LandTag({
-              label: 'RGB 曲线',
-              tagWidth: 84,
-              onTap: (): void => {
-                this.openCurveEditor();
-              }
-            })
-            // 光晕面板（参数可调、持久化；native 渲染链待批）；色调面板（本批接实：提交即落盘 + LUT 合成）
-            Row() {
-              LandTag({
-                label: '光晕',
-                accent: true,
-                tagWidth: 62,
-                onTap: (): void => {
-                  this.openGlow();
-                }
-              })
-            }
-            .id(this.pillAnchorId('glow'))
-            Row() {
-              LandTag({
-                label: '色调',
-                accent: true,
-                tagWidth: 62,
-                onTap: (): void => {
-                  this.openTone();
-                }
-              })
-            }
-            .id(this.pillAnchorId('tone'))
-            // 残影（R2 高光拖影，2026-11-23）：scene layer，进成片；与光晕/色调同族入口
-            Row() {
-              LandTag({
-                label: '残影',
-                accent: this.echoParams.enabled,
-                tagWidth: 62,
-                onTap: (): void => {
-                  this.openEcho();
-                }
-              })
-            }
-            .id(this.pillAnchorId('echo'))
-          }
-          .width(LAND_SIDE_PANEL_W)
-          .padding({ top: 12, bottom: 12, left: 8, right: 8 })
-          .alignItems(HorizontalAlign.Center)
-          .borderRadius(HudShape.PILL_RADIUS)
-          .backgroundColor(LAND_PANEL_BG)
-          .position({ x: this.landLeft(), y: this.landSidePanelY() })
-
-          // 6a. 左下：降噪芯片（点按开「关闭 / 画面降噪」弹层，开启态蓝色）+ 深色「码率」（档位弹层）
-          Row({ space: 6 }) {
-            Row() {
-              LandTag({
-                label: '降噪',
-                accent: this.denoiseOn,
-                tagWidth: 64,
-                onTap: (): void => {
-                  this.openPill('denoise', PILL_DENOISE_ID);
-                }
-              })
-            }
-            .id(PILL_DENOISE_ID)
-            Row() {
-              LandReadout({
-                primary: this.readoutStripValue(HudItem.BITRATE),
-                secondary: '码率',
-                readoutWidth: 104,
-                onTap: (): void => {
-                  this.openPill('bitrate', PILL_BITRATE_ID);
-                }
-              })
-            }
-            .id(PILL_BITRATE_ID)
-          }
-          .position({ x: this.landLeft(), y: this.landH() - this.landBottom() - 34 })
-
-          // 6b. 右下：三枚读数胶囊（AUTO 快门 / 24× 帧率 / AUTO 感光度）——两行右对齐
-          Column({ space: 6 }) {
-            Row({ space: 6 }) {
-              Row() {
-                LandReadout({
-                  primary: this.rowShutter,
-                  secondary: '快门',
-                  readoutWidth: 116,
-                  onTap: (): void => {
-                    this.openPill('shutter', 'pill_shutter');
-                  }
-                })
-              }
-              .id(this.pillAnchorId('shutter'))
-              Row() {
-                LandReadout({
-                  primary: this.landFpsLabel,
-                  secondary: '帧率',
-                  readoutWidth: 104,
-                  onTap: (): void => {
-                    this.openPill('fps', this.pillAnchorId('fps'));
-                  }
-                })
-              }
-              .id(this.pillAnchorId('fps'))
-            }
-            Row() {
-              LandReadout({
-                primary: this.rowIso,
-                secondary: '感光度',
-                readoutWidth: 124,
-                onTap: (): void => {
-                  this.openPill('iso', 'pill_iso');
-                }
-              })
-            }
-            .id(this.pillAnchorId('iso'))
-          }
-          .alignItems(HorizontalAlign.End)
-          .position({
-            x: this.landW() - this.landRight() - LAND_READOUT_W,
-            y: this.landH() - this.landBottom() - 74
-          })
-
-          // 5. 底部中央录制簇：图库入口 + 72vp 快门（现有 toggleRecord）+ 当前镜头胶囊（cycleLens）
-          Row({ space: 10 }) {
-            Button() {
-              Stack({ alignContent: Alignment.TopStart }) {
-                Column()
-                  .width(20)
-                  .height(15)
-                  .borderRadius(3)
-                  .border({ width: 1.5, color: HudColor.TEXT_PRIMARY })
-                Column()
-                  .width(5)
-                  .height(5)
-                  .borderRadius(2.5)
-                  .backgroundColor(HudColor.TEXT_PRIMARY)
-                  .margin({ left: 3.5, top: 3 })
-                Column()
-                  .width(12)
-                  .height(1.5)
-                  .backgroundColor(HudColor.TEXT_PRIMARY)
-                  .margin({ left: 4, top: 10.5 })
-              }
-              .width(20)
-              .height(15)
-            }
-            .type(ButtonType.Normal)
-            .width(40)
-            .height(40)
-            .borderRadius(20)
-            .backgroundColor(LAND_CHIP_BG)
-            .padding(0)
-            .accessibilityText('媒体库')
-            .onClick((): void => {
-              this.openGalleryPage();
-            })
-
-            Stack() {
-              Column()
-                .width(HudTouch.SHUTTER)
-                .height(HudTouch.SHUTTER)
-                .borderRadius(HudTouch.SHUTTER / 2)
-                .border({ width: 3, color: HudColor.RECORD_RING })
-                .backgroundColor(HudColor.SCRIM_TRANSLUCENT)
-              Column()
-                .width(this.recording ? HudTouch.SHUTTER_STOP : HudTouch.SHUTTER_INNER)
-                .height(this.recording ? HudTouch.SHUTTER_STOP : HudTouch.SHUTTER_INNER)
-                .borderRadius(this.recording ? HudShape.STOP_RADIUS : HudTouch.SHUTTER_INNER / 2)
-                .backgroundColor(this.stopPending ? HudColor.TEXT_DISABLED
-                  : (this.recording ? HudColor.RECORD_DOT_RECORDING : HudColor.RECORD_DOT))
-            }
-            .width(HudTouch.SHUTTER)
-            .height(HudTouch.SHUTTER)
-            .enabled(!this.stopPending && this.glFatal === '')
-            .accessibilityText(this.recording ? '停止录制' : '开始录制')
-            .onClick((): void => {
-              this.toggleRecord();
-            })
-
-            Row() {
-              LandTag({
-                label: this.lensLabel,
-                tagWidth: 64,
-                tagHeight: 40,
-                onTap: (): void => {
-                  this.cycleLens();
-                }
-              })
-            }
-            .id(this.pillAnchorId('lens'))
-          }
-          .height(LAND_CLUSTER_H)
-          // 左宽右窄的空隙让 72 快门落在长条中心（截图：快门是整条的中心，图库偏左、镜头偏右）
-          .padding({ left: 32, right: 8 })
-          .borderRadius(LAND_CLUSTER_H / 2)
-          .backgroundColor(LAND_PANEL_BG)
-          .position({
-            x: (this.landW() - LAND_CLUSTER_W) / 2,
-            y: this.landH() - this.landBottom() - LAND_CLUSTER_H
-          })
-
-          // 状态提示/权限/重试：屏顶中央（不压任何控件；横屏不渲染 T31 底部状态列）
-          Column({ space: HudSpace.S }) {
-            if (this.message !== '') {
-              Text(this.message)
-                .fontSize(HudType.CAPTION)
-                .fontColor(HudColor.WARN)
-                .maxLines(2)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .textAlign(TextAlign.Center)
-                .width('100%')
-            }
-            if (this.permissionGranted === false) {
-              Button(this.permissionRequesting ? '请求权限中…' : '相机权限被拒绝，点按重试')
-                .fontSize(HudType.CAPTION)
-                .fontColor(HudColor.TEXT_PRIMARY)
-                .height(32)
-                .borderRadius(16)
-                .backgroundColor(HudColor.PILL_BG_ACTIVE)
-                .padding({ left: 12, right: 12 })
-                .enabled(!this.permissionRequesting)
-                .onClick((): void => {
-                  this.ensureCameraPermission();
-                })
-            }
-            if (!this.cameraStarted && this.permissionGranted && !this.loading) {
-              Button(this.startingCamera ? '启动中…' : '重试相机')
-                .fontSize(HudType.CAPTION)
-                .fontColor(HudColor.TEXT_PRIMARY)
-                .height(32)
-                .borderRadius(16)
-                .backgroundColor(HudColor.PILL_BG_ACTIVE)
-                .padding({ left: 12, right: 12 })
-                .enabled(!this.startingCamera)
-                .onClick((): void => {
-                  this.retryCamera();
-                })
-            }
-          }
-          .width(360)
-          .alignItems(HorizontalAlign.Center)
-          .position({ x: (this.landW() - 360) / 2, y: this.landTop() + 44 })
-
-          // 锚点 id 保留（截图版横屏无 EV/WB/变焦入口：逻辑/弹层原样在，id 挂透明占位供量框回退）
-          Row().width(1).height(1).opacity(0).hitTestBehavior(HitTestMode.None).id(this.pillAnchorId('ev'))
-          Row().width(1).height(1).opacity(0).hitTestBehavior(HitTestMode.None).id(this.pillAnchorId('wb'))
-          Row().width(1).height(1).opacity(0).hitTestBehavior(HitTestMode.None).id(this.pillAnchorId('zoom'))
-        }
+      // ---------- 五容器 HUD（2026-11-25 对齐上游 HudLayer.kt）
+      // 顶栏 / 左竖 Dock / 右竖 Dock / 读数块 / 底栏，竖横屏同一模型；几何只吃令牌 + 实测尺寸。
+      // 空屏点按穿透到最下层（点按对焦），控件各自消费；弹层/浮层仍挂在变换层之外。
+      Stack()
         .width('100%')
         .height('100%')
         .hitTestBehavior(HitTestMode.Transparent)
-        // TFC：点按对焦/长按解锁（与竖屏列同一收口；子钮各自消费不双触发）
         .onClick((event: ClickEvent): void => {
           this.onPreviewTap(event.windowX, event.windowY);
         })
@@ -4370,6 +4420,245 @@ struct CameraPage {
               this.onPreviewLongPress();
             })
         )
+        .position({ x: 0, y: 0 })
+
+      // 顶栏（待机：SIZE · STORAGE；录制/停止：计时或状态文案）
+      Row() {
+        HudTopZone({
+          sizeText: this.hudSizeText(),
+          sizeVisible: CamPills.isOn(this.hudPillsMask, CamPill.SIZE),
+          storageText: this.hudStorageText(),
+          storageVisible: CamPills.isOn(this.hudPillsMask, CamPill.STORAGE),
+          storageWarn: this.hudStorageWarn(),
+          recording: this.recording,
+          stopPending: this.stopPending,
+          elapsedText: this.hudElapsedText(),
+          onSizeTap: (): void => {
+            this.openPill('size', this.pillIdOf(CamPill.SIZE));
+          },
+          onStorageTap: (): void => {
+            this.openPill('storage', this.pillIdOf(CamPill.STORAGE));
+          }
+        })
+      }
+      .constraintSize({ maxWidth: Math.max(120, this.hudChromeX() - this.hudTopX() - 8) })
+      .position({ x: this.hudTopX(), y: this.hudTopY() })
+      .onAreaChange((_old: Area, area: Area): void => {
+        this.hudTopW = area.width as number;
+        this.hudTopH = area.height as number;
+      })
+
+      // 顶栏右端固定件：站位线 / 分屏 / 设置（与安卓同排同序；无 AI 站位钮）
+      Row() {
+        HudTopChrome({
+          splitOn: this.splitOn,
+          markerSelected: this.markerPanelOpen,
+          chromeEnabled: !this.recording && !this.stopPending,
+          markerId: MARKER_BTN_ID,
+          onMarker: (): void => {
+            this.toggleMarkerPanel();
+          },
+          onSplit: (): void => {
+            if (this.recording || this.stopPending) {
+              this.message = '录制中不可切换分屏';
+              return;
+            }
+            this.toggleSplit();
+          },
+          onSettings: (): void => {
+            this.openSettingsPage();
+          }
+        })
+      }
+      .position({ x: this.hudChromeX(), y: this.hudTopY() })
+
+      // 左竖 Dock：创作项（参考线/监看/曲线/闪光/光晕/色调，顺序吃 hud_layout）
+      Scroll() {
+        Row() {
+        HudDockZone({
+          items: this.hudLeftDockModels(),
+          boardId: 'hud_board_left',
+          onTap: (id: string): void => {
+            this.onHudEntryTap(id);
+          },
+          onSize: (w: number, h: number): void => {
+            this.hudDockLeftW = w;
+            this.hudDockLeftH = h;
+          },
+          special: this.hudDockSpecial
+        })
+        }
+      }
+      .scrollable(ScrollDirection.Vertical)
+      .scrollBar(BarState.Off)
+      .width(this.hudDockLeftW > 0 ? this.hudDockLeftW : 80)
+      .constraintSize({ maxHeight: this.hudDockBandHeight() })
+      .position({ x: this.hudLeftDockX(), y: this.hudLeftDockY() })
+
+      // 右竖 Dock：水平仪+音量同格、音频、变焦、对焦、防抖
+      Scroll() {
+        Row() {
+        HudDockZone({
+          items: this.hudRightDockModels(),
+          boardId: 'hud_board_right',
+          onTap: (id: string): void => {
+            this.onHudEntryTap(id);
+          },
+          onSize: (w: number, h: number): void => {
+            this.hudDockRightW = w;
+            this.hudDockRightH = h;
+          },
+          special: this.hudDockSpecial
+        })
+        }
+      }
+      .scrollable(ScrollDirection.Vertical)
+      .scrollBar(BarState.Off)
+      .width(this.hudDockRightW > 0 ? this.hudDockRightW : 96)
+      .constraintSize({ maxHeight: this.hudDockBandHeight() })
+      .position({ x: this.hudRightDockX(), y: this.hudRightDockY() })
+
+      // 读数块：`值 副名` 独立 chip，右下（与底栏同行或上移，planReadoutRow 唯一裁决）
+      // 掩码 0（设置页全部取消）整块不渲染：空容器带 6dp 内边距会留下一个空盒
+      if (this.hudReadoutCount() > 0) {
+      Row() {
+        HudReadoutZone({
+          rows: this.hudReadoutRows(),
+          boardId: 'hud_board_readout',
+          onTap: (id: string): void => {
+            this.onHudEntryTap(id);
+          },
+          onSize: (w: number, h: number): void => {
+            this.hudReadoutW = w;
+            this.hudReadoutH = h;
+          }
+        })
+      }
+      .position({ x: this.hudReadoutX(), y: this.hudReadoutY() })
+      }
+
+      // 底栏伴随带：残影 / 降噪 / 码率（Dock 左缘外 8dp，压到 Dock 就整条上移）
+      Row() {
+        HudBottomBand({
+          items: this.hudBandModels(),
+          onTap: (id: string): void => {
+            this.onHudEntryTap(id);
+          },
+          onSize: (w: number, h: number): void => {
+            this.hudBandW = w;
+            this.hudBandH = h;
+          }
+        })
+      }
+      .position({ x: this.hudBandX(), y: this.hudBandY() })
+
+      // 底栏：缩略图 + 快门 + 镜头（体育场底板，快门恒在可视窗口中心）
+      Row() {
+        HudBottomZone({
+          lensMain: this.hudLensMain(),
+          lensEnabled: !this.recording && !this.stopPending,
+          recording: this.recording,
+          stopPending: this.stopPending,
+          shutterEnabled: !this.stopPending && this.glFatal === '',
+          thumbEnabled: !this.recording && !this.stopPending,
+          onThumbTap: (): void => {
+            this.openGalleryPage();
+          },
+          onShutterTap: (): void => {
+            this.toggleRecord();
+          },
+          onLensTap: (): void => {
+            this.openPill('lens', this.pillIdOf(CamPill.LENS));
+          },
+          onLensLongPress: (): void => {
+            this.openPill('lens', this.pillIdOf(CamPill.LENS));
+          }
+        })
+      }
+      .position({ x: this.hudBottomX(), y: this.hudBottomY() })
+      .onAreaChange((_old: Area, area: Area): void => {
+        this.hudBottomW = area.width as number;
+        this.hudBottomH = area.height as number;
+      })
+
+      // 运行时告警 + 等号档实测读数：顶栏下方一行（上游顶栏第二行告警条）
+      if (this.lowFpsNote !== '' || (this.segNearCap && this.recording) || this.approxManual ||
+        this.expTelemetryText !== '') {
+        Column({ space: 2 }) {
+          if (this.lowFpsNote !== '') {
+            Text(this.lowFpsNote)
+              .fontSize(HudType.LABEL)
+              .fontColor(HudColor.WARN)
+              .maxLines(2)
+          }
+          if (this.segNearCap && this.recording) {
+            Text('接近单段大小上限，即将自动换段写入新文件')
+              .fontSize(HudType.LABEL)
+              .fontColor(HudColor.WARN)
+              .maxLines(1)
+          }
+          if (this.approxManual) {
+            Text('当前帧率档为本机近似档：暗光下实际帧率可能低于所选值')
+              .fontSize(HudType.LABEL)
+              .fontColor(HudColor.WARN)
+              .maxLines(1)
+          }
+          if (this.expTelemetryText !== '') {
+            Text(this.expTelemetryText)
+              .fontSize(HudType.LABEL)
+              .fontColor(HudColor.TEXT_TERTIARY)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+        }
+        .alignItems(HorizontalAlign.Start)
+        .constraintSize({ maxWidth: Math.max(160, this.hudChromeX() - this.hudTopX() - 8) })
+        .position({ x: this.hudTopX(), y: this.hudTopY() + Math.max(Hzt.TOP_BAR_FALLBACK, this.hudTopH) })
+      }
+
+      // 状态提示 / 权限 / 重试：底栏上方一行（不压任何控件）
+      if (this.message !== '' || this.permissionGranted === false ||
+        (!this.cameraStarted && this.permissionGranted && !this.loading)) {
+        Column({ space: HudSpace.S }) {
+          if (this.message !== '') {
+            Text(this.message)
+              .fontSize(HudType.CAPTION)
+              .fontColor(HudColor.WARN)
+              .maxLines(2)
+              .textAlign(TextAlign.Center)
+              .width('100%')
+          }
+          if (this.permissionGranted === false) {
+            Button(this.permissionRequesting ? '请求权限中…' : '相机权限被拒绝，点按重试')
+              .fontSize(HudType.CAPTION)
+              .fontColor(HudColor.TEXT_PRIMARY)
+              .height(32)
+              .borderRadius(16)
+              .backgroundColor(HudColor.PILL_BG_ACTIVE)
+              .padding({ left: 12, right: 12 })
+              .enabled(!this.permissionRequesting)
+              .onClick((): void => {
+                this.ensureCameraPermission();
+              })
+          }
+          if (!this.cameraStarted && this.permissionGranted && !this.loading) {
+            Button(this.startingCamera ? '启动中…' : '重试相机')
+              .fontSize(HudType.CAPTION)
+              .fontColor(HudColor.TEXT_PRIMARY)
+              .height(32)
+              .borderRadius(16)
+              .backgroundColor(HudColor.PILL_BG_ACTIVE)
+              .padding({ left: 12, right: 12 })
+              .enabled(!this.startingCamera)
+              .onClick((): void => {
+                this.retryCamera();
+              })
+          }
+        }
+        .width(Math.max(200, this.winWvp - 2 * (Hzt.EDGE_PAD + this.safeLeft)))
+        .alignItems(HorizontalAlign.Center)
+        .position({ x: Hzt.EDGE_PAD + this.safeLeft,
+          y: Math.max(this.hudTopY() + 60, this.hudBottomY() - 64) })
       }
 
       // TFC：对焦标记（瞬时可视反馈；hitTest None 不拦触摸，800ms 自动隐）
@@ -4635,7 +4924,9 @@ struct CameraPage {
             active: !this.recording && !this.stopPending,
             onPick: (opt: PillOption): void => {
               this.settings.bitrate = opt.value;
+              this.bitrateNow = opt.value;
               this.persistSettings();
+              this.syncParamLabels();
               this.closePill();
             }
           })
@@ -4779,6 +5070,214 @@ struct CameraPage {
             this.applyCurve();
           }
         })
+      }
+      // ---- 五容器新增面板（2026-11-25 对齐：镜头/画幅/变焦/防抖/参考线/监看/空间）----
+      if (this.activePill === 'lens') {
+        WotaPillPopup({
+          anchor: this.pillAnchor,
+          panelTitle: '镜头',
+          onDismiss: (): void => {
+            this.closePill();
+          }
+        }) {
+          if (this.recording || this.stopPending) {
+            PillNote({ noteText: '录制中不可切换镜头，停止后可换' })
+          }
+          PillChoices({
+            options: this.lensOptions(),
+            selected: this.lensSelectedIndex(),
+            perRow: 2,
+            active: !this.recording && !this.stopPending,
+            onPick: (opt: PillOption): void => {
+              this.pickLensIndex(opt.value);
+            }
+          })
+        }
+      }
+      if (this.activePill === 'size') {
+        WotaPillPopup({
+          anchor: this.pillAnchor,
+          panelTitle: '画幅',
+          onDismiss: (): void => {
+            this.closePill();
+          }
+        }) {
+          if (this.recording || this.stopPending) {
+            PillNote({ noteText: '录制中不可调整，停止后可改' })
+          }
+          PillChoices({
+            options: this.sizeOptions(),
+            selected: this.sizeSelectedIndex(),
+            perRow: 2,
+            active: !this.recording && !this.stopPending,
+            onPick: (opt: PillOption): void => {
+              this.pickSizeIndex(opt.value);
+            }
+          })
+          PillNote({ noteText: `当前预览实际 ${sizePillText(this.sizeNow.width, this.sizeNow.height)}` })
+        }
+      }
+      if (this.activePill === 'zoom') {
+        WotaPillPopup({
+          anchor: this.pillAnchor,
+          panelTitle: '变焦',
+          onDismiss: (): void => {
+            this.closePill();
+          }
+        }) {
+          PillNote({ noteText: '拖动即时生效（上限取本镜头 zoomRatioRange）' })
+          PillSlider({
+            current: this.zoomNow,
+            lo: 1,
+            hi: this.zoomHi(),
+            ladder: this.ladderOf(1, this.zoomHi(), 0.5),
+            snapKey: SliderKey.ZOOM,
+            step: 0.1,
+            sliderLabel: '变焦',
+            active: this.cameraStarted,
+            formatLabel: (v: number): string => zoomPillText(v),
+            onValueChange: (v: number): void => {
+              this.applyZoomValue(v);
+            }
+          })
+        }
+      }
+      if (this.activePill === 'stab') {
+        WotaPillPopup({
+          anchor: this.pillAnchor,
+          panelTitle: '防抖',
+          onDismiss: (): void => {
+            this.closePill();
+          }
+        }) {
+          PillChoices({
+            options: this.stabOptions(),
+            selected: this.stabilizeNow,
+            perRow: 4,
+            active: this.cameraStarted,
+            onPick: (opt: PillOption): void => {
+              this.pickStabilize(opt.value);
+            }
+          })
+          PillNote({ noteText: '本机预览会话只支持 OIS；EIS 需视频会话（录制链路），此处不可选' })
+        }
+      }
+      if (this.activePill === 'refline') {
+        WotaPillPopup({
+          anchor: this.pillAnchor,
+          panelTitle: '参考线',
+          onDismiss: (): void => {
+            this.closePill();
+          }
+        }) {
+          Column({ space: 6 }) {
+            ForEach(this.refLineTypes(), (entry: RefLineEntry): void => {
+              Row({ space: 8 }) {
+                Text(this.refLineTypeOn(entry.type) ? '✓' : '○')
+                  .fontSize(HudType.VALUE)
+                  .fontColor(this.refLineTypeOn(entry.type) ? '#FFFFFFFF' : HudColor.TEXT_TERTIARY)
+                Text(entry.label)
+                  .fontSize(HudType.VALUE)
+                  .fontColor(this.refLineTypeOn(entry.type) ? '#FFFFFFFF' : HudColor.TEXT_PRIMARY)
+                  .layoutWeight(1)
+              }
+              .width('100%')
+              .height(34)
+              .padding({ left: 10, right: 10 })
+              .borderRadius(17)
+              .backgroundColor(this.refLineTypeOn(entry.type) ? '#0A59F7' : '#0C182431')
+              .onClick((): void => {
+                this.toggleRefLineType(entry.type);
+              })
+            }, (entry: RefLineEntry): string => `${entry.type}|${this.refLineTypeOn(entry.type) ? 1 : 0}`)
+          }
+          .width('100%')
+        }
+      }
+      if (this.activePill === 'monitor') {
+        WotaPillPopup({
+          anchor: this.pillAnchor,
+          panelTitle: '屏幕监看',
+          onDismiss: (): void => {
+            this.closePill();
+          }
+        }) {
+          PillChoices({
+            options: this.monitorOptions(),
+            selected: this.effectNow,
+            perRow: 3,
+            active: this.cameraStarted,
+            onPick: (opt: PillOption): void => {
+              this.pickMonitor(opt.value);
+            }
+          })
+          PillSlider({
+            current: this.settings.zebraThresholdPct,
+            lo: 60,
+            hi: 100,
+            ladder: this.ladderOf(60, 100, 1),
+            snapKey: null,
+            step: 1,
+            sliderLabel: '斑马阈值',
+            active: true,
+            formatLabel: (v: number): string => `${Math.round(v)}%`,
+            onValueChange: (v: number): void => {
+              this.settings.zebraThresholdPct = Math.round(v);
+              this.applyMonitorParams();
+            }
+          })
+          PillChoices({
+            options: [
+              new PillOption(1, '密度 1', true),
+              new PillOption(2, '密度 2', true),
+              new PillOption(3, '密度 3', true)
+            ],
+            selected: this.settings.zebraDensity,
+            perRow: 3,
+            groupLabel: '斑马密度',
+            onPick: (opt: PillOption): void => {
+              this.settings.zebraDensity = opt.value;
+              this.applyMonitorParams();
+            }
+          })
+          PillSlider({
+            current: this.settings.peakingStrengthPct,
+            lo: 5,
+            hi: 95,
+            ladder: this.ladderOf(5, 95, 5),
+            snapKey: null,
+            step: 5,
+            sliderLabel: '峰值强度',
+            active: true,
+            formatLabel: (v: number): string => `${Math.round(v)}%`,
+            onValueChange: (v: number): void => {
+              this.settings.peakingStrengthPct = Math.round(v);
+              this.applyMonitorParams();
+            }
+          })
+          PillChoices({
+            options: this.peakingColorOptions(),
+            selected: this.settings.peakingColor,
+            perRow: 5,
+            groupLabel: '峰值颜色',
+            onPick: (opt: PillOption): void => {
+              this.settings.peakingColor = opt.value;
+              this.applyMonitorParams();
+            }
+          })
+        }
+      }
+      if (this.activePill === 'storage') {
+        WotaPillPopup({
+          anchor: this.pillAnchor,
+          panelTitle: '剩余空间',
+          onDismiss: (): void => {
+            this.closePill();
+          }
+        }) {
+          PillNote({ noteText: this.storagePanelText() })
+          PillNote({ noteText: `当前码率 ${this.hudBitrateText()}` })
+        }
       }
       if (this.activePill === 'wb') {
         WbPillPopup({

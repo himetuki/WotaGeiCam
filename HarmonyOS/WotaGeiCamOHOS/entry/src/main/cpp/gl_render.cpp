@@ -37,6 +37,9 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cerrno>
+#include <climits>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -446,6 +449,10 @@ OHNativeWindow* g_feedWindow = nullptr;
 GLuint g_feedTexId = 0;
 int32_t g_feedW = 0;
 int32_t g_feedH = 0;
+// 喂入面**实际创建时**的尺寸：换镜头/换画幅后 g_feedW/H 会变，必须按新尺寸重建面
+// （旧实现只建一次面，之后按新尺寸往旧面里写 = 错行/越界，画面发糊或花屏）
+int32_t g_feedTexW = 0;
+int32_t g_feedTexH = 0;
 bool g_yuvMode = false;
 int32_t g_pumpFailLogs = 0;
 // 喂入诊断（Diag 导出可读；native hilog 不进应用内日志件）
@@ -1781,13 +1788,23 @@ void MaybeDrawEncoderPass(bool newFrameConsumed, int64_t frameTs)
     }
 }
 
-// ---------------------------------------------------------------- Frost 全屏高斯链（GL-3）
+// ---------------------------------------------------------------- Frost HUD 底板高斯链（GL-3）
 
 constexpr int kFrostDownscale = 4;
 constexpr int kFrostRtMaxEdge = 512;
 constexpr int kFrostMaxErrorStreak = 8;
 constexpr int kFrostWeightCount = 4;
+constexpr int kFrostMaxBoards = 8;
 static const float kFrostWeights[kFrostWeightCount] = {0.17524f, 0.16577f, 0.14032f, 0.10629f};
+
+/** ArkTS onAreaChange 的窗口矩形：px、原点左上、右/下不含；圆角半径同为 px。 */
+struct FrostBoard {
+    int32_t left = 0;
+    int32_t top = 0;
+    int32_t right = 0;
+    int32_t bottom = 0;
+    int32_t radius = 0;
+};
 
 struct FrostProgram {
     GLuint program = 0;
@@ -1799,6 +1816,11 @@ struct FrostProgram {
     GLint uSrc = -1;
     GLint uOffset = -1;
     GLint uWeight = -1;
+    // HUD 霜底板 program（圆角矩形 SDF；只在上屏默认 framebuffer 使用）
+    GLint uBoardNdc = -1;
+    GLint uBoardPx = -1;
+    GLint uViewport = -1;
+    GLint uRadiusPx = -1;
     // 2026-10-28 Glow 链复用同一套离屏 program 结构：拷贝趟的亮部阈值两参 +
     // 单色 tint/颜色模式两参（2026-10-29 350c671：拷贝趟按亮部采样上色）
     GLint uGlowThreshold = -1;
@@ -1809,7 +1831,7 @@ struct FrostProgram {
 
 FrostProgram g_frostCopy;
 FrostProgram g_frostBlur;
-FrostProgram g_frostDisplay;
+FrostProgram g_frostBoard;
 bool g_frostBuilt = false;
 bool g_frostBuildFailed = false;
 GLuint g_idUvVbo = 0;
@@ -1822,6 +1844,8 @@ int g_frostH = 0;
 bool g_frostRequested = false;
 bool g_frostBroken = false;
 int g_frostErrorStreak = 0;
+/** setter 只写这份表；UI 回调与 OnFrame 同为当前线程契约，渲染下一帧整表消费。 */
+std::vector<FrostBoard> g_frostBoards;
 
 int CeilDiv(int a, int b)
 {
@@ -1949,6 +1973,10 @@ bool BuildFrostProgram(const char* vsSrc, const std::string& fsSrc, FrostProgram
     out.uSrc = glGetUniformLocation(program, "uSrc");
     out.uOffset = glGetUniformLocation(program, "uOffset");
     out.uWeight = needWeight ? glGetUniformLocation(program, "uWeight[0]") : -1;
+    out.uBoardNdc = glGetUniformLocation(program, "uBoardNdc");
+    out.uBoardPx = glGetUniformLocation(program, "uBoardPx");
+    out.uViewport = glGetUniformLocation(program, "uViewport");
+    out.uRadiusPx = glGetUniformLocation(program, "uRadiusPx");
     out.uGlowThreshold = glGetUniformLocation(program, "uGlowThreshold");
     out.uGlowSoft = glGetUniformLocation(program, "uGlowSoft");
     out.uGlowTint = glGetUniformLocation(program, "uGlowTint");
@@ -1964,7 +1992,7 @@ void DeleteFrostProgram(FrostProgram& p)
     p = FrostProgram();
 }
 
-/** 建三枚 offscreen program：拷贝（mediump）/高斯（highp→mediump 退避）/2D 直通上屏 */
+/** 建三枚 program：拷贝（mediump）/高斯（highp→mediump 退避）/HUD 圆角底板（不参与全屏预览替换） */
 bool BuildFrostPrograms()
 {
     if (g_frostBuilt) {
@@ -1987,10 +2015,10 @@ bool BuildFrostPrograms()
         blurOk = BuildFrostProgram(WOTA_FROST_QUAD_VS, WotaFrostGaussianFragment(kFrostWeightCount, false),
             g_frostBlur, true);
     }
-    if (!blurOk || !BuildFrostProgram(WOTA_FROST_QUAD_VS, WOTA_PASS_THROUGH_2D_FS, g_frostDisplay, false)) {
+    if (!blurOk || !BuildFrostProgram(WOTA_FROST_BOARD_VS, WOTA_FROST_BOARD_FS, g_frostBoard, false)) {
         DeleteFrostProgram(g_frostCopy);
         DeleteFrostProgram(g_frostBlur);
-        DeleteFrostProgram(g_frostDisplay);
+        DeleteFrostProgram(g_frostBoard);
         g_frostBuildFailed = true;
         OH_LOG_Print(LOG_APP, LOG_ERROR, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
             "frost program build failed, chain disabled");
@@ -2138,7 +2166,7 @@ bool RunFrostChain()
         glUniform1i(g_frostCopy.uFrame, 0);
     }
     if (g_frostCopy.uFit >= 0) {
-        glUniform2f(g_frostCopy.uFit, 1.0f, 1.0f); // 中间 RT：恒等（RT 尺寸=表面尺寸）
+        glUniform2f(g_frostCopy.uFit, 1.0f, 1.0f); // 中间 RT：恒等（低分辨率等比缩放，不套 letterbox）
     }
     DrawFullscreenQuad(g_frostCopy.aPosition, g_frostCopy.aTexCoord, g_posVbo, g_uvVbo);
     errors += DrainGlErrors();
@@ -2205,7 +2233,7 @@ bool RunFrostChain()
             DeleteFrostTargets();
             DeleteFrostProgram(g_frostCopy);
             DeleteFrostProgram(g_frostBlur);
-            DeleteFrostProgram(g_frostDisplay);
+            DeleteFrostProgram(g_frostBoard);
             g_frostBuilt = false;
             OH_LOG_Print(LOG_APP, LOG_ERROR, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
                 "frost chain disabled after %{public}d error frames (resources released)",
@@ -2222,14 +2250,85 @@ void DeleteFrostResources()
     DeleteFrostTargets();
     DeleteFrostProgram(g_frostCopy);
     DeleteFrostProgram(g_frostBlur);
-    DeleteFrostProgram(g_frostDisplay);
+    DeleteFrostProgram(g_frostBoard);
     // g_idUvVbo 是整条 2D/高斯链共用的基础 UV（BuildPassPipeline 建），不随 frost 开关释放：
-    // 否则关→开时 WotaGlSetFrostEnabled(true) 不重建它，高斯/上屏会在 uvVbo==0 上绑指针导致
+    // 否则关→开时 WotaGlSetFrostEnabled(true) 不重建它，高斯/底板会在 uvVbo==0 上绑指针导致
     // GL_INVALID_OPERATION 且 8 帧后停链（审查 P1）。其生命周期只属于 EGL 管线（DestroyGlObjects）。
     g_frostBuilt = false;
     g_frostBuildFailed = false;
     g_frostBroken = false;
     g_frostErrorStreak = 0;
+}
+
+/** 单块严格解析整数；完整消费且落在 int32 域内才接受，禁止 "12px" 与溢出截断。 */
+bool ParseFrostInt(const std::string& text, int32_t& out)
+{
+    if (text.empty()) {
+        return false;
+    }
+    char* end = nullptr;
+    errno = 0;
+    const long value = std::strtol(text.c_str(), &end, 10);
+    if (errno != 0 || end != text.c_str() + text.size() || value < INT32_MIN || value > INT32_MAX) {
+        return false;
+    }
+    out = static_cast<int32_t>(value);
+    return true;
+}
+
+/** 单块几何校验：全部非负且右/下严格大于左/上；半径由片元钳到短边一半。 */
+bool ValidFrostBoard(const FrostBoard& board)
+{
+    return board.left >= 0 && board.top >= 0 && board.right >= 0 && board.bottom >= 0 &&
+        board.radius >= 0 && board.right > board.left && board.bottom > board.top;
+}
+
+/**
+ * 主预览之后、swap 之前：只在默认 framebuffer 上按矩形表叠霜底板，绝不清屏。
+ * 窗口 px → NDC：x=2·px/width−1；ArkTS 的 y 向下，GL 的 NDC y 向上，故 y=1−2·py/height。
+ * 底板只属于屏幕空间，因此这里不能乘 g_fitX/g_fitY（letterbox 只约束主预览画面）。
+ * 失败时主预览保持完整：链 broken/无底板/program 未就绪都直接返回，不补画整屏霜。
+ */
+void DrawFrostBoards()
+{
+    if (g_frostBroken || g_frostBoards.empty() || g_frostBoard.program == 0 || g_frostResultTex == 0 ||
+        g_width == 0 || g_height == 0) {
+        return;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, static_cast<GLsizei>(g_width), static_cast<GLsizei>(g_height));
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glUseProgram(g_frostBoard.program);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, g_frostResultTex);
+    if (g_frostBoard.uSrc >= 0) {
+        glUniform1i(g_frostBoard.uSrc, 0);
+    }
+    if (g_frostBoard.uViewport >= 0) {
+        glUniform2f(g_frostBoard.uViewport, static_cast<float>(g_width), static_cast<float>(g_height));
+    }
+    for (const FrostBoard& board : g_frostBoards) {
+        const float w = static_cast<float>(g_width);
+        const float h = static_cast<float>(g_height);
+        const float cx = (static_cast<float>(board.left) + static_cast<float>(board.right)) / w - 1.0f;
+        const float cy = 1.0f - (static_cast<float>(board.top) + static_cast<float>(board.bottom)) / h;
+        const float halfW = (static_cast<float>(board.right) - static_cast<float>(board.left)) / w;
+        const float halfH = (static_cast<float>(board.bottom) - static_cast<float>(board.top)) / h;
+        if (g_frostBoard.uBoardNdc >= 0) {
+            glUniform4f(g_frostBoard.uBoardNdc, cx, cy, halfW, halfH);
+        }
+        if (g_frostBoard.uBoardPx >= 0) {
+            glUniform4f(g_frostBoard.uBoardPx, static_cast<float>(board.left), static_cast<float>(board.top),
+                static_cast<float>(board.right), static_cast<float>(board.bottom));
+        }
+        if (g_frostBoard.uRadiusPx >= 0) {
+            glUniform1f(g_frostBoard.uRadiusPx, static_cast<float>(board.radius));
+        }
+        DrawFullscreenQuad(g_frostBoard.aPosition, -1, g_posVbo, 0);
+    }
+    glDisable(GL_BLEND);
+    glBindTexture(GL_TEXTURE_2D, 0);
 }
 
 // ---------------------------------------------------------------- Glow 离屏链（2026-10-28 Glow/降噪批）
@@ -3039,6 +3138,7 @@ void ResetSessionState()
     g_encGeomKey = -1;
     g_frostRequested = false;
     g_frostErrorStreak = 0;
+    g_frostBoards.clear();
     // 2026-10-28 Glow/降噪批：参数与档位不跨页面残留（UI 重进页会重新下发）
     g_glowParams = GlowParams();
     g_denoiseLevel = WOTA_DENOISE_OFF;
@@ -3087,7 +3187,7 @@ bool BuildPassPipeline()
     glBindBuffer(GL_ARRAY_BUFFER, g_encUvVbo);
     glBufferData(GL_ARRAY_BUFFER, 4 * 2 * sizeof(float), nullptr, GL_DYNAMIC_DRAW);
     g_encGeomKey = -1;
-    // 离屏链恒等 UV（拷贝趟已烘朝向；高斯/2D 直通趟不再旋转）
+    // 离屏链恒等 UV（拷贝趟已烘朝向；高斯趟不再旋转；HUD 底板按 gl_FragCoord 取样）
     static const float kIdUv[8] = {0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f};
     glGenBuffers(1, &g_idUvVbo);
     glBindBuffer(GL_ARRAY_BUFFER, g_idUvVbo);
@@ -3164,10 +3264,44 @@ GLuint ActiveFrameTexture()
 }
 
 /** 喂入目标（内部 NativeImage，RGBA 生产者面）：懒建，需 GL context current */
+/** 喂入面是否与当前请求尺寸一致（尺寸变了必须重建；见 g_feedTexW/H 头注） */
+bool FeedTargetMatches()
+{
+    return g_feedImage != nullptr && g_feedWindow != nullptr &&
+        g_feedTexW == g_feedW && g_feedTexH == g_feedH;
+}
+
+/** 拆喂入面（GL context current 时调用）：NativeImage → 生产者窗口 → OES 纹理 */
+void DestroyFeedTarget()
+{
+    if (g_feedImage != nullptr) {
+        OH_NativeImage_Destroy(&g_feedImage);
+        g_feedImage = nullptr;
+    }
+    if (g_feedWindow != nullptr) {
+        OH_NativeWindow_DestroyNativeWindow(g_feedWindow);
+        g_feedWindow = nullptr;
+    }
+    if (g_feedTexId != 0) {
+        glDeleteTextures(1, &g_feedTexId);
+        g_feedTexId = 0;
+    }
+    g_feedTexW = 0;
+    g_feedTexH = 0;
+}
+
+/** 喂入目标（内部 NativeImage，RGBA 生产者面）：懒建；尺寸变化时重建 */
 bool EnsureFeedTarget()
 {
-    if (g_feedImage != nullptr && g_feedWindow != nullptr) {
+    if (FeedTargetMatches()) {
         return true;
+    }
+    if (g_feedImage != nullptr || g_feedWindow != nullptr || g_feedTexId != 0) {
+        // 换镜头/换画幅：旧面的 buffer geometry 已与 g_feedW/H 不符，必须整面重建
+        OH_LOG_Print(LOG_APP, LOG_INFO, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
+            "yuv feed target recreate %{public}dx%{public}d -> %{public}dx%{public}d",
+            g_feedTexW, g_feedTexH, g_feedW, g_feedH);
+        DestroyFeedTarget();
     }
     if (g_feedW <= 0 || g_feedH <= 0) {
         return false;
@@ -3181,17 +3315,20 @@ bool EnsureFeedTarget()
     g_feedImage = OH_NativeImage_Create(g_feedTexId, GL_TEXTURE_EXTERNAL_OES);
     if (g_feedImage == nullptr) {
         OH_LOG_Print(LOG_APP, LOG_ERROR, WOTA_LOG_DOMAIN, WOTA_LOG_TAG, "yuv feed image create failed");
+        DestroyFeedTarget();
         return false;
     }
     // 纹理矩阵由相机缓冲矩阵每帧刷新（GetBufferMatrix）；喂入面本身不引入任何变换
     uint64_t surfaceId = 0;
     if (OH_NativeImage_GetSurfaceId(g_feedImage, &surfaceId) != 0) {
         OH_LOG_Print(LOG_APP, LOG_ERROR, WOTA_LOG_DOMAIN, WOTA_LOG_TAG, "yuv feed surfaceId failed");
+        DestroyFeedTarget();
         return false;
     }
     if (OH_NativeWindow_CreateNativeWindowFromSurfaceId(surfaceId, &g_feedWindow) != 0 ||
         g_feedWindow == nullptr) {
         OH_LOG_Print(LOG_APP, LOG_ERROR, WOTA_LOG_DOMAIN, WOTA_LOG_TAG, "yuv feed window failed");
+        DestroyFeedTarget();
         return false;
     }
     OH_NativeWindow_NativeWindowHandleOpt(g_feedWindow, SET_BUFFER_GEOMETRY, g_feedW, g_feedH);
@@ -3200,6 +3337,8 @@ bool EnsureFeedTarget()
     // CPU 写 + GPU 采样两种用途都要：只给 CPU_WRITE 时 EGL 侧可能拿不到可采样缓冲
     OH_NativeWindow_NativeWindowHandleOpt(g_feedWindow, SET_USAGE,
         static_cast<int32_t>(NATIVEBUFFER_USAGE_CPU_WRITE | NATIVEBUFFER_USAGE_HW_TEXTURE));
+    g_feedTexW = g_feedW;
+    g_feedTexH = g_feedH;
     OH_LOG_Print(LOG_APP, LOG_INFO, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
         "yuv feed target ready %{public}dx%{public}d", g_feedW, g_feedH);
     return true;
@@ -3297,6 +3436,24 @@ bool FeedYuvToTexture(const uint8_t* y, int32_t yStride, const uint8_t* uv, int3
         ? handle->size / handle->height : w * 4;
     if (strideBytes < w * 4) {
         strideBytes = w * 4;
+    }
+    // 目标面容量护栏：几何不一致（旧实现遗留的旧尺寸面）时**绝不越界写**。
+    // 中止本帧并拆面，下一帧按 EnsureFeedTarget 的新尺寸重建。
+    const int64_t needBytes = static_cast<int64_t>(strideBytes) * static_cast<int64_t>(h);
+    if (handle->size > 0 && needBytes > static_cast<int64_t>(handle->size)) {
+        if (mapped) {
+            munmap(dst, static_cast<size_t>(handle->size));
+        }
+        OH_NativeWindow_NativeWindowAbortBuffer(g_feedWindow, winBuf);
+        g_yuvFeedFail++;
+        if (g_pumpFailLogs < 5) {
+            g_pumpFailLogs++;
+            OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
+                "yuv feed target too small need=%{public}lld size=%{public}d frame=%{public}dx%{public}d",
+                static_cast<long long>(needBytes), handle->size, w, h);
+        }
+        DestroyFeedTarget();
+        return false;
     }
     ConvertYuvToRgba(y, yStride, uv, uvStride, w, h, vuOrder, dst, strideBytes);
     if (mapped) {
@@ -3453,18 +3610,7 @@ void DestroyNativeImage()
         g_nativeImage = nullptr;
     }
     // YUV 喂入面同属 GL 资源（纹理 + 生产者窗口），随相机面一起拆；否则重进页残留
-    if (g_feedImage != nullptr) {
-        OH_NativeImage_Destroy(&g_feedImage);
-        g_feedImage = nullptr;
-    }
-    if (g_feedWindow != nullptr) {
-        OH_NativeWindow_DestroyNativeWindow(g_feedWindow);
-        g_feedWindow = nullptr;
-    }
-    if (g_feedTexId != 0) {
-        glDeleteTextures(1, &g_feedTexId);
-        g_feedTexId = 0;
-    }
+    DestroyFeedTarget();
     g_yuvMode = false;
     g_feedW = 0;
     g_feedH = 0;
@@ -3538,6 +3684,7 @@ bool TryInitWithVersion(void* window, int clientVersion)
 
 void DestroyGlObjects()
 {
+    g_frostBoards.clear();
     DeleteFrostResources();
     // Glow 链（2026-10-28 批）：三 RT + 两 program + 1×1 黑纹理，同样必须在 EGL 拆除之前删
     DeleteGlowResources();
@@ -3808,35 +3955,6 @@ void WotaGlRender(uint64_t timestamp)
     if (newFrameConsumed) {
         TickEcho();
     }
-    // Frost 全屏链（毛玻璃）：成功产出 RT 则直接走 2D 直通上屏，跳过效果程序绘制
-    // （登记：全屏版毛玻璃与监视效果互斥一帧；上游是「模糊 RT + 画板」叠加，画板几何随 HUD 批）
-    if (g_frostRequested && RunFrostChain()) {
-        glUseProgram(g_frostDisplay.program);
-        if (g_frostDisplay.uFrame >= 0) {
-            glUniform1i(g_frostDisplay.uFrame, 0);
-        }
-        if (g_frostDisplay.uFit >= 0) {
-            glUniform2f(g_frostDisplay.uFit, g_fitX, g_fitY); // 上屏：letterbox 等比收缩
-        }
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, g_frostResultTex);
-        DrawFullscreenQuad(g_frostDisplay.aPosition, g_frostDisplay.aTexCoord, g_posVbo, g_idUvVbo);
-        const EGLBoolean frostSwapped = eglSwapBuffers(g_display, g_surface);
-        if (frostSwapped != EGL_TRUE) {
-            OH_LOG_Print(LOG_APP, LOG_ERROR, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
-                "eglSwapBuffers (frost) failed err=%{public}d", static_cast<int>(eglGetError()));
-        }
-        if (!g_firstFrameLogged) {
-            g_firstFrameLogged = true;
-            OH_LOG_Print(LOG_APP, LOG_INFO, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
-                "first frame (frost) %{public}ux%{public}u swap=%{public}d",
-                static_cast<unsigned>(g_width), static_cast<unsigned>(g_height),
-                frostSwapped == EGL_TRUE ? 1 : 0);
-        }
-        // 上屏 swap 后第二趟：编码面绘制（仅本 tick 有新相机帧；frost 是上屏专属）
-        MaybeDrawEncoderPass(newFrameConsumed, frameTs);
-        return;
-    }
     SyncEffect();
     const ProgramLocs& locs = g_slotLocs.program != 0 ? g_slotLocs : g_passLocs;
     if (locs.program == 0) {
@@ -3918,6 +4036,11 @@ void WotaGlRender(uint64_t timestamp)
     }
     if (locs.uEchoSrc >= 0) {
         UnbindEchoUnit();
+    }
+    // 毛玻璃只叠 HUD 底板：主效果 pass 已画完，绝不提前 return，也不替换整屏预览。
+    // 没有底板时连模糊链都无需运行（清晰画面零副作用）；有板才产出低分辨率模糊纹理。
+    if (g_frostRequested && !g_frostBoards.empty() && RunFrostChain()) {
+        DrawFrostBoards();
     }
     EGLBoolean swapped = eglSwapBuffers(g_display, g_surface);
     if (swapped != EGL_TRUE) {
@@ -4396,8 +4519,8 @@ bool WotaGlGetHistogramSnapshot(int32_t* out, int capacity)
 /**
  * 毛玻璃开关（GL-3/开关=重试语义，登记）：
  * - false→true：复位 broken/buildFailed/errorStreak（用户动作给一次干净重试），并就绪时**当场预编**
- *   三枚 program（UI 线程上下文 current；失败登记，OnFrame 懒建仍兜底）；
- * - true→false：释放离屏 targets 与三枚 program（LUT/条纹等效果资源不动）。
+ *   拷贝/高斯/底板三枚 program（UI 线程上下文 current；失败登记，OnFrame 懒建仍兜底）；
+ * - true→false：释放离屏 targets 与 program，并清空底板表（LUT/条纹等效果资源不动）。
  */
 void WotaGlSetFrostEnabled(bool on)
 {
@@ -4410,11 +4533,70 @@ void WotaGlSetFrostEnabled(bool on)
         if (g_ready && !g_frostBuilt && !g_frostBuildFailed) {
             BuildFrostPrograms();
         }
-    } else if (!on && was) {
-        DeleteFrostResources();
+    } else if (!on) {
+        // 即便此前就是 false，也清表：页面重进/关闭按钮重复下发不能留上一张 HUD 的板。
+        g_frostBoards.clear();
+        if (was) {
+            DeleteFrostResources();
+        }
     }
     OH_LOG_Print(LOG_APP, LOG_INFO, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
         "frost requested=%{public}d (switch=retry semantics)", on ? 1 : 0);
+}
+
+/**
+ * HUD 底板矩形表 setter：只写请求态，渲染线程下一帧整表消费。
+ * 每块必须是 5 个整数；坏块/负数/零面积直接丢弃，不抛。前 8 个有效块入表，
+ * 后续有效块忽略并只打一条 WARN（onAreaChange 会高频回调，不逐块刷日志）。
+ */
+void WotaGlSetFrostBoards(const std::string& spec)
+{
+    std::vector<FrostBoard> boards;
+    if (!spec.empty()) {
+        size_t begin = 0;
+        int overflowWarned = 0;
+        while (begin <= spec.size()) {
+            const size_t end = spec.find(';', begin);
+            const std::string block = spec.substr(begin, end == std::string::npos ? end : end - begin);
+            int32_t values[5] = {0, 0, 0, 0, 0};
+            bool ok = true;
+            size_t fieldBegin = 0;
+            for (int i = 0; i < 5; i++) {
+                const size_t fieldEnd = block.find(',', fieldBegin);
+                const std::string field = block.substr(fieldBegin,
+                    fieldEnd == std::string::npos ? fieldEnd : fieldEnd - fieldBegin);
+                if (!ParseFrostInt(field, values[i])) {
+                    ok = false;
+                    break;
+                }
+                if (fieldEnd == std::string::npos) {
+                    if (i != 4) {
+                        ok = false;
+                    }
+                    fieldBegin = block.size() + 1;
+                    break;
+                }
+                fieldBegin = fieldEnd + 1;
+            }
+            if (ok && fieldBegin == block.size() + 1) {
+                FrostBoard board{values[0], values[1], values[2], values[3], values[4]};
+                if (ValidFrostBoard(board)) {
+                    if (static_cast<int>(boards.size()) < kFrostMaxBoards) {
+                        boards.push_back(board);
+                    } else if (overflowWarned < 1) {
+                        overflowWarned++;
+                        OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
+                            "frost boards exceed %{public}d, extras ignored", kFrostMaxBoards);
+                    }
+                }
+            }
+            if (end == std::string::npos) {
+                break;
+            }
+            begin = end + 1;
+        }
+    }
+    g_frostBoards.swap(boards);
 }
 
 bool WotaGlUploadCurveLut(const void* data, size_t length)

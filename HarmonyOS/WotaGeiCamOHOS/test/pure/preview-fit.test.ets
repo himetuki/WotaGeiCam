@@ -138,11 +138,12 @@ test('接线_上屏收缩_native侧uFit', () => {
   assertTrue(gl.indexOf('void DrawScene(const ProgramLocs& locs, GLuint uvVbo, bool vaoOk, bool applyFit = false,') >= 0 &&
     gl.indexOf('bool encodeSlot = false)') >= 0 &&
     gl.indexOf('applyFit ? g_fitX : 1.0f') >= 0, '编码路径必须恒传 1,1（成片不带黑边）');
-  // 上屏两路都吃 g_fit
+  // 主预览恒走正常效果 pass 并吃 g_fit；HUD 霜底板是屏幕空间，不参与 letterbox。
   assertEq((gl.match(/glUniform2f\(locs\.uFit, g_fitX, g_fitY\)/g) ?? []).length, 1,
     '常规上屏吃 g_fit');
-  assertTrue(gl.indexOf('glUniform2f(g_frostDisplay.uFit, g_fitX, g_fitY)') >= 0,
-    '毛玻璃上屏同样吃 g_fit');
+  assertTrue(gl.indexOf('g_frostBoard.uBoardNdc, cx, cy, halfW, halfH') >= 0,
+    '毛玻璃底板按窗口 px 直接换算 NDC，不乘 g_fit');
+  assertEq(gl.indexOf('g_frostDisplay'), -1, '不得再保留整屏霜直通替换主预览的旧路径');
   assertEq((gl.match(/glUniform2f\(g_frost(Blur|Copy)\.uFit, 1\.0f, 1\.0f\)/g) ?? []).length, 3,
     '毛玻璃中间 RT 三趟恒等（RT 尺寸=表面尺寸）');
   assertTrue(gl.indexOf('g_fitX = 1.0f;\n    g_fitY = 1.0f;') >= 0, '会话复位必须回满幅');
@@ -193,10 +194,14 @@ test('接线_画面矩形旋转吃native净角_官方sensor加display', () => {
   assertTrue(napi.indexOf('{"getDisplayAxisDeg"') >= 0, 'NAPI exports 注册在册');
 });
 
-test('接线_姿态仪浮层Stack对齐且不拦触摸', () => {
+test('接线_水平仪进右Dock同格_不再全屏浮层', () => {
+  // 2026-11-25 五容器对齐：姿态仪从「全屏 Stack 右上浮层」改为右竖 Dock 的一格；
+  // 与音量表相邻时并排（上游 S2-2B），裸件（不再重复铺胶囊底）。
   const cam: string = sourceText('entry/src/main/ets/pages/Camera.ets');
-  assertTrue(cam.indexOf('Stack({ alignContent: Alignment.TopEnd })') >= 0,
-    '姿态仪包装层必须用 Stack 的 alignContent（Row 上 .align() 无效，浮层被页面 Stack 居中到屏幕中部）');
+  assertTrue(cam.indexOf("if (kind === 'levelvolume')") >= 0, '水平仪+音量表并排一格在册');
+  assertTrue(cam.indexOf('bare: true') >= 0, 'Dock 内水平仪必须裸件（不重复铺底）');
   assertEq(cam.indexOf('.align(Alignment.TopEnd)'), -1, 'Row/Column 上的 .align() 是无效调用，不得回归');
-  assertTrue(cam.indexOf('.hitTestBehavior(HitTestMode.None)') >= 0, '全屏包装层自身必须退出命中树');
+  const hud: string = sourceText('entry/src/main/ets/ui/HudZones.ets');
+  assertTrue(hud.indexOf("m.icon === 'level' || m.icon === 'volume' || m.icon === 'bt'") >= 0,
+    '三颗特殊件经 BuilderParam 注入（Dock 不硬编码页面状态）');
 });

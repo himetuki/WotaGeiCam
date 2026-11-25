@@ -262,6 +262,50 @@ static const char* WOTA_FROST_COPY_FS =
     "    gl_FragColor = vec4(texture2D(uFrame, vUv).rgb, 1.0);\n"
     "}\n";
 
+/**
+ * HUD 霜底板顶点源（OHOS 新增；上游是 Compose 画板，GL 侧只读矩形表）：
+ * aPosition 仍是全屏四边形的 ±1，uBoardNdc = (中心 x, 中心 y, 半宽, 半高)，以屏幕空间
+ * 缩放/平移到矩形；不乘 uTexMatrix/uFit——底板属于 HUD 窗口坐标，不属于 letterbox 画面。
+ * 不输出纹理坐标：霜 RT 已与屏幕同向，片元按 gl_FragCoord/viewport 直接取样。
+ */
+static const char* WOTA_FROST_BOARD_VS =
+    "attribute vec4 aPosition;\n"
+    "uniform vec4 uBoardNdc;\n"
+    "void main() {\n"
+    "    vec2 p = uBoardNdc.xy + aPosition.xy * uBoardNdc.zw;\n"
+    "    gl_Position = vec4(p, aPosition.zw);\n"
+    "}\n";
+
+/**
+ * HUD 霜底板片元：圆角矩形 SDF 裁形 + 1px 抗锯齿羽化，再混暗色与低分辨率模糊背景。
+ * uBoardPx=(左, 上, 右, 下)，坐标以窗口左上为原点；gl_FragCoord 的原点在左下，故窗口
+ * 纵坐标 yWin = viewport.y - gl_FragCoord.y。这样 SDF 与 ArkTS 的 onAreaChange 矩形逐边同向；
+ * 模糊 RT 的 UV 仍用 gl_FragCoord.xy/viewport（t 向上），不做第二次翻转。
+ */
+static const char* WOTA_FROST_BOARD_FS =
+    "precision highp float;\n"
+    "uniform sampler2D uSrc;\n"
+    "uniform vec4 uBoardPx;\n"
+    "uniform vec2 uViewport;\n"
+    "uniform float uRadiusPx;\n"
+    "void main() {\n"
+    "    vec2 p = vec2(gl_FragCoord.x, uViewport.y - gl_FragCoord.y);\n"
+    "    vec2 halfSize = max((uBoardPx.zw - uBoardPx.xy) * 0.5, vec2(0.5));\n"
+    "    float radius = min(max(uRadiusPx, 0.0), min(halfSize.x, halfSize.y));\n"
+    "    vec2 center = (uBoardPx.xy + uBoardPx.zw) * 0.5;\n"
+    "    vec2 q = abs(p - center) - halfSize + vec2(radius);\n"
+    "    float d = min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius;\n"
+    "    float coverage = 1.0 - smoothstep(-0.5, 0.5, d);\n"
+    "    if (coverage <= 0.0) discard;\n"
+    "    vec2 uv = gl_FragCoord.xy / uViewport;\n"
+    "    vec3 blur = texture2D(uSrc, uv).rgb * 0.55;\n"
+    "    float alpha = 0.62 * coverage;\n"
+    "    float edge = 1.0 - smoothstep(radius - 1.0, radius, abs(d));\n"
+    "    vec3 rgb = mix(blur, vec3(1.0), edge);\n"
+    "    alpha = max(alpha, 0.15 * edge);\n"
+    "    gl_FragColor = vec4(rgb, alpha);\n"
+    "}\n";
+
 /** 上游 Shaders.FROST_QUAD_VS（恒等映射，不乘 uTexMatrix：RT 朝向已在拷贝趟烘好） */
 static const char* WOTA_FROST_QUAD_VS =
     "attribute vec4 aPosition;\n"

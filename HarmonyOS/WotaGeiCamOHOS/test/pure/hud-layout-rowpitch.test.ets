@@ -98,18 +98,22 @@ RIGHT_WIDTHS.set(e(CamPill.ZOOM).id, 94);
 RIGHT_WIDTHS.set(e(CamPill.FOCUS).id, 94);
 RIGHT_WIDTHS.set(e(CamPill.STAB).id, 94);
 
-/** 左竖 Dock 满配：两枚 38dp 圆形图标钮 = 76px（不吃字体缩放），两颗胶囊 60px */
+/** 2026-11-25 对齐安卓：HudLayoutRowPitchTest.kt:79-92（REFLINE=60，GLOW/TONE=60，宽 136） */
 const LEFT_HEIGHTS_100: Map<string, number> = new Map<string, number>();
-LEFT_HEIGHTS_100.set(e(CamPill.REFLINE).id, 76);
+LEFT_HEIGHTS_100.set(e(CamPill.REFLINE).id, 60);
 LEFT_HEIGHTS_100.set(e(CamPill.MONITOR).id, 60);
 LEFT_HEIGHTS_100.set(e(CamPill.CURVE).id, 60);
 LEFT_HEIGHTS_100.set(e(CamPill.FLASH).id, 76);
+LEFT_HEIGHTS_100.set(e(CamPill.GLOW).id, 60);
+LEFT_HEIGHTS_100.set(e(CamPill.TONE).id, 60);
 
 const LEFT_WIDTHS: Map<string, number> = new Map<string, number>();
-LEFT_WIDTHS.set(e(CamPill.REFLINE).id, 76);
+LEFT_WIDTHS.set(e(CamPill.REFLINE).id, 60);
 LEFT_WIDTHS.set(e(CamPill.MONITOR).id, 136);
 LEFT_WIDTHS.set(e(CamPill.CURVE).id, 139);
 LEFT_WIDTHS.set(e(CamPill.FLASH).id, 76);
+LEFT_WIDTHS.set(e(CamPill.GLOW).id, 136);
+LEFT_WIDTHS.set(e(CamPill.TONE).id, 136);
 
 const READOUT_HEIGHTS_100: Map<string, number> = new Map<string, number>();
 const READOUT_WIDTHS: Map<string, number> = new Map<string, number>();
@@ -127,11 +131,14 @@ RIGHT_HEIGHTS_120.set(e(CamPill.ZOOM).id, 68);
 RIGHT_HEIGHTS_120.set(e(CamPill.FOCUS).id, 68);
 RIGHT_HEIGHTS_120.set(e(CamPill.STAB).id, 68);
 
+// 2026-11-25 对齐安卓：HudLayoutRowPitchTest.kt:104-108（REFLINE=60，GLOW/TONE=68）
 const LEFT_HEIGHTS_120: Map<string, number> = new Map<string, number>();
-LEFT_HEIGHTS_120.set(e(CamPill.REFLINE).id, 76);
+LEFT_HEIGHTS_120.set(e(CamPill.REFLINE).id, 60);
 LEFT_HEIGHTS_120.set(e(CamPill.MONITOR).id, 68);
 LEFT_HEIGHTS_120.set(e(CamPill.CURVE).id, 68);
 LEFT_HEIGHTS_120.set(e(CamPill.FLASH).id, 76);
+LEFT_HEIGHTS_120.set(e(CamPill.GLOW).id, 68);
+LEFT_HEIGHTS_120.set(e(CamPill.TONE).id, 68);
 
 const READOUT_HEIGHTS_120: Map<string, number> = new Map<string, number>();
 for (const item of HudItems.ALL) {
@@ -150,11 +157,16 @@ function withOverrides(base: Map<string, number>, overrides: Map<string, number>
 }
 
 /** 一帧这一枚容器的解析输入：格距按字体缩放现算，实测高喂手算那张表 */
-function planOf(fontScale: number, heights: Map<string, number>, perRow: number = 3): HudGridPlan {
+function planOf(
+  fontScale: number,
+  heights: Map<string, number>,
+  perRow: number = 3,
+  visible: Set<string> = new Set<string>(HudEntry.ALL.map((x: HudEntry): string => x.id))
+): HudGridPlan {
   const rowPitch: number = gridRowPitchPx(fontScale, DOCK_GAP_DP, DENSITY);
   const readoutPitch: number = gridRowPitchPx(fontScale, HUD_ROW_GAP_DP, DENSITY);
   return new HudGridPlan(
-    new Set<string>(HudEntry.ALL.map((x: HudEntry): string => x.id)),
+    visible,
     perRow,
     (zone: HudZone): number => zone === HudZone.READOUT ? readoutPitch : rowPitch,
     (entry: HudEntry): number => heights.get(entry.id) === undefined ? 0 : heights.get(entry.id) as number
@@ -173,9 +185,14 @@ function widthOf(entry: HudEntry, widths: Map<string, number>): number {
 
 /** 桥函数：默认表 → 格子清单 → 渲染层那条纯算式 → 整份测量结果 */
 function gridPlaced(
-  zone: HudZone, fontScale: number, heights: Map<string, number>, widths: Map<string, number>, perRow: number = 3
+  zone: HudZone,
+  fontScale: number,
+  heights: Map<string, number>,
+  widths: Map<string, number>,
+  perRow: number = 3,
+  visible: Set<string> = new Set<string>(HudEntry.ALL.map((x: HudEntry): string => x.id))
 ): GridPlacement {
-  const plan: HudGridPlan = planOf(fontScale, heights, perRow);
+  const plan: HudGridPlan = planOf(fontScale, heights, perRow, visible);
   const items: Array<HudGridItem> = HudLayoutTable.default().gridItems(zone, plan);
   const gapPx: number = hudGridGapDp(zone) * DENSITY;
   return gridPlacementOf(items,
@@ -186,9 +203,14 @@ function gridPlaced(
 }
 
 function gridSize(
-  zone: HudZone, fontScale: number, heights: Map<string, number>, widths: Map<string, number>, perRow: number = 3
+  zone: HudZone,
+  fontScale: number,
+  heights: Map<string, number>,
+  widths: Map<string, number>,
+  perRow: number = 3,
+  visible: Set<string> = new Set<string>(HudEntry.ALL.map((x: HudEntry): string => x.id))
 ): HudSizePx {
-  return gridPlaced(zone, fontScale, heights, widths, perRow).size;
+  return gridPlaced(zone, fontScale, heights, widths, perRow, visible).size;
 }
 
 function assertFits(label: string, gridHeightPx: number, bandPx: number, gapPx: number): void {
@@ -248,6 +270,7 @@ test('跨度向上取整_刚好等于一档不许变两档', () => {
 // ---------- 二、跨度进推导：默认行号按整块推进 ----------
 
 test('默认行按整块推进_不是加一', () => {
+  // 2026-11-25 对齐安卓：HudLayoutRowPitchTest.kt:257-287（REFLINE 一档，GLOW/TONE 行号为 5/6）
   const plan: HudGridPlan = planOf(1,
     withOverrides(withOverrides(RIGHT_HEIGHTS_100, LEFT_HEIGHTS_100), READOUT_HEIGHTS_100));
   const right: Map<string, GridCell> = defaultCellsOf(HudZone.RIGHT, HudLayoutTable.defaultOrderOf(HudZone.RIGHT), plan);
@@ -266,9 +289,11 @@ test('默认行按整块推进_不是加一', () => {
   assertTrue(onlyColZero, '仍然只有一列');
   const left: Map<string, GridCell> = defaultCellsOf(HudZone.LEFT, HudLayoutTable.defaultOrderOf(HudZone.LEFT), plan);
   assertEq('0.0', cellToken(left, e(CamPill.REFLINE)));
-  assertEq('0.2', cellToken(left, e(CamPill.MONITOR)));
-  assertEq('0.3', cellToken(left, e(CamPill.CURVE)));
-  assertEq('0.4', cellToken(left, e(CamPill.FLASH)));
+  assertEq('0.1', cellToken(left, e(CamPill.MONITOR)));
+  assertEq('0.2', cellToken(left, e(CamPill.CURVE)));
+  assertEq('0.3', cellToken(left, e(CamPill.FLASH)));
+  assertEq('0.5', cellToken(left, e(CamPill.GLOW)));
+  assertEq('0.6', cellToken(left, e(CamPill.TONE)));
   const readout: Map<string, GridCell> =
     defaultCellsOf(HudZone.READOUT, HudLayoutTable.defaultOrderOf(HudZone.READOUT), plan);
   assertEq('0.0', cellToken(readout, h(HudItem.SHUTTER)));
@@ -277,7 +302,7 @@ test('默认行按整块推进_不是加一', () => {
   assertEq('2.1', cellToken(readout, h(HudItem.WB)));
   assertEq('0.2', cellToken(readout, h(HudItem.ZOOM)));
   assertEq(6, right.size);
-  assertEq(4, left.size);
+  assertEq(6, left.size);
 });
 
 test('高格占满整个块_搭档只许落回起始档', () => {
@@ -452,21 +477,25 @@ test('编辑页吸附的纵向直接用格距_不除网格高', () => {
 // ---------- 六、网格高对撞带高（横屏满配、两档字体各一份） ----------
 
 test('横屏带高对撞两档字体都零溢出_逐颗底边露出', () => {
+  // 2026-11-25 对齐安卓：HudLayoutRowPitchTest.kt:536-558（出厂可见集排除 TONE，左 Dock 120%=372）
   const dockBandPx: number = (360 - 44 - 72) * 2;
   const readoutBandPx: number = (360 - 44) * 2;
+  const defaultVisible: Set<string> = new Set<string>(
+    HudEntry.ALL.filter((x: HudEntry): boolean => x.id !== e(CamPill.TONE).id)
+      .map((x: HudEntry): string => x.id));
   // 100%：右 Dock 468、左 Dock 400、读数块 276
   assertEq(468, gridSize(HudZone.RIGHT, 1, RIGHT_HEIGHTS_100, RIGHT_WIDTHS).height);
-  assertEq(400, gridSize(HudZone.LEFT, 1, LEFT_HEIGHTS_100, LEFT_WIDTHS).height);
+  assertEq(400, gridSize(HudZone.LEFT, 1, LEFT_HEIGHTS_100, LEFT_WIDTHS, 3, defaultVisible).height);
   assertEq(276, gridSize(HudZone.READOUT, 1, READOUT_HEIGHTS_100, READOUT_WIDTHS, 2).height);
   assertFits('右 Dock 100%', 468, dockBandPx, 8);
   assertFits('左 Dock 100%', 400, dockBandPx, 8);
   assertFits('读数块 100%', 276, readoutBandPx, 12);
-  // 120%：右 Dock 448、左 Dock 296、读数块 308
+  // 120%：右 Dock 448、左 Dock 372、读数块 308
   assertEq(448, gridSize(HudZone.RIGHT, 1.2, RIGHT_HEIGHTS_120, RIGHT_WIDTHS).height);
-  assertEq(296, gridSize(HudZone.LEFT, 1.2, LEFT_HEIGHTS_120, LEFT_WIDTHS).height);
+  assertEq(372, gridSize(HudZone.LEFT, 1.2, LEFT_HEIGHTS_120, LEFT_WIDTHS, 3, defaultVisible).height);
   assertEq(308, gridSize(HudZone.READOUT, 1.2, READOUT_HEIGHTS_120, READOUT_WIDTHS, 2).height);
   assertFits('右 Dock 120%', 448, dockBandPx, 8);
-  assertFits('左 Dock 120%', 296, dockBandPx, 8);
+  assertFits('左 Dock 120%', 372, dockBandPx, 8);
   assertFits('读数块 120%', 308, readoutBandPx, 12);
   // 逐颗点名底边（100%）
   const plan100: HudGridPlan = planOf(1, RIGHT_HEIGHTS_100);
@@ -506,4 +535,13 @@ test('横屏带高对撞两档字体都零溢出_逐颗底边露出', () => {
     }
   }
   assertEq(6, visible120, '120% 满配横屏六颗全露');
+});
+
+test('左Dock含TONE满配仍装得进带高', () => {
+  // 2026-11-25 对齐安卓：HudLayoutRowPitchTest.kt:604-608（含 TONE 时 468px，整卡 484px，溢出 0）
+  const gridHeight: number = gridSize(HudZone.LEFT, 1, LEFT_HEIGHTS_100, LEFT_WIDTHS).height;
+  assertEq(468, gridHeight);
+  const cardPx: number = gridHeight + 8 * 2;
+  assertEq(484, cardPx);
+  assertEq(0, Math.max(0, cardPx - (360 - 44 - 72) * 2));
 });

@@ -493,7 +493,8 @@ export struct PillSlider {
 /** 说明行（上游 Note/NoteText：一行小字注记） */
 @Component
 export struct PillNote {
-  noteText: string = '';
+  /** @Prop：父页状态（剩余空间/选档结果）变化时注记要跟着刷新（2026-11-25） */
+  @Prop noteText: string = '';
 
   build() {
     Text(this.noteText)
