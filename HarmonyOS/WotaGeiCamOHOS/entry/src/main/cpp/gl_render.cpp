@@ -4039,8 +4039,16 @@ void WotaGlRender(uint64_t timestamp)
     }
     // 毛玻璃只叠 HUD 底板：主效果 pass 已画完，绝不提前 return，也不替换整屏预览。
     // 没有底板时连模糊链都无需运行（清晰画面零副作用）；有板才产出低分辨率模糊纹理。
-    if (g_frostRequested && !g_frostBoards.empty() && RunFrostChain()) {
-        DrawFrostBoards();
+    if (g_frostRequested && !g_frostBoards.empty()) {
+        // 模糊 RT 只在新相机帧 / 首次 / 尺寸变化时重算：vsync 重画同一帧时复用上一张，
+        // 避免每拍都跑一趟 1/4 分辨率高斯（录制期 CPU/GPU 白耗）。
+        int want[2] = {0, 0};
+        const bool sizeChanged = !FrostRtSizeInto(want, static_cast<int>(g_width), static_cast<int>(g_height)) ||
+            want[0] != g_frostW || want[1] != g_frostH;
+        const bool refresh = newFrameConsumed || g_frostResultTex == 0 || sizeChanged;
+        if ((refresh ? RunFrostChain() : !g_frostBroken) && g_frostResultTex != 0) {
+            DrawFrostBoards();
+        }
     }
     EGLBoolean swapped = eglSwapBuffers(g_display, g_surface);
     if (swapped != EGL_TRUE) {

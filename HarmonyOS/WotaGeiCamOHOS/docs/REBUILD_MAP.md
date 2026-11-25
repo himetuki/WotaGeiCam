@@ -116,6 +116,6 @@
 | 点按后数值不即刻更新 | 两层：`settings` 非 @State（码率/帧率/画幅只写它）；`bindParamsLabels` 只桥接 11 条流（afMode/stabilize/fps/size/lens/bitrate/refLines 直读 `.value`） | 全量流订阅 + 原语镜像（`afModeNow/focusLockedNow/stabilizeNow/fpsNow/fpsExactNow/zoomNow/aeManualNow/bitrateNow/sizeNow/effectNow/curveActiveNow/recordAudioNow`）；所有 settings 写入点统一 `syncParamLabels`；ForEach 键含内容（值变即重建）；`PillNote` 改 @Prop |
 | 画面模糊（档位） | 预览档选择「先按 RGBA 过滤档池、再找尺寸、未命中取 pool[0]」，设备 RGBA 只有低清档时静默退档；画幅读数只认 4K/1080p，720p 也谎报 1080p | 抽出 `core/PreviewPick.ets` 纯函数：**尺寸优先、格式跟随**（同尺寸才偏 RGBA；画幅接近度优先、同画幅取更大像素）；页面按实际档读数，降档/升档如实提示并把请求档落成实际档（`requestSize` 单一真源） |
 | 画面模糊（喂入面） | YUV 喂入面懒建后**不随尺寸重建**：换镜头/画幅后按新尺寸往旧 geometry 面里写，错行甚至越界 | `EnsureFeedTarget` 记录实际创建尺寸并重建（`DestroyFeedTarget` 单一出口）；写入前校验 `stride × h ≤ handle->size`，不足则中止本帧+拆面重建 |
-| 毛玻璃整屏糊 | frost 成功时**直接用 1/4 分辨率（最长边 ≤512）模糊图替换整屏并提前 swap**，清晰主 pass 根本没画 | native 改「主 pass 永远清晰 + 只给左/右 Dock/底栏三块实测矩形叠圆角磨砂底板」；新增 `setFrostBoards(spec)`（像素串）与底板 program；页面 500ms 同步矩形变化，关霜即清空 |
+| 毛玻璃整屏糊 | frost 成功时**直接用 1/4 分辨率（最长边 ≤512）模糊图替换整屏并提前 swap**，清晰主 pass 根本没画 | native 改「主 pass 永远清晰 + 只给左/右 Dock/底栏三块实测矩形叠圆角磨砂底板」；新增 `setFrostBoards(spec)`（像素串）与底板 program；页面 500ms 同步矩形变化，关霜即清空；模糊 RT 只在新相机帧/首帧/尺寸变化时重算（vsync 重画不重复跑高斯） |
 
 **验证**：`node scripts/pure-test.mjs` **1041/1041（108 文件）**；clean release **ArkTS 0 error / 0 ArkTS warn / native 0 warning**；新增守卫：`preview-pick.test.ets`、`hud-refresh-wiring.test.ets`、`hud-zone-parity.test.ets`、`frost-board-guard.test.ets`、`hud-pill-parity.test.ets`，并更新旧 T31/T32 断言到五容器规格。

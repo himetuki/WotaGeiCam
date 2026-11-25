@@ -1,2 +1,2 @@
-046b59fcb3560852c6f532655c6b507c16ff8f27a31fd63905e51b883da52d7a *WotaGeiCam-0.0.12-r19-harmony-hud-signed-local.hap
-36078b3ea20a1abd1035ed4befd49a6d05e8d5976e4ca37e04a336b08364c68e *WotaGeiCam-0.0.12-r19-harmony-hud-unsigned.hap
+d5650c64f0d58c370d90e9670455304ced1c8dfeffb36a42f1777ce5a5de51eb *WotaGeiCam-0.0.12-r19-harmony-hud-signed-local.hap
+dc7f449014c105af544c919b7923ed58b0036f2cc120ebb61776a09b9df8aa75 *WotaGeiCam-0.0.12-r19-harmony-hud-unsigned.hap

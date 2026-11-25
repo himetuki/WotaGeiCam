@@ -32,8 +32,10 @@ test('frost不再提前return跳过主pass', () => {
   const end: number = cpp.indexOf('void WotaGlDestroy(', start);
   const render: string = start >= 0 ? cpp.substring(start, end > start ? end : cpp.length) : '';
   assertTrue(render.indexOf('SyncEffect();') >= 0, '主预览必须同步效果槽');
-  assertTrue(render.indexOf('if (g_frostRequested && !g_frostBoards.empty() && RunFrostChain())') >= 0,
+  assertTrue(render.indexOf('if (g_frostRequested && !g_frostBoards.empty()) {') >= 0,
     '霜链只在有底板时运行，成功后只叠板');
+  assertTrue(render.indexOf('const bool refresh = newFrameConsumed || g_frostResultTex == 0 || sizeChanged;') >= 0,
+    '模糊 RT 只在新帧/首帧/尺寸变化时重算（vsync 重画不重复跑高斯）');
   assertTrue(render.indexOf('DrawFrostBoards();') >= 0, '底板叠加调用必须在册');
   assertEq(render.indexOf('g_frostDisplay'), -1, '不得保留整屏霜直通路径');
   assertTrue(render.indexOf('MaybeDrawEncoderPass(newFrameConsumed, frameTs);') >= 0,
@@ -52,7 +54,7 @@ test('setFrostBoards三处在册', () => {
 
 test('底板数量0不叠加且不清屏', () => {
   const cpp: string = sourceText('entry/src/main/cpp/gl_render.cpp');
-  assertTrue(cpp.indexOf('!g_frostBoards.empty() && RunFrostChain()') >= 0,
+  assertTrue(cpp.indexOf('if (g_frostRequested && !g_frostBoards.empty()) {') >= 0,
     '空表不得运行霜链或叠加');
   const start: number = cpp.indexOf('void DrawFrostBoards()');
   const end: number = cpp.indexOf('FrostProgram g_glowCopy;', start);
