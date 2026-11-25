@@ -571,13 +571,36 @@ export function applySnapshot(session: camera.PhotoSession, state: State, p: Sna
   // LOCK 语义 = 冻结当前 AE 曝光（上游 AE_LOCK=true + AE_MODE_ON，SENSOR 键在 AE 开启下被 HAL
   // 忽略；而 OHOS EXPOSURE_MODE_LOCKED 下 setIso 实际生效，写快照值会把曝光跳档——故 LOCK 不写
   // SENSOR 键，登记）。
+  //
+  // 能力闸（2026-11-25 真机 ALN-AL00）：OHOS 的 MANUAL/LOCK 都映射到 EXPOSURE_MODE_LOCKED，
+  // 但部分设备 `getSupportedIsoRange`/`getSupportedExposureDurationRange` 可读、LOCKED 却不可用；
+  // 无条件 setExposureMode 会抛 `Operation not allowed: Feature or mode unsupported`，被 UI 当
+  // 「参数下发失败」提示。先 isExposureModeSupported 探测；不支持则 skipped（不是 failed），
+  // 且绝不写只有 LOCKED 才生效的 SENSOR 键。
+  const desiredExposureMode: camera.ExposureMode = exposureModeFor(p.aeMode);
+  let exposureLockActive: boolean = false;
   try {
-    session.setExposureMode(exposureModeFor(p.aeMode));
-    report.applied.push('exposureMode');
+    if (!session.isExposureModeSupported(desiredExposureMode)) {
+      report.skipped.push(`exposureMode:unsupported(${desiredExposureMode})`);
+      // 上层能力闸（CameraAbility.aeLockSupported）应已把 MANUAL/LOCK 回 AUTO；这里兜底：
+      // 收到 LOCKED 请求而设备实际在 AUTO 时不要再写 SENSOR 键，保持取景可用。
+      const autoMode: camera.ExposureMode = camera.ExposureMode.EXPOSURE_MODE_CONTINUOUS_AUTO;
+      if (desiredExposureMode === camera.ExposureMode.EXPOSURE_MODE_LOCKED &&
+        session.isExposureModeSupported(autoMode) && session.getExposureMode() !== autoMode) {
+        session.setExposureMode(autoMode);
+        report.applied.push('exposureMode(fallbackAuto)');
+      }
+    } else {
+      if (session.getExposureMode() !== desiredExposureMode) {
+        session.setExposureMode(desiredExposureMode);
+      }
+      report.applied.push('exposureMode');
+      exposureLockActive = desiredExposureMode === camera.ExposureMode.EXPOSURE_MODE_LOCKED;
+    }
   } catch (e) {
     report.failed.push(`exposureMode(${e})`);
   }
-  if (manual) {
+  if (manual && exposureLockActive) {
     try {
       // ns → µs（Math.max(1, …)：亚微秒钳到 1µs，避免 0 被策略拒绝）
       session.setExposureDuration(Math.max(1, Math.round(plan.exposureNs / 1000)));
@@ -598,6 +621,12 @@ export function applySnapshot(session: camera.PhotoSession, state: State, p: Sna
     } catch (e) {
       report.failed.push(`exposureBias(${e})`);
     }
+  } else if (manual) {
+    // 设备不支持 AE LOCKED：SENSOR 键写了也不会生效（d.ts：仅 LOCKED 下 setIso 生效），
+    // 自曝跳过而不是把三件套记成 failed。
+    report.skipped.push('exposureDuration: aeLockUnsupported');
+    report.skipped.push('iso: aeLockUnsupported');
+    report.skipped.push('exposureBias: aeLockUnsupported');
   } else if (state.evStep > 0) {
     try {
       session.setExposureBias(plan.aeComp * state.evStep);

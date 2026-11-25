@@ -247,6 +247,7 @@ export function focalMmOfKit(device: camera.CameraDevice): number {
  * | flashAvailable | session.hasFlash()（FlashQuery） |
  * | iso | session.getSupportedIsoRange()（ManualIsoQuery）[min,max] → RangeI；manualExposurePossible 由此可能转真（exposureNs 已补） |
  * | exposureNs | session.getSupportedExposureDurationRange()（ManualExposureQuery）[min,max] **微秒** → ×1000 换算为 ns 存储（core 契约是 ns），hi>0 才替换 |
+ * | aeLockSupported | session.isExposureModeSupported(EXPOSURE_MODE_LOCKED)（AutoExposureQuery）：false 时手动曝光与 AE 锁定都关闸（范围可读 ≠ 能锁；ALN-AL00 实证） |
  * | afModes | focusModesToCam2(session)（ParamMap：逐档 session.isFocusModeSupported 探测后映射回 Camera2 契约值；连续档双发 {3,4}；空集 → 保 base） |
  * | awbModes | wbModesToAwb(session)（ParamMap：逐档 session.isWhiteBalanceModeSupported 探测后映射回 AWB_MODE 契约值；空集 → 保 base） |
  * | maxRegionsAf / maxRegionsAe | 恒 1：OHOS 单点对焦/测光，无区域数概念（近似登记；上游该值只用于门控区域写入与 dump） |
@@ -310,6 +311,15 @@ export function abilityRefineWithSession(base: CameraAbility, session: camera.Ph
   const oisAvailable: boolean =
     tryOrNull((): boolean => session.isOISModeSupported(camera.OISMode.AUTO)) ?? base.oisAvailable;
 
+  // AE 锁定能力（OHOS MANUAL/LOCK 都落到 EXPOSURE_MODE_LOCKED）：必须在会话域探测，
+  // 不能拿 ISO/快门范围反推——ALN-AL00 范围可读但 LOCKED 不支持，setExposureMode 会抛
+  // `Operation not allowed: Feature or mode unsupported`。undefined=探针不可用 → 保 base。
+  // @SuppressWarnings compatibility
+  const aeLockProbed: boolean | undefined =
+    tryOrNull((): boolean => session.isExposureModeSupported(camera.ExposureMode.EXPOSURE_MODE_LOCKED));
+  const aeLockSupported: boolean | undefined =
+    aeLockProbed !== undefined ? aeLockProbed : base.aeLockSupported;
+
   const args: CameraAbilityArgs = {
     hardwareLevel: base.hardwareLevel,
     sensorOrientation: base.sensorOrientation,
@@ -326,6 +336,7 @@ export function abilityRefineWithSession(base: CameraAbility, session: camera.Ph
     afModes: afModes,
     awbModes: awbModes,
     flashAvailable: flashAvailable,
+    aeLockSupported: aeLockSupported,
     maxRegionsAf: 1,
     maxRegionsAe: 1,
     minFocusDistanceDiopter: base.minFocusDistanceDiopter,

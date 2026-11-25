@@ -387,6 +387,10 @@ export class WotaParams {
     if (this.aeMode.value === AeMode.MANUAL && !a.manualExposurePossible()) {
       this.aeMode.value = AeMode.AUTO;
     }
+    if (this.aeMode.value === AeMode.LOCK && !a.aeLockPossible()) {
+      // OHOS LOCK 同样落到 EXPOSURE_MODE_LOCKED：设备不支持时回 AUTO，别让下发侧抛错
+      this.aeMode.value = AeMode.AUTO;
+    }
     if (!a.flashAvailable) {
       this.flash.value = Flash.OFF;
     }

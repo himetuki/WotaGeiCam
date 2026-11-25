@@ -49,6 +49,8 @@ function withValue(prev: ParamState, value: number): ParamState {
 export struct AeModeRow {
   params: WotaParams = new WotaParams();
   manualPossible: boolean = false;
+  /** OHOS MANUAL/LOCK 都落到 EXPOSURE_MODE_LOCKED：设备不支持时两档都关闸（能力探测，非假设） */
+  lockPossible: boolean = true;
   active: boolean = true;
   onApply: () => void = (): void => {};
   onModeChange: (m: AeMode) => void = (_m: AeMode): void => {};
@@ -63,7 +65,7 @@ export struct AeModeRow {
       options: [
         new PillOption(AeMode.AUTO as number, aeLabel(AeMode.AUTO), true),
         new PillOption(AeMode.MANUAL as number, aeLabel(AeMode.MANUAL), this.manualPossible),
-        new PillOption(AeMode.LOCK as number, aeLabel(AeMode.LOCK), true)
+        new PillOption(AeMode.LOCK as number, aeLabel(AeMode.LOCK), this.lockPossible)
       ],
       selected: this.mode,
       groupLabel: '曝光模式',
@@ -153,6 +155,7 @@ export struct ShutterPillPopup {
       AeModeRow({
         params: this.params,
         manualPossible: this.ability !== undefined && this.ability.manualExposurePossible(),
+        lockPossible: this.ability !== undefined && this.ability.aeLockPossible(),
         active: this.editable,
         onApply: (): void => {
           this.onApply();
@@ -284,6 +287,7 @@ export struct IsoPillPopup {
       AeModeRow({
         params: this.params,
         manualPossible: this.ability !== undefined && this.ability.manualExposurePossible(),
+        lockPossible: this.ability !== undefined && this.ability.aeLockPossible(),
         active: this.editable,
         onApply: (): void => {
           this.onApply();
@@ -363,6 +367,7 @@ export struct EvPillPopup {
       AeModeRow({
         params: this.params,
         manualPossible: this.ability !== undefined && this.ability.manualExposurePossible(),
+        lockPossible: this.ability !== undefined && this.ability.aeLockPossible(),
         active: this.editable,
         onApply: (): void => {
           this.onApply();

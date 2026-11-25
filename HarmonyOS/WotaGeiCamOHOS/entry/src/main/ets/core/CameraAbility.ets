@@ -100,6 +100,13 @@ export class CameraAbility {
   highSpeedCapable: boolean;
   availableSurfaceFormats: Array<number>;
   /**
+   * OHOS 适配层扩展字段：会话期 `isExposureModeSupported(EXPOSURE_MODE_LOCKED)` 探针结果。
+   * undefined = 未探测/旧路径（按可用处理，保持既有行为）；false = 该设备不支持 AE LOCKED，
+   * 手动曝光（时长+ISO）与 AE 锁定都必须关闸——否则 `setExposureMode` 会抛
+   * `Operation not allowed: Feature or mode unsupported`（真机 ALN-AL00 实证）。
+   */
+  aeLockSupported: boolean | undefined;
+  /**
    * 预览/直显面专用单表（对应上游 ImageFormat.PRIVATE 单表尺寸）。
    * videoSizes 是预览 ∪ 照片表，DIRECT 模式挑预览流尺寸必须用这张单表。默认空表兼容旧构造点。
    */
@@ -138,6 +145,7 @@ export class CameraAbility {
     this.availableSurfaceFormats = ability.availableSurfaceFormats;
     this.previewSizes = ability.previewSizes ?? [];
     this.focusDistanceSupported = ability.focusDistanceSupported;
+    this.aeLockSupported = ability.aeLockSupported;
   }
 
   /** LEGACY 设备无逐帧控制/无 ZOOM_RATIO，UI 顶部要提示能力受限 */
@@ -153,9 +161,17 @@ export class CameraAbility {
     return new Set<number>(Array.from(tiers).filter((t: number): boolean => this.hasFixedFps(t)));
   }
 
-  /** 手动曝光三件套里的 ISO+快门是否可用（能力表未给范围即不可手动） */
+  /** 手动曝光三件套里的 ISO+快门是否可用（能力表未给范围即不可手动）；AE LOCKED 不支持则一律不可手动 */
   manualExposurePossible(): boolean {
-    return this.iso.ok() && this.exposureNs.ok();
+    return this.aeLockPossible() && this.iso.ok() && this.exposureNs.ok();
+  }
+
+  /**
+   * AE 锁定能力：OHOS 的 MANUAL 与 LOCK 都落到 `EXPOSURE_MODE_LOCKED`。
+   * undefined = 未探测（旧路径按可用，保持既有行为）；false = 设备明确不支持，UI 必须关闸。
+   */
+  aeLockPossible(): boolean {
+    return this.aeLockSupported !== false;
   }
 
   /**
@@ -239,6 +255,7 @@ export class CameraAbility {
       ` orient=${this.sensorOrientation}deg activeArray=${this.activeArray.arrayWidth}x${this.activeArray.arrayHeight}`);
     Diag.i(tag, `ability[${label}] iso=${this.iso} exposureNs=${this.exposureNs} ev=${this.evRange}` +
       ` evStep=${this.evStep} minFocusD=${this.minFocusDistanceDiopter}` +
+      ` aeLock=${this.aeLockSupported === undefined ? 'unknown' : this.aeLockSupported}` +
       ` zoomRatio=${this.zoomRatioRange === undefined ? 'closed' : this.zoomRatioRange.toString()} maxDigital=${this.maxDigitalZoom}`);
     Diag.i(tag, `ability[${label}] afModes=${setToString(this.afModes)} awbModes=${setToString(this.awbModes)}` +
       ` flash=${this.flashAvailable} regionsAf=${this.maxRegionsAf} regionsAe=${this.maxRegionsAe}` +
@@ -291,6 +308,8 @@ export interface CameraAbilityArgs {
   previewSizes?: Array<Size>;
   /** OHOS 适配层扩展（非上游字段）：ManualFocusQuery.isFocusDistanceSupported 探针结果 */
   focusDistanceSupported?: boolean;
+  /** OHOS 适配层扩展：isExposureModeSupported(EXPOSURE_MODE_LOCKED) 探针结果（undefined=未探测） */
+  aeLockSupported?: boolean;
 }
 
 /** 目标帧率 → 实际写入目标 fps 范围的档位（固定 [f,f] 优先，避免 AE 漂移） */
