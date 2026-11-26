@@ -13,6 +13,7 @@ import com.wotagei.cam.player.sceneExportEffects
 import com.wotagei.cam.player.sceneExportEffectsOf
 import com.wotagei.cam.player.sceneExportFps
 import com.wotagei.cam.player.sceneExportPtsUs
+import com.wotagei.cam.player.sceneExportShouldConsumeDecoded
 import com.wotagei.cam.player.sceneExportShouldSubmit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -165,5 +166,13 @@ class SceneExportPlanTest {
         assertFalse("出点本身不提交（右开）", sceneExportShouldSubmit(5_000L, 1_000L, 5_000L))
         // endUs <= startUs（区间未知）= 不设右界，整段提交
         assertTrue(sceneExportShouldSubmit(9_999_999L, 1_000L, 1_000L))
+    }
+
+    @Test
+    fun `解码末帧与EOS合枚仍消费_纯零长度EOS不等帧`() {
+        assertTrue("普通输出即使 size=0 也要消费纹理", sceneExportShouldConsumeDecoded(0, eos = false))
+        assertTrue("带载荷的末帧不得被 EOS 位吞掉", sceneExportShouldConsumeDecoded(2_048, eos = true))
+        assertTrue(sceneExportShouldConsumeDecoded(2_048, eos = false))
+        assertFalse("纯 EOS 没有画面，不能 awaitFrame 卡死", sceneExportShouldConsumeDecoded(0, eos = true))
     }
 }

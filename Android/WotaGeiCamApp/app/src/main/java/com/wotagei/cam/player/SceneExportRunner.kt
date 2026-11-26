@@ -426,9 +426,12 @@ class SceneExportRunner(private val ctx: Context) {
                         else -> if (outIdx >= 0) {
                             val eos = decInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                             val ptsUs = decInfo.presentationTimeUs
-                            val submit = !eos && sceneExportShouldSubmit(ptsUs, startUs, endUs)
+                            val consume = sceneExportShouldConsumeDecoded(decInfo.size, eos)
+                            val submit = consume && sceneExportShouldSubmit(ptsUs, startUs, endUs)
                             dec.releaseOutputBuffer(outIdx, true)
-                            if (!eos) {
+                            if (consume) {
+                                // 平台允许把最后一帧与 EOS 合在同一枚输出缓冲：先消费/提交有效载荷，
+                                // 再交接 EOS；只有零长度 EOS 不等待不存在的 SurfaceTexture 帧。
                                 // 单调前缀不能证明后面没有界内 PTS；未建立源的完整访问单元及依赖
                                 // 边界契约前，继续喂到真实 EOF，不能用首个越界输出截掉未读目标帧。
                                 // 解码器每吐一帧就换一次纹理：区间外的帧也要消费掉，否则 SurfaceTexture

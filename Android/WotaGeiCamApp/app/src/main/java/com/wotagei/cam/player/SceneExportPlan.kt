@@ -100,3 +100,9 @@ internal fun sceneExportAudioSeekUs(basePtsUs: Long, shiftUs: Long): Long =
 /** 这一帧该不该进编码器：源 PTS ∈ [startUs, endUs)（区间外只解码、不提交） */
 fun sceneExportShouldSubmit(sourcePtsUs: Long, startUs: Long, endUs: Long): Boolean =
     sourcePtsUs >= startUs && (endUs <= startUs || sourcePtsUs < endUs)
+
+/**
+ * 解码输出是否需要上屏消费：普通输出即使 size=0 也可能携带有效纹理；EOS 合枚但 size>0
+ * 更是最后一帧，必须先消费再交接 EOS。只有「零长度 + EOS」没有帧可等。
+ */
+fun sceneExportShouldConsumeDecoded(sizeBytes: Int, eos: Boolean): Boolean = sizeBytes > 0 || !eos

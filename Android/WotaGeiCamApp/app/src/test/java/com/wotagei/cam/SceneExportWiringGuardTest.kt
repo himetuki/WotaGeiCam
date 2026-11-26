@@ -429,6 +429,23 @@ class SceneExportWiringGuardTest {
         assertTrue("封轨后（sealed）失败不许删行（删行=删文件=丢成片）", runnerSrc.contains("if (!sealed)"))
     }
 
+    @Test
+    fun `解码末帧先按载荷消费提交再交接EOS`() {
+        assertTrue(
+            "解码输出必须经 sceneExportShouldConsumeDecoded 区分纯 EOS 与合枚末帧",
+            runnerSrc.contains("val consume = sceneExportShouldConsumeDecoded(decInfo.size, eos)")
+        )
+        assertTrue(
+            "提交只由可消费载荷与 PTS 决定，不得再用 !eos 排除末帧",
+            runnerSrc.contains("val submit = consume && sceneExportShouldSubmit(ptsUs, startUs, endUs)")
+        )
+        assertFalse("旧提交条件必须移除", runnerSrc.contains("val submit = !eos"))
+        val consume = runnerSrc.indexOf("if (consume) {")
+        val await = runnerSrc.indexOf("engine.awaitFrame()", consume)
+        val eos = runnerSrc.indexOf("if (eos) decEos = true", consume)
+        assertTrue("有效载荷必须先 await/consume，再交接 EOS", consume >= 0 && await > consume && eos > await)
+    }
+
     // ---------------------------------------------------------------- 旋转恰好生效一次
 
     @Test
