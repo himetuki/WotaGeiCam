@@ -106,17 +106,18 @@ private const val NOTE_WATERMARK_WIDTH_FRACTION = 0.56f
  * 没有传感器，读数取的是**用户设定的开机默认值**（[WotaSettings.applyDefaults] 那条链，与录制页
  * 同一份 prefs）与**真实剩余空间**（`VideoStore.freeSpaceMb()`，与录制页同一个来源）。
  *
- * ## 条目拖拽 = 吸附到格子（#74 的核心）
+ * ## 条目拖拽 = 吸附到格子（#74 的核心；2026-11-25 改成**可变占格 + 取消控件间吸附**）
  * [HudZone.LEFT] / [HudZone.RIGHT] / [HudZone.READOUT] 三枚容器里，每颗条目自带一个 [GridCell]：
  * 拖动 ⇒ [cellAtPointer] 吸附到指针压住的那一格 ⇒ [clampCellToBox] 钳进可放带 ⇒ [cellDropOf] 定落点。
- * **拖到已占格 = 交换**（本批）：占位者挪到拖拽者的原格（原格承接不了才就近让位），被拖那颗拿到目标格，
- * 其余条目一颗不动。它只动"用户亲手点到的那一颗"，所以与 #74 的独立性诉求不冲突。
- * 唯一允许"落进已有颗那一格"而不挤人的是拖回自己同组搭档那一格 = 把 S2-2B 的配对合回去，见 [blockingCells]。
+ * **每颗的占格由类型固定**（[gridSpanOf]：数值胶囊 3 宽 × 1 高、文字胶囊 2×1、图标 2×2、
+ * 姿态仪 2×3、音量表 1×3），不再按实测宽高现算——所以同类控件永远一样大、文案长短动不了别人。
+ * **拖到已占格不再交换**：目标块被任何别人（含默认搭档）占着就**就近落到空格**，被占那颗原地不动。
+ * 这是用户 2026-11-25 的「取消控件间吸附，仅保留吸附到左右 Dock 栏内」：控件之间没有任何
+ * 互相推挤/对调的规则，只有"这一块在容器格网里占没占"。
  * 顶栏与底栏仍按顺序插位（为什么那两枚不上网格见 [HudZone.isGrid]）。
  * 预览与写表读的是**同一个** [cellDropOf]，所以"看着在哪一格"与"落在哪一格"不可能差半格；
- * **列**长从网格节点实测矩形按 [gridPitchOf]（[gridSizePx] 的逆）除回来，用的列数与渲染层同一个数
- * （#80 之后那是"用到的列"与"预留的列"里的大者，少算预留会把格长除成两倍）；
- * **行**距不除回来（#75），走 [hudGridRowPitchPx]。
+ * 格步进恒为"胶囊高 + 一道格距"（[snapOf] 与渲染层 [hudGridRowPitchPx] 同一个数），不再从网格
+ * 实测矩形逆算列长——列宽固定之后，逆算只会把"拖出一列撑宽底板"的老缺陷请回来。
  * 起手那一指的命中裁决在 [entryAtPointer]（#74 后果修复：一枚格子里住两颗时按 x 定点名搬哪一颗，
  * 候选按表里的渲染序数，不靠 `entryRects` 这张可变 Map 的插入顺序）。
  *
@@ -350,7 +351,9 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         visible = visibleEntries,
         readoutPerRow = perRow,
         rowPitchOf = { zone -> hudGridRowPitchPx(zone, density) },
-        cellHeightOf = { entry -> entryHeights[entry] ?: 0 }
+        cellHeightOf = { entry -> entryHeights[entry] ?: 0 },
+        // 2026-11-25 占格模型：每颗的固定占格（格 = 胶囊高；数值胶囊 3×1）
+        spanOf = { entry -> gridSpanOf(entry) }
     )
     // ⚠ 拖拽处理器在 `pointerInput(Unit)` 里 ⇒ 那条协程用的**始终是创建那帧**的闭包，直接读上面的
     // [gridPlan] 就是读一份过期快照：转一次屏幕后 `readoutPerRow` 还停在上一副姿态那一档、设置页改过
@@ -483,110 +486,52 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         val rect = gridRects[zone] ?: return null
         val plan = planNow()
         val anchor = GridAnchor(zone, draft.defaultGridOf(zone, plan))
-        // 逆算列长要用的列数必须与渲染层 gridSizePx 用的是**同一个数**（#80 之后那是"用到的列"与
-        // "预留的列"里的大者）：这里少算预留那一档就会把格长除成两倍，吸附出来的格子与画出来的对不上
-        val cols = maxOf(
-            (draft.gridItems(zone, plan).maxOfOrNull { it.cell.col.coerceAtLeast(0) } ?: -1) + 1,
-            reservedGridColsOf(anchor)
-        )
         val gapPx = with(density) { hudGridGap(zone).roundToPx() }
-        val own = entryRects[entry]
-        val rowPitchPx = hudGridRowPitchPx(zone, density)
-        val pitch = snapGridPitchPx(
-            gridWidthPx = rect.width, cols = cols, gapPx = gapPx,
-            fallbackChildWidthPx = own?.width ?: ghostSize.width, rowPitchPx = rowPitchPx
-        )
-        if (pitch.width <= 0 || pitch.height <= 0) return null
-        // 这一颗要吃几档：实测高优先取网格回报的那份（姿态仪与音量表根本不报锚点，见 HudEntryItem），
-        // 两处都没量到就按 0 ⇒ 跨度 1，下一帧实测接管（两轮收敛，与首帧不吸附同一条手法）
-        val contentHeightPx = maxOf(own?.height ?: 0, plan.cellHeightOf(entry))
+        // 2026-11-25 占格模型：格步进 = 胶囊高 + 一道格距（[hudGridRowPitchPx] 那份，与住户无关），
+        // 宽高同一档 ⇒ 不再从网格实测矩形逆算列长（列宽固定了，逆算只会把"用户摆出第二列"请回来）
+        val cellPitchPx = hudGridRowPitchPx(zone, density)
+        if (cellPitchPx <= 0) return null
+        val pitch = HudSizePx(cellPitchPx, cellPitchPx)
+        val span = plan.spanOf(entry)
         val box = gridBoxOf(
             zone = zone,
-            pitchXDp = pxToDp(pitch.width.toFloat(), density.density),
-            pitchYDp = pxToDp(pitch.height.toFloat(), density.density),
+            pitchXDp = pxToDp(cellPitchPx.toFloat(), density.density),
+            pitchYDp = pxToDp(cellPitchPx.toFloat(), density.density),
             bandHeightDp = bandOf(zone),
             roomWidthDp = roomOf(zone),
-            // #80：落点只许在默认表预留的那几档里 ⇒ 底板永远撑不大自然就平移不了别人。
+            // #80：落点只许在默认表预留的格数里 ⇒ 底板永远撑不大自然就平移不了别人。
             // 本批：行档再放宽 [GridRowGrowthRows] 一格（用户 10-01 明示），列侧仍 0
-            reservedRows = reservedGridRowsOf(anchor, plan.cellHeightOf, rowPitchPx),
-            reservedCols = reservedGridColsOf(anchor),
+            reservedRows = reservedGridRowsOf(anchor, plan.spanOf),
+            reservedCols = reservedGridColsOf(anchor, plan.spanOf),
             rowGrowth = GridRowGrowthRows,
             colGrowth = 0
         )
         val origin = HudPointPx(rect.left - originXPx, rect.top - originYPx)
         val colFromEnd = gridColFromEndOf(zone)
-        // 钳制与让位吃的都是**整块**：起始档钳到 `带档数 − 跨度`，候选档还要检查块尾是否出带（#75）
+        // 钳制与让位吃的都是**整块**：起始格钳到 `带格数 − 占格`，候选块还要整块在带内
         val wanted = clampCellToBox(
             cellAtPointer(pointer, origin, pitch, rect.width, gapPx, colFromEnd),
-            box, contentHeightPx, rowPitchPx
+            box, span
         )
-        // 落点裁决与写表**读同一条路**（写表侧在 [HudLayoutTable.placeEntryAt] 的同名分支）：
-        // · 同容器（zone == source）读 [cellDropOf]：拖到已占格发生交换，拖回搭档那一格仍是合对；
-        // · 跨容器仍读 [freeCellNear]：没有"你的原格"可退回，不许把目标容器里那颗挤走。
-        // 预览与松手不可能差半格。`draft.gridItems(zone, plan)` 读到的就是这一颗**当前**的格子（同位相消即 origin）。
-        //
-        // ⚠ 同容器支的 `rows` 必须喂 **GridRowHardCap**（与写表侧 `placeEntryAt` 逐字同一个常量），
-        // 不许喂 `box.rows`：`box.rows` 是**可放带内档数**（[gridBoxOf] 的 reservedRows + 生长余量），
-        // 写表侧拿不到带高、只有存储层这个上限。两边一个是"带内"、一个是"上限"，落到 `freeCellNear`
-        // 的兜底搜索上就是两只不同的盒子 ⇒ 带被占满时会"预览画一格、松手落另一格"
-        // （r2_rootcause §二 同类隐患 4 那处）。对齐之后写表侧行为一字不改（它本来就用这个数），
-        // 只是预览不再说谎。
-        // "编辑页只给带内档"这条原意**没有让**：`wanted` 仍由上面的 [clampCellToBox] 钳进 `box`，
-        // `gridBoxOf` 的 reservedRows/生长余量照旧只在这一个盒子上生效。
-        // 只有"带内一个整块空格都没有"这一退化态下，兜底搜索才会落到带外档——而那时写表侧本来就会
-        // 落到带外（旧预览画的是带内重叠格，松手存的却是带外格，两页本来就分叉）。
-        //
-        // ⚠ 同容器支的 `cols` 同样必须喂 [gridColsCapOf]（与写表侧 `placeEntryAt` 同容器支逐字同一个
-        // 函数），不许喂 `box.cols`：`box.cols` 对读数块会被**可用内宽**再夹一刀（[gridBoxOf] 的
-        // `roomWidthDp / pitchXDp`，外面还套一层预留列数），横屏"一行两颗"那一档带盒只剩 2 列，而
-        // 写表侧拿不到带高、只有存储层的 3 列上限。两只盒子喂进 [cellDropOf] 会在三处判据上分叉：
-        // ① `originInBox`（判据 B）：原格落在第 3 列时带盒判它"出盒" ⇒ 预览把交换降级成"占位者就近
-        //    让位"，写表侧却照旧交换、把占位者送回原格 ⇒ "预览画一格、松手落另一格"（T9 的 cols 侧孪生）；
-        // ② 第 ②/④/⑥/⑨ 步 `freeCellNear` 兜底/让位搜索的**可搜索列宽**（2 列 vs 3 列）；
-        // ③ `target` 的列钳制——这一处是同值的（`wanted` 已被 [clampCellToBox] 钳进 `box`，列号本来就
-        //    到不了带外），写出来只为说明前两处才是真分叉，别误以为"钳制已经保了险"。
-        // "编辑页只给带内列"这条原意同样**没有让**：`wanted` 仍由 [clampCellToBox] 钳进 `box`，
-        // 只有兜底/让位这两种退化态才会落到带外列，而那时写表侧本来就会落到带外。
-        // 对齐之后写表侧行为一字不改（它本来就用这个函数），只是预览不再说谎。
-        //
-        // ⚠ 跨容器支的两个形参也必须与写表侧 `placeEntryAt` 跨容器支**逐字同源**：
-        // `rows` 喂 [GridRowHardCap]、`cols` 喂 [gridColsCapOf]（那里喂的是 `target == zone`）。
-        // 上一个同源修在 T9 只改了同容器支的 `rows`，跨容器支仍喂 `box.rows`/`box.cols`——
-        // `box.rows` 是**可放带内档数**（[gridBoxOf] 的 reservedRows + 生长余量），`box.cols` 对
-        // 读数块还会被 **可用内宽**再夹一刀（[gridBoxOf] 的 `roomWidthDp / pitchXDp`），而写表侧
-        // 拿不到带高、只有存储层那两个上限。两只盒子落到 `freeCellNear` 的兜底搜索上就是两个答案
-        // ⇒ 带被占满（或读数块内宽只容得下两列）时"预览画一格、松手落另一格"
-        // （r2_rootcause §二 同类隐患 4 在跨容器支的孪生）。跨容器支**没有** `wanted` 之外的第二重
-        // 钳制（`cellDropOf` 同容器支至少还拿 `box` 判过"块尾出带"），所以这里同源是唯一的收口。
-        // 对齐之后写表侧行为一字不改（它本来就用这两个数），只是预览不再说谎。
-        val cell = if (zone == source) {
-            cellDropOf(
-                wanted = wanted,
-                origin = draft.gridItems(zone, plan).firstOrNull { it.entry == entry }?.cell ?: GridCell.DEFAULT,
-                residents = draft.residentsOf(zone, plan),
-                self = entry,
-                mates = cellGroupMatesOf(draft.defaultGridOf(zone, plan), entry),
-                draggedHeightPx = contentHeightPx,
-                cellHeightPx = plan.cellHeightOf,
-                cols = gridColsCapOf(zone),
-                rows = GridRowHardCap,
-                rowPitchPx = rowPitchPx
-            ).dropped
-        } else {
-            freeCellNear(
-                wanted, draft.occupiedCells(zone, plan, exclude = entry),
-                gridColsCapOf(zone), GridRowHardCap, contentHeightPx, rowPitchPx
-            )
-        }
+        // 落点裁决与写表**读同一条路**（[HudLayoutTable.placeEntryAt] 的网格支）：
+        // 目标块空着就落、被占就就近找空格。2026-11-25 起**不再有交换**，同容器/跨容器同一条裁决。
+        // `rows`/`cols` 必须与写表侧逐字同源（[GridRowHardCap] / [gridColsCapOf]），
+        // 否则带被占满时会"预览画一格、松手落另一格"（r2_rootcause §二 同类隐患 4）。
+        val cell = cellDropOf(
+            wanted = wanted,
+            residents = draft.residentsOf(zone, plan),
+            self = entry,
+            spanOf = plan.spanOf,
+            cols = gridColsCapOf(zone),
+            rows = GridRowHardCap
+        ).dropped
         return GridSnap(
             zone = zone,
-            // #75 之后"跨度尾巴"也算占（[blockingCells] 把高格压住的几档一起给出来）；
-            // 拖回自己同组搭档那一格 = 把配对合回去，[cellDropOf] 第 4 步照旧放行
             cell = cell,
             origin = origin,
             pitch = pitch,
             gapPx = gapPx,
-            rowSpan = cellRowSpan(contentHeightPx, rowPitchPx),
+            span = span,
             gridWidthPx = rect.width,
             colFromEnd = colFromEnd
         )
@@ -911,9 +856,9 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         // 只进 draw 阶段：布局参数一个不动、没有位置动画（AGENTS.md 与 Motion.kt 的红线）
                         snapOf(dragEntry)?.let { snap ->
                             // #80：预览框的横向走 [cellSlotLeftPx]（贴右缘那枚容器要从右往里数），
-                            // 与渲染层 cellChildLeftsPx 里那一支是同一个式子；纵向仍是 row × 格距（row 恒从上往下数）
+                            // 与渲染层那一支是同一个式子；纵向仍是 row × 格距（row 恒从上往下数）
                             val at = HudPointPx(
-                                cellSlotLeftPx(snap.cell.col, snap.pitch, snap.gridWidthPx, snap.gapPx, snap.colFromEnd),
+                                cellSlotLeftPx(snap.cell.col, snap.span.cols, snap.pitch, snap.gridWidthPx, snap.gapPx, snap.colFromEnd),
                                 cellOffsetPx(snap.cell, snap.pitch).y
                             )
                             drawRect(
@@ -922,11 +867,11 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                                     (snap.origin.x + at.x).toFloat(),
                                     (snap.origin.y + at.y).toFloat()
                                 ),
-                                // #75：框的是**整块**（跨度 × 格距 − 一道行距），不是一档。
-                                // 跨度已经由被拖那颗的实测高算好，与渲染层排的那几档同一个数
+                                // 2026-11-25：框的是这一颗的**固定占格块**（span.cols × span.rows 格 − 一道格距），
+                                // 与渲染层排的那一块同一个数（数值胶囊 = 3 格宽 × 1 格高）
                                 size = androidx.compose.ui.geometry.Size(
-                                    (snap.pitch.width - snap.gapPx).toFloat(),
-                                    (snap.pitch.height * snap.rowSpan - snap.gapPx).toFloat()
+                                    (snap.pitch.width * snap.span.cols - snap.gapPx).toFloat(),
+                                    (snap.pitch.height * snap.span.rows - snap.gapPx).toFloat()
                                 ),
                                 style = linkEdge
                             )
@@ -1183,7 +1128,8 @@ private data class GridSnap(
     val origin: HudPointPx,
     val pitch: HudSizePx,
     val gapPx: Int,
-    val rowSpan: Int,
+    /** 这一颗的固定占格（2026-11-25）：预览框按它画宽高，不再按实测高的行跨度 */
+    val span: GridSpan,
     /** 格网实测宽（px，#80）：贴右缘生长的那枚容器要从右往里数，预览框必须用同一个 [gridWidthPx] */
     val gridWidthPx: Int,
     /** 这一枚容器的 col 0 贴哪条边（[gridColFromEndOf] 的产物，预览与吸附共读一份） */

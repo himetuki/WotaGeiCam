@@ -26,9 +26,11 @@ import com.wotagei.cam.ui.gridPitchOf
 import com.wotagei.cam.ui.gridPitchPx
 import com.wotagei.cam.ui.gridPlacementOf
 import com.wotagei.cam.ui.gridRowPitchPx
+import com.wotagei.cam.ui.gridSpanOf
 import com.wotagei.cam.ui.gridSizePx
 import com.wotagei.cam.ui.hudRowGroups
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.roundToInt
@@ -73,7 +75,8 @@ class HudLayoutPairCellTest {
         visible = HudEntry.ALL.toSet(),
         readoutPerRow = 3,
         rowPitchOf = { 30 },
-        cellHeightOf = { 0 }
+        cellHeightOf = { 0 },
+        spanOf = { gridSpanOf(it) }
     )
     private fun e(p: CamPill) = HudEntry.of(p)
     private fun h(i: HudItem) = HudEntry.of(i)
@@ -96,20 +99,20 @@ class HudLayoutPairCellTest {
         val derived = defaultCellsOf(HudZone.RIGHT, def, planAll)
         assertEquals(GridCell(0, 0), derived[e(CamPill.LEVEL)])
         assertEquals(GridCell(0, 0), derived[e(CamPill.VOLUME)])
-        assertEquals(GridCell(0, 1), derived[e(CamPill.BT)])
-        assertEquals(GridCell(0, 4), derived[e(CamPill.STAB)])
+        assertEquals(GridCell(0, 3), derived[e(CamPill.BT)])
+        assertEquals(GridCell(0, 6), derived[e(CamPill.STAB)])
         assertEquals(setOf(0), derived.values.map { it.col }.toSet())
-        // ③ 同组搭档：配对两颗互为搭档，其余颗谁都不是；读数块恒空（每颗各占一列，行为一条没变）
+        // ③ 同组搭档：配对两颗互为搭档，其余颗谁都不是；读数块恒空（每颗各占三格列、两两不共格）
         assertEquals(setOf(e(CamPill.VOLUME)), cellGroupMatesOf(derived, e(CamPill.LEVEL)))
         assertTrue(cellGroupMatesOf(derived, e(CamPill.BT)).isEmpty())
         val readout = defaultCellsOf(HudZone.READOUT, HudLayoutTable.defaultOrderOf(HudZone.READOUT), planAll)
         for (item in HudItem.ALL) {
             assertTrue("读数块不许出现共格：${item.name}", cellGroupMatesOf(readout, h(item)).isEmpty())
         }
-        // 读数块的默认格逐颗点名（与 #74 改前逐字相同，这一条就是"非网格档不许变"的看门狗）
-        assertEquals(GridCell(2, 0), readout[h(HudItem.BITRATE)])
+        // 读数块的默认格逐颗点名（数值胶囊 3 格宽 ⇒ 一行两列 0 / 3）
+        assertEquals(GridCell(6, 0), readout[h(HudItem.BITRATE)])
         assertEquals(GridCell(0, 1), readout[h(HudItem.ISO)])
-        assertEquals(GridCell(2, 1), readout[h(HudItem.WB)])
+        assertEquals(GridCell(6, 1), readout[h(HudItem.WB)])
         // ④ 解析结果里那一格确实住两颗，且**格内左右次序 = 清单次序**（渲染层与命中裁决共读这一个序）
         val items = HudLayoutTable.default().gridItems(HudZone.RIGHT, planAll)
         assertEquals(
@@ -132,18 +135,19 @@ class HudLayoutPairCellTest {
         assertEquals("姿态仪留在配对格 (0,0)，不许因为同伴走了被推去别处", GridCell(0, 0), after[e(CamPill.LEVEL)])
         assertEquals(GridCell(0, 0), table.cellsOf(HudZone.RIGHT)[e(CamPill.LEVEL)])
         assertEquals(HudPointPx(0, 0), px[e(CamPill.LEVEL)])
-        assertEquals("音量表必须落在用户要的那一格", GridCell(0, 5), after[e(CamPill.VOLUME)])
-        assertEquals(HudPointPx(0, 150), px[e(CamPill.VOLUME)])
-        assertEquals(GridCell(0, 1), after[e(CamPill.BT)])
-        assertEquals(HudPointPx(0, 30), px[e(CamPill.BT)])
-        assertEquals(GridCell(0, 2), after[e(CamPill.ZOOM)])
-        assertEquals(HudPointPx(0, 60), px[e(CamPill.ZOOM)])
-        assertEquals(GridCell(0, 3), after[e(CamPill.FOCUS)])
-        assertEquals(HudPointPx(0, 90), px[e(CamPill.FOCUS)])
-        assertEquals(GridCell(0, 4), after[e(CamPill.STAB)])
-        assertEquals(HudPointPx(0, 120), px[e(CamPill.STAB)])
-        // 拆完之后仍然**只有一列**：没有一颗被顺手推去第 1 列（那正是把底板撑宽的机制）
-        assertEquals(setOf(0), after.values.map { it.col }.toSet())
+        // 目标 (0,5) 被对焦/防抖的块占着 ⇒ 音量表（1×3）就近落到 (2,5)
+        assertEquals("音量表最近空格 (2,5)", GridCell(2, 5), after[e(CamPill.VOLUME)])
+        assertEquals(HudPointPx(100, 150), px[e(CamPill.VOLUME)])
+        assertEquals(GridCell(0, 3), after[e(CamPill.BT)])
+        assertEquals(HudPointPx(0, 90), px[e(CamPill.BT)])
+        assertEquals(GridCell(0, 4), after[e(CamPill.ZOOM)])
+        assertEquals(HudPointPx(0, 120), px[e(CamPill.ZOOM)])
+        assertEquals(GridCell(0, 5), after[e(CamPill.FOCUS)])
+        assertEquals(HudPointPx(0, 150), px[e(CamPill.FOCUS)])
+        assertEquals(GridCell(0, 6), after[e(CamPill.STAB)])
+        assertEquals(HudPointPx(0, 180), px[e(CamPill.STAB)])
+        // 拆完之后音量表就近落 (2,5)（跨了一列，这是"取消控件间吸附后允许占空格"的正常结果）
+        assertEquals(setOf(0, 2), after.values.map { it.col }.toSet())
         // 差分断言（与上面的手算值互补）：除被拖那颗之外逐颗一字未变
         assertEquals(before.filterKeys { it != e(CamPill.VOLUME) }, after.filterKeys { it != e(CamPill.VOLUME) })
     }
@@ -161,14 +165,15 @@ class HudLayoutPairCellTest {
         assertEquals(GridCell(0, 0), after[e(CamPill.VOLUME)])
         assertEquals(HudPointPx(0, 0), px[e(CamPill.LEVEL)])
         assertEquals(HudPointPx(0, 0), px[e(CamPill.VOLUME)])
-        assertEquals(GridCell(0, 1), after[e(CamPill.BT)])
-        assertEquals(HudPointPx(0, 30), px[e(CamPill.BT)])
-        assertEquals(GridCell(0, 3), after[e(CamPill.FOCUS)])
-        assertEquals(HudPointPx(0, 90), px[e(CamPill.FOCUS)])
-        assertEquals(GridCell(0, 4), after[e(CamPill.STAB)])
-        assertEquals(HudPointPx(0, 120), px[e(CamPill.STAB)])
-        assertEquals(GridCell(0, 5), after[e(CamPill.ZOOM)])
-        assertEquals(HudPointPx(0, 150), px[e(CamPill.ZOOM)])
+        assertEquals(GridCell(0, 3), after[e(CamPill.BT)])
+        assertEquals(HudPointPx(0, 90), px[e(CamPill.BT)])
+        assertEquals(GridCell(0, 5), after[e(CamPill.FOCUS)])
+        assertEquals(HudPointPx(0, 150), px[e(CamPill.FOCUS)])
+        assertEquals(GridCell(0, 6), after[e(CamPill.STAB)])
+        assertEquals(HudPointPx(0, 180), px[e(CamPill.STAB)])
+        // 目标 (0,5) 被对焦占着 ⇒ 变焦就近落回自己的旧格 (0,4)（取消交换后别颗原地不动）
+        assertEquals(GridCell(0, 4), after[e(CamPill.ZOOM)])
+        assertEquals(HudPointPx(0, 120), px[e(CamPill.ZOOM)])
         assertEquals(setOf(0), after.values.map { it.col }.toSet())
         assertEquals(before.filterKeys { it != e(CamPill.ZOOM) }, after.filterKeys { it != e(CamPill.ZOOM) })
     }
@@ -176,81 +181,62 @@ class HudLayoutPairCellTest {
     @Test
     fun onlyCellMatesMayShareACellStrangersGetDisplaced() {
         // "一格多颗"之后「这格被占了」的口径（[blockingCells]）：**同组搭档不算占，跨组算占**。
-        // 本批把落点改成交换之后，把变焦硬拖到配对那一格 (0,0) 的结果是：
-        // 配对两颗（LEVEL+VOLUME，互为搭档）**整组**让到变焦的原格 (0,2)，变焦自己拿到 (0,0)。
-        // 退回旧实现（只落空格）时配对两颗原地不动、变焦落在 (1,0)，本用例红。
+        // 2026-11-25 取消交换：变焦硬拖到配对那一格 (0,0) 时，配对两颗原地不动，变焦落回自己的旧格 (0,4)。
         val after = rightCells(
             HudLayoutTable.default().placeEntryAt(e(CamPill.ZOOM), HudZone.RIGHT, 2, GridCell(0, 0), planAll)
         )
-        assertEquals("跨组那颗拿到目标格", GridCell(0, 0), after[e(CamPill.ZOOM)])
-        assertEquals("配对两颗整组让到变焦的原格（仍是同一格 ⇒ 配对没被拆开）", GridCell(0, 2), after[e(CamPill.LEVEL)])
-        assertEquals(GridCell(0, 2), after[e(CamPill.VOLUME)])
-        assertEquals(GridCell(0, 1), after[e(CamPill.BT)])
-        assertEquals(GridCell(0, 3), after[e(CamPill.FOCUS)])
-        assertEquals(GridCell(0, 4), after[e(CamPill.STAB)])
-        assertEquals("配对仍是共格（交换不该把它拆开）", after[e(CamPill.LEVEL)], after[e(CamPill.VOLUME)])
-        // 占用判据本身逐格点名（手摆住户表，不经过任何实现路径；这一块是 blockingCells 的直打，不受交换改动影响）
+        assertEquals("配对两颗原地不动", GridCell(0, 0), after[e(CamPill.LEVEL)])
+        assertEquals(GridCell(0, 0), after[e(CamPill.VOLUME)])
+        assertEquals("跨组那颗不占目标格，就近落 (3,0)", GridCell(3, 0), after[e(CamPill.ZOOM)])
+        assertEquals(GridCell(0, 3), after[e(CamPill.BT)])
+        assertEquals(GridCell(0, 5), after[e(CamPill.FOCUS)])
+        assertEquals(GridCell(0, 6), after[e(CamPill.STAB)])
+        // 占用判据本身逐格点名（手摆住户表，不经过任何实现路径；这一块是 blockingCells 的直打）
         val residents = mapOf(
             GridCell(0, 0) to listOf(e(CamPill.LEVEL), e(CamPill.VOLUME)),
             GridCell(0, 1) to listOf(e(CamPill.BT)),
             GridCell(1, 0) to listOf(e(CamPill.ZOOM))
         )
         val derived = defaultCellsOf(HudZone.RIGHT, HudLayoutTable.defaultOrderOf(HudZone.RIGHT), planAll)
-        // 后面三形参里的 `{ 0 }` = "量不到高" ⇒ 跨度 1 ⇒ 被占的就是那一格本身（与 #74 逐字相同）。
-        // 跨度 > 1 时"整块都算占"那一档在 HudLayoutRowPitchTest 用真实高度打，不混进这条共格口径的判据
-        assertEquals(
-            "音量表眼里：配对格不算挡路（它随时能合回去），别人的格子算",
-            setOf(GridCell(0, 1), GridCell(1, 0)),
-            blockingCells(residents, e(CamPill.VOLUME), cellGroupMatesOf(derived, e(CamPill.VOLUME)), { 0 }, 30)
+        val spanOf = { entry: HudEntry -> gridSpanOf(entry) }
+        val volumeBlocked = blockingCells(
+            residents, e(CamPill.VOLUME), cellGroupMatesOf(derived, e(CamPill.VOLUME)), spanOf
         )
-        assertEquals(
-            "蓝牙眼里：配对格也挡路（跨组不许共格）",
-            setOf(GridCell(0, 0), GridCell(1, 0)),
-            blockingCells(residents, e(CamPill.BT), cellGroupMatesOf(derived, e(CamPill.BT)), { 0 }, 30)
-        )
-        assertEquals(
-            "self = null 时逐字退回「格子里有人就算占」的旧口径",
-            setOf(GridCell(0, 0), GridCell(0, 1), GridCell(1, 0)),
-            blockingCells(residents, null, emptySet(), { 0 }, 30)
-        )
+        assertFalse("配对格锚点对搭档豁免", GridCell(0, 0) in volumeBlocked)
+        assertTrue("配对块的非锚点格仍算占", GridCell(1, 0) in volumeBlocked)
+        assertTrue("跨组蓝牙的块算占", GridCell(0, 1) in volumeBlocked)
+        val btBlocked = blockingCells(residents, e(CamPill.BT), cellGroupMatesOf(derived, e(CamPill.BT)), spanOf)
+        assertTrue("蓝牙眼里配对块整块挡路（跨组不许共格）", GridCell(0, 0) in btBlocked)
+        assertTrue(GridCell(2, 1) in btBlocked || GridCell(1, 0) in btBlocked)
+        val all = blockingCells(residents, null, emptySet(), spanOf)
+        assertTrue("self = null 时「格子里有人就算占」", GridCell(0, 0) in all && GridCell(0, 1) in all)
     }
 
     @Test
-    fun droppingAMateBackOntoItsCellReformsThePair() {
-        // 配对是**用户可解开也合得回**的：拆开后把音量表拖回姿态仪那一格 ⇒ 两颗重新共用 (0,0)，
-        // 其余各颗不动。走的是 [resolveCells] 第 1 趟"同组的显式颗可以共格"那一条（上一批的模型做不到）
+    fun droppingAMateBackOntoItsCellNoLongerReformsThePair() {
+        // 2026-11-25 取消控件间吸附：配对格被姿态仪（3×3 块）占着 ⇒ 音量表拖回 (0,0) 时
+        // 不再有"搭档豁免/合对"，而是就近落回自己的旧格 (0,7)。配对一旦被拆开就不能再自动合回，
+        // 要恢复默认请走编辑页的「重置」。
         val broken = HudLayoutTable.default()
             .placeEntryAt(e(CamPill.VOLUME), HudZone.RIGHT, 1, GridCell(0, 5), planAll)
-        assertEquals(GridCell(0, 5), rightCells(broken)[e(CamPill.VOLUME)])
-        val merged = broken.placeEntryAt(e(CamPill.VOLUME), HudZone.RIGHT, 1, GridCell(0, 0), planAll)
-        val after = rightCells(merged)
-        assertEquals("合回去：两颗同格", GridCell(0, 0), after[e(CamPill.VOLUME)])
-        assertEquals(GridCell(0, 0), after[e(CamPill.LEVEL)])
-        assertEquals(GridCell(0, 1), after[e(CamPill.BT)])
-        assertEquals(GridCell(0, 2), after[e(CamPill.ZOOM)])
-        assertEquals(GridCell(0, 3), after[e(CamPill.FOCUS)])
-        assertEquals(GridCell(0, 4), after[e(CamPill.STAB)])
-        // 表里两颗都带**显式**格且值相同：编码层天然表达得起来（串本身见 HudLayoutCodecTest.pairCellsRoundTrip）
-        assertEquals(
-            listOf(e(CamPill.LEVEL) to GridCell(0, 0), e(CamPill.VOLUME) to GridCell(0, 0)),
-            merged.orderOf(HudZone.RIGHT)
-                .filter { it == e(CamPill.LEVEL) || it == e(CamPill.VOLUME) }
-                .map { it to merged.cellsOf(HudZone.RIGHT).getValue(it) }
-        )
+        assertEquals(GridCell(2, 5), rightCells(broken)[e(CamPill.VOLUME)])
+        val retried = broken.placeEntryAt(e(CamPill.VOLUME), HudZone.RIGHT, 1, GridCell(0, 0), planAll)
+        val after = rightCells(retried)
+        assertTrue("取消吸附后不再自动合回配对", after[e(CamPill.VOLUME)] != GridCell(0, 0))
+        assertEquals("姿态仪原地不动", GridCell(0, 0), after[e(CamPill.LEVEL)])
+        assertEquals(GridCell(0, 3), after[e(CamPill.BT)])
+        assertEquals(GridCell(0, 4), after[e(CamPill.ZOOM)])
+        assertEquals(GridCell(0, 5), after[e(CamPill.FOCUS)])
+        assertEquals(GridCell(0, 6), after[e(CamPill.STAB)])
     }
 
     @Test
-    fun gridPlacementOfTheDefaultRightDockMeasuresTheNinetyFourBoard() {
-        // 渲染层那一整条算式搬进纯函数 [gridPlacementOf] 之后的**验收用例**：
+    fun gridPlacementOfTheDefaultRightDockUsesTheFixedCellPitch() {
+        // 渲染层那一整条算式搬进纯函数 [gridPlacementOf] 之后的**验收用例**（2026-11-25 占格版）：
         // 拿默认右 Dock 的格子清单 + 手写的实测尺寸（px，本机 density 2.0），逐颗列出落点。
-        // `HudEntryGrid` 现在只剩"量尺寸 + placeRelative"，所以这一条就是底板宽度的 JVM 侧证据
-        val gap = HudSizePx(8, 8)   // 令牌 WotaSpace.xs = 4dp
-        // 手喂的行距：#74 那一版"实测最高那颗 142 + 行距 8"算出来的 150px。
-        // 本用例查的是**宽度账**（底板 94dp），纵向取多少不影响宽度；#75 真实格距（68px）与
-        // 由它推出的行跨度，在下面那条溢出用例和 `HudLayoutRowPitchTest` 里打。
-        // 喂 150 之后每一格都只占一档（142 ≤ 150），所以格网尺寸与各颗落点与 #74 **逐字同值**——
-        // 这正是"宽度那条账不许被纵向改动带偏"的证据本身
-        val rowPitch = 150
+        // 格步进 = 胶囊高 34dp = 68px、格距 8px（WotaSpace.xs 4dp）——底板宽度只由**默认表预留的格数**决定。
+        val gap = HudSizePx(8, 8)
+        val cellPitch = 68
         val items = HudLayoutTable.default().gridItems(HudZone.RIGHT, planAll)
         val sizes = mapOf(
             e(CamPill.LEVEL) to HudSizePx(108, 140),   // 姿态仪：54 × 70dp
@@ -260,36 +246,39 @@ class HudLayoutPairCellTest {
             e(CamPill.FOCUS) to HudSizePx(94, 60),
             e(CamPill.STAB) to HudSizePx(94, 60)
         )
-        // #80：喂**空** defaultCells = "默认表还没量到"那一档 ⇒ 格长退回"取渲染分组里最宽那枚格子"，
-        // 与改前逐字同值；本条测的就是这条兜底路径（预留那一档在 HudLayoutGridTest 的 #80 那组里单独打）
-        val placed = gridPlacementOf(items, items.map { sizes.getValue(it.entry) }, gap, rowPitch, rightAnchor)
-        // 格长：宽 = 配对格 (108 + 8 + 56) + 8 = 180；高 = 直接就是喂进来的行距 150（#75：不再从颗里取）
-        assertEquals(HudSizePx(180, 150), placed.pitch)
-        // 格网尺寸：单列 ⇒ 宽 = 1 × 180 − 8 = 172px = 86dp；5 行 ⇒ 高 = 5 × 150 − 8 = 742px
-        assertEquals(HudSizePx(172, 742), placed.size)
-        assertEquals(
-            "底板 = 86 + 左右内边距 4+4 = 94dp（r11 真机量到的那一档；本轮锁屏，这是手算）",
-            94, placed.size.width / 2 + 8
+        val placed = gridPlacementOf(
+            items, items.map { sizes.getValue(it.entry) }, gap, cellPitch, rightAnchor,
+            spanOf = { entry -> gridSpanOf(entry) }
         )
-        // 逐颗左上角（全部手算）：配对那一格在 180 宽的格子里居中到 4，两颗之间再留一道行距
+        assertEquals(HudSizePx(68, 68), placed.pitch)
+        // 默认表：配对块 3 格宽 + 四颗各 2 格宽 ⇒ 3 列；配对 3 行 + 四颗各 1 行 ⇒ 7 行
+        assertEquals(HudSizePx(196, 468), placed.size)
+        assertEquals(
+            "底板 = 196/2 + 左右内边距 4+4 = 106dp（3 格宽的配对块撑出来）",
+            106, placed.size.width / 2 + 8
+        )
+        // 逐颗左上角（全部手算）：配对块 3×3（196 见方），两颗横排居中；后面每颗在 2×1 块里居中
         assertEquals(
             listOf(
-                HudPointPx(4, 5),      // 姿态仪：格心 (180−172)/2 = 4；纵向 (150−140)/2 = 5
-                HudPointPx(120, 4),    // 音量表：4 + 108 + 8 = 120；纵向 (150−142)/2 = 4
-                HudPointPx(43, 195),   // 蓝牙：(180−94)/2 = 43；1 × 150 + (150−60)/2 = 195
-                HudPointPx(43, 345),   // 变焦
-                HudPointPx(43, 495),   // 对焦
-                HudPointPx(43, 645)    // 防抖
+                HudPointPx(12, 28),     // 姿态仪：内容 108+8+56 = 172 在 196 宽块里居中 ⇒ (196−172)/2 = 12
+                HudPointPx(128, 27),    // 音量表：12 + 108 + 8 = 128；(196−142)/2 = 27
+                HudPointPx(85, 204),    // 蓝牙：块左 = 196 − 2×68 + 8 = 68；68 + (128−94)/2
+                HudPointPx(85, 272),    // 变焦
+                HudPointPx(85, 340),    // 对焦
+                HudPointPx(85, 408)     // 防抖
             ),
             placed.offsets
         )
-        // 拆开配对之后撑 pitch 的换成姿态仪那一格（54dp）⇒ 格网 108px ⇒ 底板 62dp，比默认还窄
+        // 拆开配对之后**底板宽度一个字不变**（列数仍由默认表预留的 3 格决定，不再由"最宽那格的内容"撑）
         val broken = HudLayoutTable.default()
             .placeEntryAt(e(CamPill.VOLUME), HudZone.RIGHT, 1, GridCell(0, 5), planAll)
             .gridItems(HudZone.RIGHT, planAll)
-        val brokenPlaced = gridPlacementOf(broken, broken.map { sizes.getValue(it.entry) }, gap, rowPitch, rightAnchor)
-        assertEquals(HudSizePx(116, 150), brokenPlaced.pitch)
-        assertEquals("拆对后底板 = 54 + 4 + 4 = 62dp", 62, brokenPlaced.size.width / 2 + 8)
+        val brokenPlaced = gridPlacementOf(
+            broken, broken.map { sizes.getValue(it.entry) }, gap, cellPitch, rightAnchor,
+            spanOf = { entry -> gridSpanOf(entry) }
+        )
+        assertEquals("拆对后列宽与底板宽不变", 196, brokenPlaced.size.width)
+        assertEquals("拆对后底板仍是 106dp", 106, brokenPlaced.size.width / 2 + 8)
     }
 
     @Test
@@ -397,7 +386,8 @@ class HudLayoutPairCellTest {
             visible = HudEntry.ALL.toSet(),
             readoutPerRow = 3,
             rowPitchOf = { rowPitch },
-            cellHeightOf = { heights.getValue(it) }
+            cellHeightOf = { heights.getValue(it) },
+            spanOf = { gridSpanOf(it) }
         )
         val items = HudLayoutTable.default().gridItems(HudZone.RIGHT, plan)
         val cells = items.associate { it.entry to it.cell }
@@ -537,23 +527,22 @@ class HudLayoutPairCellTest {
 
     @Test
     fun clampingAPairedCellNeverSplitsItIntoTwoColumns() {
-        // 手改 prefs 能把配对两颗写成同一枚**越界**格。钳制是"格 → 格"的函数，两颗入参相同 ⇒ 出参相同，
-        // 不可能出现"钳进两个不同格子、顺手把配对拆开又牵连别颗"。这一条同时钉住 resolveCells 不拆它们
+        // 手改 prefs 能把配对两颗写成同一枚**越界**格（v2 列 5 × 3 = 格列 15，右 Dock 上限 6 格列）。
+        // 钳制是"格 → 格"的函数，两颗入参相同 ⇒ 出参相同，不可能出现"钳进两个不同格子、顺手把配对拆开"
         val t = HudLayoutTable.decode("v2;R,-1,-1,P0:5.9,P1:5.9,P2:-,P3:-,P4:-,P5:-")
         val after = rightCells(t)
-        assertEquals("两列上限 ⇒ 两颗一起钳到第 1 列", GridCell(1, 9), after[e(CamPill.LEVEL)])
-        assertEquals("同格这条不许被钳制破坏", GridCell(1, 9), after[e(CamPill.VOLUME)])
-        assertEquals(GridCell(1, 9), clampStoredCell(HudZone.RIGHT, GridCell(5, 9)))
-        // 后两形参喂"量不到高"（0 ⇒ 跨度 1）：这一条查的是**同格不许被钳开**，跨度那一档在
-        // HudLayoutRowPitchTest 打；两颗入参相同 ⇒ 出参相同，这条与 #74 逐字同值
+        assertEquals("格列上限 ⇒ 两颗一起钳到第 5 格列", GridCell(5, 9), after[e(CamPill.LEVEL)])
+        assertEquals("同格这条不许被钳制破坏", GridCell(5, 9), after[e(CamPill.VOLUME)])
+        assertEquals(GridCell(5, 9), clampStoredCell(HudZone.RIGHT, GridCell(5, 9)))
+        // 钳制对同一枚格子给唯一结果（旧签名过渡重载：1×1 块）
         assertEquals(
             "钳制对同一枚格子给唯一结果（把两颗钳进两格的那一步在这里红）",
             1,
             listOf(GridCell(5, 9), GridCell(5, 9)).map { clampCellToBox(it, GridBox(2, 10), 0, 30) }.distinct().size
         )
         // 没被摆过的四颗仍按推导格落位：钳一枚配对格不该重排别人
-        assertEquals(GridCell(0, 1), after[e(CamPill.BT)])
-        assertEquals(GridCell(0, 2), after[e(CamPill.ZOOM)])
-        assertEquals(GridCell(0, 4), after[e(CamPill.STAB)])
+        assertEquals(GridCell(0, 3), after[e(CamPill.BT)])
+        assertEquals(GridCell(0, 4), after[e(CamPill.ZOOM)])
+        assertEquals(GridCell(0, 6), after[e(CamPill.STAB)])
     }
 }

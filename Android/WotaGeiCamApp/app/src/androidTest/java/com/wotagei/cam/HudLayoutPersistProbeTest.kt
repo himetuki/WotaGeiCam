@@ -14,6 +14,7 @@ import com.wotagei.cam.ui.HudLayoutTable
 import com.wotagei.cam.ui.HudZone
 import com.wotagei.cam.ui.WotaSettings
 import com.wotagei.cam.ui.ZonePlacement
+import com.wotagei.cam.ui.gridSpanOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -63,7 +64,8 @@ class HudLayoutPersistProbeTest {
         visible = HudEntry.ALL.toSet(),
         readoutPerRow = 3,
         rowPitchOf = { 30 },
-        cellHeightOf = { 0 }
+        cellHeightOf = { 0 },
+        spanOf = { gridSpanOf(it) }
     )
 
     /**

@@ -13,6 +13,7 @@ import com.wotagei.cam.ui.ZonePlacement
 import com.wotagei.cam.ui.HudAreaDp
 import com.wotagei.cam.ui.areaForRightDock
 import com.wotagei.cam.ui.dropIndexFor
+import com.wotagei.cam.ui.gridSpanOf
 import com.wotagei.cam.ui.hudRowGroups
 import com.wotagei.cam.ui.rightDockPacksLevelAndVolume
 import org.junit.Assert.assertEquals
@@ -38,7 +39,8 @@ class HudLayoutDragTest {
         visible = HudEntry.ALL.toSet(),
         readoutPerRow = 3,
         rowPitchOf = { 30 },
-        cellHeightOf = { 0 }
+        cellHeightOf = { 0 },
+        spanOf = { gridSpanOf(it) }
     )
 
 

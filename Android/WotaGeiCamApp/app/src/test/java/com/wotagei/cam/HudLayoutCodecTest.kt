@@ -9,6 +9,7 @@ import com.wotagei.cam.ui.HudLayoutTable
 import com.wotagei.cam.ui.HudZone
 import com.wotagei.cam.ui.ZonePlacement
 import com.wotagei.cam.ui.GridCell
+import com.wotagei.cam.ui.gridSpanOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -37,7 +38,8 @@ class HudLayoutCodecTest {
         visible = HudEntry.ALL.toSet(),
         readoutPerRow = 3,
         rowPitchOf = { 30 },
-        cellHeightOf = { 0 }
+        cellHeightOf = { 0 },
+        spanOf = { gridSpanOf(it) }
     )
 
 
@@ -51,8 +53,8 @@ class HudLayoutCodecTest {
     @Test
     fun encodeKeepsFiveZoneRecords() {
         val raw = HudLayoutTable.default().encode()
-        assertTrue("版本段必须是 v2（#74 起每颗条目带格子），改格式就要 +1 并在 decode 里处置旧串",
-            raw.startsWith("v2;"))
+        assertTrue("版本段必须是 v3（2026-11-25 起格子坐标单位 = 格），改格式就要 +1 并在 decode 里处置旧串",
+            raw.startsWith("v3;"))
         // 1 段版本 + 5 段容器
         assertEquals(6, raw.split(';').size)
         for (zone in HudZone.ALL) {
@@ -139,7 +141,8 @@ class HudLayoutCodecTest {
         val edited = HudLayoutTable.default()
             .withZonePos(HudZone.RIGHT, 612, 88)
             .moveEntryTo(HudEntry.of(CamPill.CURVE), HudZone.TOP, 1, planAll)
-            // #74：把左 Dock 的「闪光灯」摆到第 1 列第 3 行（一列之外的格子，只有格子模型表达得出来）
+            // #74：把左 Dock 的「闪光灯」摆到一列之外的格子（2×2 的块会压住曲线所在那一列 ⇒
+            // 新模型就近落到 (2,3)，只有格子模型表达得出来）
             .placeEntryAt(
                 HudEntry.of(CamPill.FLASH), HudZone.LEFT, 3, GridCell(1, 3), planAll
             )
@@ -160,11 +163,12 @@ class HudLayoutCodecTest {
         val t = HudLayoutTable.default()
             .placeEntryAt(HudEntry.of(CamPill.BT), HudZone.RIGHT, 4, GridCell(1, 2), planAll)
         val seg = t.encode().split(';').first { it.startsWith("R,") }
-        assertTrue("右 Dock 的格子后缀没写进串：$seg", seg.contains("${HudEntry.of(CamPill.BT).id}:1.2"))
+        // 配对块 3×3 占住 (1,2) ⇒ 新模型就近落到 (1,3)
+        assertTrue("右 Dock 的格子后缀没写进串：$seg", seg.contains("${HudEntry.of(CamPill.BT).id}:1.3"))
         val top = t.encode().split(';').first { it.startsWith("T,") }
         assertFalse("顶栏写了格子后缀：$top", top.contains(':'))
         val back = HudLayoutTable.decode(t.encode())
-        assertEquals(GridCell(1, 2), back.cellsOf(HudZone.RIGHT)[HudEntry.of(CamPill.BT)])
+        assertEquals(GridCell(1, 3), back.cellsOf(HudZone.RIGHT)[HudEntry.of(CamPill.BT)])
     }
 
     @Test
@@ -216,8 +220,8 @@ class HudLayoutCodecTest {
             assertEachEntryOnce(t, "坏串 [$bad]")
         }
         // 版本比本工程新：整表按默认（老代码读不懂新格式，硬解会把控件摆到错地方）。
-        // #74 之后"新"是 v3（本工程当前 v2）——这条必须跟着版本走，否则它测的就不再是"未来版本"
-        assertEquals(def, HudLayoutTable.decode("v3;T,5,5,P11,P12;L,-1,-1;R,-1,-1;D,-1,-1;B,-1,-1"))
+        // 2026-11-25 起本工程当前 v3（占格模型）——"未来版本"必须是 v4
+        assertEquals(def, HudLayoutTable.decode("v4;T,5,5,P11,P12;L,-1,-1;R,-1,-1;D,-1,-1;B,-1,-1"))
         // 版本号写成非数字 / 0 / 负数：一律按坏串回默认，不许走进 v1 迁移那一支
         for (badHeader in listOf("v", "v0", "v-1", "vx")) {
             assertEquals("坏版本头 [$badHeader] 必须整表回默认", def, HudLayoutTable.decode("$badHeader;T,5,5,P11,P12"))
@@ -233,24 +237,22 @@ class HudLayoutCodecTest {
         val v1 = "v1;T,42,7,P11,P12;L,-1,-1,P6,P7,P8,P9;R,-1,-1,P0,P1,P2,P3,P4,P5;" +
             "D,-1,-1,H0,H1,H2,H3,H4,H5,H6;B,-1,-1,P2"
         val t = HudLayoutTable.decode(v1)
-        assertEquals("读老串要把表版本抬到当前，下一次保存自然写成 v2", 2, t.version)
+        assertEquals("读老串要把表版本抬到当前，下一次保存自然写成 v3", 3, t.version)
         assertEquals("老串里已经拖过的容器位置必须原样保住", ZonePlacement(42, 7), t.posOf(HudZone.TOP))
-        // 逐颗点名默认格子：左 Dock 一行一颗 ⇒ 第 0..3 行
+        // 逐颗点名默认格子：左 Dock 单列，参考线图标 2×2 ⇒ 监看从第 2 行起、曲线第 3 行、闪光第 4 行
         val left = t.gridItems(HudZone.LEFT, planAll).associate { it.entry to it.cell }
         assertEquals(GridCell(0, 0), left[HudEntry.of(CamPill.REFLINE)])
-        assertEquals(GridCell(0, 2), left[HudEntry.of(CamPill.CURVE)])
-        assertEquals(GridCell(0, 3), left[HudEntry.of(CamPill.FLASH)])
-        // 右 Dock 的「姿态仪 + 音量表」并排 ⇒ **同一枚格子的两颗**（#74 后果修复；上一批这里是 (0,0)+(1,0)，
-        // 均匀 pitch 之下那两列把底板撑到 120dp）。v1 存量串迁移后必须与新默认同形，
-        // 否则用户一进编辑页就会看到右 Dock 突然变宽
+        assertEquals(GridCell(0, 3), left[HudEntry.of(CamPill.CURVE)])
+        assertEquals(GridCell(0, 4), left[HudEntry.of(CamPill.FLASH)])
+        // 右 Dock 的「姿态仪 + 音量表」并排 ⇒ **同一枚格子的两颗**（配对块 3×3，吃掉第 0..2 行）
         val right = t.gridItems(HudZone.RIGHT, planAll).associate { it.entry to it.cell }
         assertEquals(GridCell(0, 0), right[HudEntry.of(CamPill.LEVEL)])
         assertEquals(GridCell(0, 0), right[HudEntry.of(CamPill.VOLUME)])
-        assertEquals(GridCell(0, 1), right[HudEntry.of(CamPill.BT)])
-        assertEquals(GridCell(0, 4), right[HudEntry.of(CamPill.STAB)])
-        // 读数块一行 3 颗 ⇒ 第 7 颗（变焦读数）落在第 2 行第 0 列
+        assertEquals(GridCell(0, 3), right[HudEntry.of(CamPill.BT)])
+        assertEquals(GridCell(0, 6), right[HudEntry.of(CamPill.STAB)])
+        // 读数块一行 3 颗、每颗 3 格宽 ⇒ 第 7 颗（变焦读数）落在第 2 行第 0 格；白平衡在第 1 行第 6 格
         val readout = t.gridItems(HudZone.READOUT, planAll).associate { it.entry to it.cell }
-        assertEquals(GridCell(2, 1), readout[HudEntry.of(HudItem.WB)])
+        assertEquals(GridCell(6, 1), readout[HudEntry.of(HudItem.WB)])
         assertEquals(GridCell(0, 2), readout[HudEntry.of(HudItem.ZOOM)])
         // 迁移不写格子表：表里必须一个显式格子都没有（写了就是把手抄的默认值钉进持久化）
         for (zone in HudZone.ALL) {
@@ -279,7 +281,7 @@ class HudLayoutCodecTest {
         val right = t.gridItems(HudZone.RIGHT, planAll).associate { it.entry to it.cell }
         assertEquals(GridCell(0, 0), right[HudEntry.of(CamPill.LEVEL)])
         assertEquals(GridCell(0, 0), right[HudEntry.of(CamPill.VOLUME)])
-        assertEquals(GridCell(0, 2), right[HudEntry.of(CamPill.FOCUS)])
+        assertEquals(GridCell(0, 4), right[HudEntry.of(CamPill.FOCUS)])
     }
 
     @Test
@@ -290,10 +292,11 @@ class HudLayoutCodecTest {
         val t = HudLayoutTable.decode(raw)
         val left = t.gridItems(HudZone.LEFT, planAll).associate { it.entry to it.cell }
         assertEquals("${HudEntry.of(CamPill.REFLINE).id}:0 缺行 ⇒ 按没摆过处理", GridCell(0, 0), left[HudEntry.of(CamPill.REFLINE)])
-        assertEquals("合法后缀必须收下", GridCell(1, 2), left[HudEntry.of(CamPill.MONITOR)])
-        assertEquals(GridCell(0, 2), left[HudEntry.of(CamPill.CURVE)])
-        // `P9:9.9` 的列越界（左 Dock 最多两列）⇒ 解码时就钳进上限；行 9 没超行上限（条目总数 20）所以照收
-        assertEquals("越界列必须钳进 gridColsCapOf", GridCell(1, 9), left[HudEntry.of(CamPill.FLASH)])
+        // v2 的列在这里按 ×3 换算（1 → 3），行不动
+        assertEquals("合法后缀必须收下（v2 列 1 ⇒ v3 格列 3）", GridCell(3, 2), left[HudEntry.of(CamPill.MONITOR)])
+        assertEquals(GridCell(0, 3), left[HudEntry.of(CamPill.CURVE)])
+        // `P9:9.9` 的列越界（v2 列 9 ⇒ 27，左 Dock 上限 6 格列）⇒ 解码时就钳进上限；行 9 没超行上限
+        assertEquals("越界列必须钳进 gridColsCapOf", GridCell(5, 9), left[HudEntry.of(CamPill.FLASH)])
         assertEquals(6, t.orderOf(HudZone.LEFT).size)
     }
 
@@ -386,9 +389,9 @@ class HudLayoutCodecTest {
         // `tok:col.row` 这套格式对两颗同格是天然可表达的——不许为此动 schema 版本、不许新造键）
         val paired = HudLayoutTable.default()
             .placeEntryAt(HudEntry.of(CamPill.BT), HudZone.RIGHT, 2, GridCell(1, 0), planAll)
-        // 真实串（钉的是格式本身：换成任何"两颗合并写"的新写法，这一条就红）
+        // 真实串（钉的是格式本身）：BT 的目标 (1,0) 被配对块 3×3 挡住 ⇒ 落 (3,0)；其余按 span 行号
         assertEquals(
-            "R,-1,-1,P0:0.0,P1:0.0,P2:1.0,P3:0.2,P4:0.3,P5:0.4",
+            "R,-1,-1,P0:0.0,P1:0.0,P2:3.0,P3:0.4,P4:0.5,P5:0.6",
             paired.encode().split(';').first { it.startsWith("R,") }
         )
         val back = HudLayoutTable.decode(paired.encode())
@@ -428,15 +431,15 @@ class HudLayoutCodecTest {
             t.orderOf(HudZone.LEFT)
         )
         assertEquals(HudZone.READOUT, t.sourceZoneOf(HudEntry.of(CamPill.CURVE)))
-        // ③ 逐颗的格子＝改前那副排布（全可见时：左 Dock 一列四行；读数块 3+3+2）
+        // ③ 逐颗的格子＝改前那副排布（全可见时：左 Dock 单列按占格推进；读数块一行 3 颗 × 3 格宽）
         val left = t.gridItems(HudZone.LEFT, planAll).associate { it.entry to it.cell }
         assertEquals(GridCell(0, 0), left[HudEntry.of(CamPill.STORAGE)])
         assertEquals(GridCell(0, 1), left[HudEntry.of(CamPill.REFLINE)])
-        assertEquals(GridCell(0, 3), left[HudEntry.of(CamPill.FLASH)])
+        assertEquals(GridCell(0, 4), left[HudEntry.of(CamPill.FLASH)])
         val readout = t.gridItems(HudZone.READOUT, planAll).associate { it.entry to it.cell }
-        assertEquals(GridCell(2, 0), readout[HudEntry.of(CamPill.CURVE)])
-        assertEquals(GridCell(1, 1), readout[HudEntry.of(HudItem.ISO)])
-        assertEquals(GridCell(1, 2), readout[HudEntry.of(HudItem.ZOOM)])
+        assertEquals(GridCell(6, 0), readout[HudEntry.of(CamPill.CURVE)])
+        assertEquals(GridCell(3, 1), readout[HudEntry.of(HudItem.ISO)])
+        assertEquals(GridCell(3, 2), readout[HudEntry.of(HudItem.ZOOM)])
         // ④ 关掉那两颗再重开：显示回来的位置还是"改前它所在的那一格"，且没有回出厂容器
         val hidden: Set<HudEntry> = CamPill.ALL.filter { it != CamPill.STORAGE && it != CamPill.CURVE }
             .map { HudEntry.of(it) }.toSet() + HudItem.ALL.map { HudEntry.of(it) }

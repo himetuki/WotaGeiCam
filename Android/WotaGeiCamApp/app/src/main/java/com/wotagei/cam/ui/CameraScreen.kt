@@ -1533,7 +1533,9 @@ fun CameraScreen(
         visible = visibleEntries,
         readoutPerRow = readoutPlan.perRow,
         rowPitchOf = { zone -> hudGridRowPitchPx(zone, hudDensity) },
-        cellHeightOf = { entry -> hudEntryHeights[entry] ?: 0 }
+        cellHeightOf = { entry -> hudEntryHeights[entry] ?: 0 },
+        // 2026-11-25 占格模型：每颗的固定占格（格 = 胶囊高；数值胶囊 3×1）
+        spanOf = { entry -> gridSpanOf(entry) }
     )
 
     /**

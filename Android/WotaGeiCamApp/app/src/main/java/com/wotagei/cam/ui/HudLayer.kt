@@ -87,6 +87,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -1372,16 +1373,21 @@ private fun HudEntryGrid(
     content: @Composable (HudEntry) -> Unit
 ) {
     val gap = hudGridGap(zone)
-    Layout(content = { items.forEach { content(it.entry) } }, modifier = modifier) { measurables, constraints ->
-        // 与改前 Column/Row 的宽松约束同一条：条目按自己的内容量，不被格子拉伸
-        val loose = constraints.copy(minWidth = 0, minHeight = 0)
-        val placeables = measurables.map { it.measure(loose) }
+    Layout(content = { items.forEach { content(it.entry) } }, modifier = modifier) { measurables, _ ->
         val gapPx = HudSizePx(gap.roundToPx(), gap.roundToPx())
-        // 整条算式（逐格住户 → 格长 → 行跨度 → 各颗落点）都在纯函数 [gridPlacementOf] 里，
+        // 2026-11-25 占格模型：每颗的**布局盒**由固定占格决定（宽 = span.cols × 格步进 − 一道格距），
+        // 测量时按这个盒宽收约束 ⇒ 内容比盒宽时长文案自己 ellipsis，而不是把整列撑宽。
+        // 高度不约束：占格分类已按内容高选过档（胶囊 1 格、图标 2 格、姿态仪 3 格），实测高只用于块内居中。
+        val placeables = measurables.mapIndexed { i, measurable ->
+            val span = gridSpanOf(items[i].entry)
+            val maxW = (rowPitchPx * span.cols - gapPx.width).coerceAtLeast(1)
+            measurable.measure(Constraints(maxWidth = maxW, minWidth = 0, minHeight = 0))
+        }
+        // 整条算式（逐格住户 → 块占格 → 各颗落点）都在纯函数 [gridPlacementOf] 里，
         // 有手算期望值的 JVM 用例；这里只剩"把量到的尺寸喂进去、再把坐标 placeRelative 出来"
         val placed = gridPlacementOf(
             items, placeables.map { HudSizePx(it.width, it.height) }, gapPx, rowPitchPx,
-            GridAnchor(zone, defaultCells)
+            GridAnchor(zone, defaultCells), spanOf = { entry -> gridSpanOf(entry) }
         )
         layout(placed.size.width, placed.size.height) {
             placeables.forEachIndexed { i, placeable ->

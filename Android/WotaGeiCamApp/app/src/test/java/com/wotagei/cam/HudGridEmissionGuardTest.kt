@@ -58,10 +58,12 @@ class HudGridEmissionGuardTest {
                 "（发射侧省节点会造出 2 vs 3 的反向错位，淡出动画也被砍）",
             KotlinSourceScan.occurrences(grid, "items.forEach { content(it.entry) }").isNotEmpty()
         )
-        val placement = bodyOf(codeOnly(KotlinSourceScan.mainSourceText("ui/HudLayout.kt")), "gridPlacementOf")
+        // 2026-11-25：gridPlacementOf 多了 GridSpan 重载（旧重载留给旧用例），bodyOf 会因"2 个重载体"
+        // 直接拒答——颗数守卫改扫整份遮蔽后的源码，语义不变（只要有一条 require 在就够）
+        val maskedLayout = codeOnly(KotlinSourceScan.mainSourceText("ui/HudLayout.kt"))
         assertTrue(
             "gridPlacementOf 的颗数守卫必须保留（它是正确性哨兵；不许改成容错排列掩盖状态失联）",
-            KotlinSourceScan.occurrences(placement, "require(items.size == childSizes.size)").isNotEmpty()
+            KotlinSourceScan.occurrences(maskedLayout, "require(items.size == childSizes.size)").isNotEmpty()
         )
     }
 

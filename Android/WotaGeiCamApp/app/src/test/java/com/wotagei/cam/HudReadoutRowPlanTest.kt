@@ -135,26 +135,27 @@ class HudReadoutRowPlanTest {
 
     @Test
     fun portraitFallsBackAboveTheDockWithoutLosingTheOldRow() {
-        // 竖屏 360：底板 216 居中 ⇒ 右半只剩 64dp，一颗读数（90）都放不下 ⇒ 只能退回"整排之上"。
-        // 这一档的 perRow 必须回到**整幅宽**取的旧档位 3，否则读数会无缘无故从一行三颗变成一列三颗
+        // 竖屏 360：底板 216 居中 ⇒ 右半只剩 56dp，一颗读数（3 格宽 ≈ 102dp）都放不下 ⇒ 退回"整排之上"。
+        // 2026-11-25 占格模型：整幅 340dp 也只够两颗 3 格宽的胶囊 ⇒ perRow 回到整幅档的 2
         val p = plan(count = 3, scale = 1f, safeW = PortSafeW, dockW = DockW, landscape = false)
         assertFalse("竖屏右半带装不下两颗，必须退化而不是压到底栏上", p.sharesDockRow)
         assertEquals(DockStrip, p.bottomAvoidDp)
         assertEquals(340f, p.roomWidthDp, 0.001f)
-        assertEquals(3, p.perRow)
+        assertEquals(2, p.perRow)
     }
 
     @Test
     fun portraitStaleWideBlockRecoversOnTheNextFrame() {
-        // #70 修复批次第 1 条（S1）：实测块宽是**上一帧按当前档位排出来的产物**，退化档若照样取整幅宽
-        // （3 颗 = 294dp）就永远比阈值宽 ⇒ `块宽→档位` 把自己闩死。修法：退化档在 perRowBeside ≥ 2 时
+        // #70 修复批次第 1 条（S1）：实测块宽是上一帧按当前档位排出来的产物，退化档若照样取整幅宽
+        // 就永远比阈值宽 ⇒ `块宽→档位` 把自己闩死。修法：退化档在 perRowBeside ≥ 2 时
         // 夹成 min(perRowBeside, perRowFull)，块宽就对本帧决策不敏感了。
-        // 场景取宽幅竖屏（平板/分屏，安全区 700）：右半带 214 够排两颗，但陈旧块宽 294 越过那条带的 226
-        val stale = plan(count = 3, scale = 1f, safeW = 700, dockW = DockW, landscape = false, readoutW = 294)
+        // 2026-11-25 占格模型：一颗胶囊 3 格宽 ≈ 102dp ⇒ 取宽幅竖屏（安全区 900）让右半带够排两颗，
+        // 陈旧块宽 400 越过那条带的 334；第二帧按 2 颗重排后实测 222 回到带内
+        val stale = plan(count = 3, scale = 1f, safeW = 900, dockW = DockW, landscape = false, readoutW = 400)
         assertFalse("估宽说能排两颗、实测越线 ⇒ 先退到整排之上", stale.sharesDockRow)
         assertEquals("退化档必须夹到两颗（删掉 minOf(perRowBeside, perRowFull) 就红在这里）", 2, stale.perRow)
-        // 第二帧：块按 2 颗重排 ⇒ 实测 198（2×90 + 行距 6 + 块内边距 12）回到那条带（226）以内
-        val recovered = plan(count = 3, scale = 1f, safeW = 700, dockW = DockW, landscape = false, readoutW = 198)
+        // 第二帧：块按 2 颗重排 ⇒ 实测 222（2×102 + 行距 6 + 块内边距 12）回到那条带（334）以内
+        val recovered = plan(count = 3, scale = 1f, safeW = 900, dockW = DockW, landscape = false, readoutW = 222)
         assertTrue("窄下来之后必须自动回到同一行（旧实现没有这条路）", recovered.sharesDockRow)
         assertEquals(2, recovered.perRow)
         assertEquals(0, recovered.bottomAvoidDp)
@@ -165,23 +166,23 @@ class HudReadoutRowPlanTest {
         // `hudPerRowFor` 的字宽是**算术估计**（汉字 1 em、拉丁 0.6 em），副标签「感光度」「曝光补偿」比它
         // 假设的两汉字宽 ⇒ 估宽说"装得下"而实测块宽已经越过那条带。竖屏这一档必须由实测兜住，
         // 否则读数块会直接画到底栏底板上、盖住镜头那颗（那是挡住入口，不是裁字那么轻）。
-        // 底栏右缘那条带的最外沿 = 700/2 − 216/2 − 8(间距) − 8(留白) = 226dp
-        assertEquals(226f, readoutStripWidthDp(700, DockW, EdgePad, DockGap), 0.001f)
-        // 竖屏 360：180 − 108 − 8 − 8 = 56dp，一颗读数胶囊（估宽 90dp）都放不下 ⇒ 只能退化
+        // 底栏右缘那条带的最外沿 = 900/2 − 216/2 − 8(间距) − 8(留白) = 326dp
+        assertEquals(326f, readoutStripWidthDp(900, DockW, EdgePad, DockGap), 0.001f)
+        // 竖屏 360：180 − 108 − 8 − 8 = 56dp，一颗读数胶囊（3 格宽 ≈ 102dp）都放不下 ⇒ 只能退化
         assertEquals(56f, readoutStripWidthDp(PortSafeW, DockW, EdgePad, DockGap), 0.001f)
-        // 估宽说同行（214 ≥ 两颗要的 210），但实测 250 已经越线 ⇒ 退回整排之上
-        val lied = plan(count = 3, scale = 1f, safeW = 700, dockW = DockW, landscape = false, readoutW = 250)
+        // 估宽说同行（314 ≥ 两颗要的 234），但实测 350 已经越线 ⇒ 退回整排之上
+        val lied = plan(count = 3, scale = 1f, safeW = 900, dockW = DockW, landscape = false, readoutW = 350)
         assertFalse("实测块宽越过那条带还不退，就会压住底栏底板", lied.sharesDockRow)
         assertEquals(DockStrip, lied.bottomAvoidDp)
         // 实测仍在带内 ⇒ 同行不变（这一档防的是"实现把安全网写成了无条件退回"）
-        val honest = plan(count = 3, scale = 1f, safeW = 700, dockW = DockW, landscape = false, readoutW = 220)
+        val honest = plan(count = 3, scale = 1f, safeW = 900, dockW = DockW, landscape = false, readoutW = 300)
         assertTrue(honest.sharesDockRow)
         assertEquals(2, honest.perRow)
         // 临界：块宽恰好等于带宽 ⇒ 仍算装得下（判据是 ≤，写成 < 会白白多退一档）
-        assertTrue(plan(count = 3, scale = 1f, safeW = 700, dockW = DockW, landscape = false, readoutW = 226)
+        assertTrue(plan(count = 3, scale = 1f, safeW = 900, dockW = DockW, landscape = false, readoutW = 326)
             .sharesDockRow)
         // 首帧量不到（0）必须放行到估宽那一档，否则整个决策要等一帧才成立，进页会先看到旧落位
-        assertTrue(plan(count = 3, scale = 1f, safeW = 700, dockW = DockW, landscape = false, readoutW = 0)
+        assertTrue(plan(count = 3, scale = 1f, safeW = 900, dockW = DockW, landscape = false, readoutW = 0)
             .sharesDockRow)
     }
 

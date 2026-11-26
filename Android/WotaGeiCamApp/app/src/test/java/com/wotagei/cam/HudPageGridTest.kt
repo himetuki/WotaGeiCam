@@ -5,6 +5,7 @@ import com.wotagei.cam.core.HudItem
 import com.wotagei.cam.ui.GridBox
 import com.wotagei.cam.ui.GridCell
 import com.wotagei.cam.ui.GridRowHardCap
+import com.wotagei.cam.ui.GridSpan
 import com.wotagei.cam.ui.HudEntry
 import com.wotagei.cam.ui.HudGridPlan
 import com.wotagei.cam.ui.HudLayoutTable
@@ -16,6 +17,7 @@ import com.wotagei.cam.ui.clampCellToBox
 import com.wotagei.cam.ui.editorVisibleEntries
 import com.wotagei.cam.ui.freeCellNear
 import com.wotagei.cam.ui.gridRowPitchPx
+import com.wotagei.cam.ui.gridSpanOf
 import com.wotagei.cam.ui.hudGridGap
 import com.wotagei.cam.ui.pageCellAtPointer
 import com.wotagei.cam.ui.pageCellOffsetPx
@@ -76,29 +78,25 @@ class HudPageGridTest {
         visible = visible,
         readoutPerRow = 3,
         rowPitchOf = { 68 },
-        cellHeightOf = { 0 }
+        cellHeightOf = { 0 },
+        spanOf = { gridSpanOf(it) }
     )
 
     // ---------- 一、格长：与 Dock 内格同源同尺 ----------
 
     @Test
-    fun cellPxIsTheDockTierNotTheReadoutTier() {
-        // 手算三档：100% = (18+12+4)×2 = 68px；120% = (21.6+12+4)×2 = 75.2 → 76px；0.8 档被夹回 1f ⇒ 68px
-        assertEquals(68, pageCellPx(1f, density))
-        assertEquals(76, pageCellPx(1.2f, density))
-        assertEquals(68, pageCellPx(0.8f, density))
-        // 同源：页格边长必须与两枚竖 Dock 的格**逐字同一个函数、同一档行距**。
-        // 谁把 pageCellPx 的行距档换成读数块的 [HudRowGapDp]（6dp），下一页给 72 ≠ 68，本行红
-        assertEquals(
-            "页格边长 = 竖 Dock 那一档格距（拍板①甲案：页格与 Dock 内格同源同尺）",
-            gridRowPitchPx(1f, dockGapDp, density), pageCellPx(1f, density)
-        )
-        // 反过来钉一句：读数块那一档（6dp ⇒ 72px）**不是**页格这一档。两条同时在才说得清"跟的是 Dock"
+    fun cellPxIsTheChipHeightNotThePitch() {
+        // 2026-11-25：页格边长 = **胶囊高**（不含格距）：100% 60px（30dp）、120% 33.6×2 = 67.2 → 68px、
+        // 0.8 档被夹回 1f ⇒ 60px
+        assertEquals(60, pageCellPx(1f, density))
+        assertEquals(68, pageCellPx(1.2f, density))
+        assertEquals(60, pageCellPx(0.8f, density))
+        // 格距是"格与格之间的缝"（Dock 4dp / 读数块 6dp），不是格本身 ⇒ 页格必须比格距小
         assertTrue(
-            "页格不许跟着读数块那一档走（6dp ⇒ 72px）",
-            gridRowPitchPx(1f, HudRowGapDp, density) != pageCellPx(1f, density)
+            "页格 = 胶囊高本身，格距（含 gap）是另一条算式",
+            gridRowPitchPx(1f, dockGapDp, density) > pageCellPx(1f, density)
         )
-        // 夹子：格距不许被字号档压到比默认档还矮（与 hudChipHeightDp 里那一夹同源）
+        // 夹子：字号档不许把格压得比默认档还矮
         assertTrue("字号档只能让格变密或不变，不许变稀", pageCellPx(0.8f, density) == pageCellPx(1f, density))
     }
 
@@ -209,26 +207,39 @@ class HudPageGridTest {
 
     @Test
     fun cellBlockedTakesTheWholeBlockAndItsTailPressesAnchors() {
-        // 实测高（与 HudLayoutRowPitchTest 同一批手算值）：姿态仪 144px ÷ 68px = 3 档
-        val heights = mapOf(e(CamPill.LEVEL) to 144, e(CamPill.VOLUME) to 142)
-        val heightOf = { entry: HudEntry -> heights[entry] ?: 0 }
+        // 2026-11-25 占格模型：姿态仪 2×3（6 格）、蓝牙 2×1（2 格）
+        val heightOf = { _: HudEntry -> 0 }
         val residents = mapOf(
             HudPageCell(0, 0) to listOf(e(CamPill.LEVEL)),
             HudPageCell(0, 3) to listOf(e(CamPill.BT))
         )
-        // ① self = null（旧口径"有人就算占"）：配对块的三档 (0,0)(0,1)(0,2) + 蓝牙 (0,3)
+        // ① self = null（"有人就算占"）：姿态仪 2×3 块 6 格 + 蓝牙 2 格
         assertEquals(
-            setOf(HudPageCell(0, 0), HudPageCell(0, 1), HudPageCell(0, 2), HudPageCell(0, 3)),
+            setOf(
+                HudPageCell(0, 0), HudPageCell(1, 0),
+                HudPageCell(0, 1), HudPageCell(1, 1),
+                HudPageCell(0, 2), HudPageCell(1, 2),
+                HudPageCell(0, 3), HudPageCell(1, 3)
+            ),
             pageCellsBlocked(residents, null, emptySet(), heightOf, 68)
         )
-        // ② 蓝牙眼里：别人的三档全算占，自己那一档 (0,3) 不算（"原地再摆一次"也被挡就是判据退化）
+        // ② 蓝牙眼里：姿态仪的 6 格全算占，自己那两格不算
         assertEquals(
-            setOf(HudPageCell(0, 0), HudPageCell(0, 1), HudPageCell(0, 2)),
+            setOf(
+                HudPageCell(0, 0), HudPageCell(1, 0),
+                HudPageCell(0, 1), HudPageCell(1, 1),
+                HudPageCell(0, 2), HudPageCell(1, 2)
+            ),
             pageCellsBlocked(residents, e(CamPill.BT), emptySet(), heightOf, 68)
         )
-        // ③ 搭档（音量表）眼里：起始档 (0,0) 不挡（合回配对的入口），块的中间两档照旧挡
+        // ③ 搭档（音量表）眼里：姿态仪块只豁免锚点 (0,0)，其余 5 格 + 蓝牙 2 格
         assertEquals(
-            setOf(HudPageCell(0, 1), HudPageCell(0, 2), HudPageCell(0, 3)),
+            setOf(
+                HudPageCell(1, 0),
+                HudPageCell(0, 1), HudPageCell(1, 1),
+                HudPageCell(0, 2), HudPageCell(1, 2),
+                HudPageCell(0, 3), HudPageCell(1, 3)
+            ),
             pageCellsBlocked(residents, e(CamPill.VOLUME), setOf(e(CamPill.LEVEL)), heightOf, 68)
         )
         // ④ 哨兵格不占任何档（没摆过的条目不挡路）
@@ -236,28 +247,28 @@ class HudPageGridTest {
             emptySet<HudPageCell>(),
             pageCellsBlocked(mapOf(HudPageCell.DEFAULT to listOf(e(CamPill.LEVEL))), null, emptySet(), heightOf, 68)
         )
-        // ⑤ **跨格块的尾巴压锚点要挡**：候选 (0,0) 是 144px ⇒ 3 档 (0,0)(0,1)(0,2)，
-        //    其中 (0,1) 正是别颗（蓝牙）的锚点 ⇒ 整块与占位集相交 ⇒ 挡
+        // ⑤ **跨格块的尾巴压锚点要挡**：候选 (0,0) 的 1×3 块 (0,0)(0,1)(0,2)，
+        //    其中 (0,1) 正是蓝牙的锚点（2×1 块从 (0,1) 起）⇒ 整块与占位集相交 ⇒ 挡
         val candidate = HudPageCell(0, 0)
         val blocked = pageCellsBlocked(
             mapOf(HudPageCell(0, 1) to listOf(e(CamPill.BT))), null, emptySet(), heightOf, 68
         )
-        val block = spannedCells(candidate.toGridCell(), 3).map { it.toPageCell() }
+        val block = spannedCells(candidate.toGridCell(), GridSpan(1, 3)).map { it.toPageCell() }
         assertEquals(3, block.size)
-        assertTrue("候选三档里有一档被占（尾巴 (0,1) 压住蓝牙的锚点）", block.any { it in blocked })
-        // ⑥ 同族判据在**生产路径**上：把这份占位集喂回 [freeCellNear]，它不许落在压人的 (0,0)，就近退 (1,0)
-        //    （旧式"只查锚点"会给回 (0,0)——那正是 2026-10-02 升级整块判据要修的形状）
+        assertTrue("候选三格里有一格被占（(0,1) 是蓝牙的锚点）", block.any { it in blocked })
+        // ⑥ 同族判据在**生产路径**上：把这份占位集喂回 freeCellNear，它不许落在压人的 (0,0)，
+        //    就近退到下一列空出来的位置 (0,2)（行主序 d=2 那一个候选）
         assertEquals(
-            HudPageCell(1, 0),
+            HudPageCell(0, 2),
             freeCellNear(
-                candidate.toGridCell(), blocked.map { it.toGridCell() }.toSet(), 2, 4, 144, 68
+                candidate.toGridCell(), blocked.map { it.toGridCell() }.toSet(), 2, 6, 144, 68
             ).toPageCell()
         )
         // ⑦ 成对对照：同一颗换成 1 档（量不到高）时就该落在 (0,0)。没有这一条，⑥ 测不出"整块"真的在跑
         assertEquals(
             HudPageCell(0, 0),
             freeCellNear(
-                candidate.toGridCell(), blocked.map { it.toGridCell() }.toSet(), 2, 4, 0, 68
+                candidate.toGridCell(), blocked.map { it.toGridCell() }.toSet(), 2, 6, 0, 68
             ).toPageCell()
         )
     }
@@ -309,12 +320,13 @@ class HudPageGridTest {
         )
 
         // ③ 被掩码关掉的那颗**能在编辑页写格**，且 token 进编码串（防"隐藏即摘表"）
+        // 2026-11-25 占格模型：目标 (1,0) 被参考线 2×2 挡住 ⇒ 监看（2×1）就近落 (2,0)
         val placed = table.placeEntryAt(e(CamPill.MONITOR), HudZone.LEFT, 1, GridCell(1, 0), planOf(editorVisible))
         assertEquals(
-            "监看被摆到左 Dock 第 2 列第 0 档",
-            GridCell(1, 0), placed.cellsOf(HudZone.LEFT).getValue(e(CamPill.MONITOR))
+            "监看被摆到左 Dock 第 3 格列第 0 档",
+            GridCell(2, 0), placed.cellsOf(HudZone.LEFT).getValue(e(CamPill.MONITOR))
         )
-        assertTrue("编码串保留这颗的 token（P7:1.0）", placed.encode().contains("P7:1.0"))
+        assertTrue("编码串保留这颗的 token（P7:2.0）", placed.encode().contains("P7:2.0"))
 
         // ④ 录制页把它藏着的时候格子仍在（隐藏不写表 ⇒ 再显示不回默认）
         assertTrue(
@@ -323,14 +335,14 @@ class HudPageGridTest {
         )
         assertEquals(
             "但格子还在表里（隐藏 ≠ 摘表）",
-            GridCell(1, 0), placed.cellsOf(HudZone.LEFT).getValue(e(CamPill.MONITOR))
+            GridCell(2, 0), placed.cellsOf(HudZone.LEFT).getValue(e(CamPill.MONITOR))
         )
-        // 用户把显示打开 ⇒ 回到自己那一格（而不是默认推导格 (0,1)）
+        // 用户把显示打开 ⇒ 回到自己那一格（而不是默认推导格 (0,2)）
         val reenabled = placed.gridItems(
             HudZone.LEFT, planOf(recordingVisible + e(CamPill.MONITOR))
         ).first { it.entry == e(CamPill.MONITOR) }
-        assertEquals("恢复显示即回到被摆的那一格", GridCell(1, 0), reenabled.cell)
-        assertFalse("不许退回默认推导格 (0,1)", reenabled.cell == GridCell(0, 1))
+        assertEquals("恢复显示即回到被摆的那一格", GridCell(2, 0), reenabled.cell)
+        assertFalse("不许退回默认推导格 (0,2)", reenabled.cell == GridCell(0, 2))
     }
 
     // ---------- 六、存储层上限：护栏，不是把运行时格数写死 ----------

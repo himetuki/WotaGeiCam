@@ -533,11 +533,9 @@ class LiquidMergeTest {
         // 横屏：一行 3 颗（100% 282dp / 120% 336dp）+ 24dp 余量都装得下
         assertEquals(3, hudPerRowFor(3, 1f, landscape))
         assertEquals(3, hudPerRowFor(3, 1.2f, landscape))
-        // 竖屏 100%：行宽 282 + 余量 24 = 306 ≤ 340 → 3 颗（块宽 294 + 留白 8 = 302 ≤ 360 安全区）
-        assertEquals(3, hudPerRowFor(3, 1f, portrait))
-        // 竖屏 110%：3×99=297 加两条行距 12 → 309，309 + 24 = 333 ≤ 340 → 仍取 3 颗（旧写法只剩 314，这一档白退一级）
-        assertEquals(3, hudPerRowFor(3, 1.1f, portrait))
-        // 竖屏 115%：3 颗要 322.5 + 24 = 346.5 > 340 → 退到 2 颗
+        // 竖屏 100%：一颗数值胶囊 3 格宽 ≈ 102dp，三颗 318 + 12 + 24 > 340 ⇒ 一行 2 颗
+        assertEquals(2, hudPerRowFor(3, 1f, portrait))
+        assertEquals(2, hudPerRowFor(3, 1.1f, portrait))
         assertEquals(2, hudPerRowFor(3, 1.15f, portrait))
         assertEquals(2, hudPerRowFor(3, 1.2f, portrait))
         // 极窄（分屏 / 大字模式）：退到一行 1 颗，宁可高也不裁字
@@ -545,7 +543,7 @@ class LiquidMergeTest {
         // 反面对照（留档 S3-5 的成因）：同一档字体、直接喂 screenWidthDp 就会错取 3 颗/行
         // （346.5 ≤ 360），块宽 334.5 + 留白 8 = 342.5 离 360 只剩 17.5dp——24dp 估算余量被吃光，
         // 而字宽是"汉字 1em / 拉丁 0.6em"的算术估计，偏一点就从右缘画出去
-        assertEquals(3, hudPerRowFor(3, 1.15f, 360f))
+        assertEquals(2, hudPerRowFor(3, 1.15f, 360f))
     }
 
     @Test

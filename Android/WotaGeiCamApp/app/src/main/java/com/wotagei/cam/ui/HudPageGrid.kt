@@ -1,16 +1,16 @@
 package com.wotagei.cam.ui
 
-import com.wotagei.cam.ui.design.WotaSpace
+import kotlin.math.ceil
 
 /**
  * **整页网格**的坐标数学（docs/plan/17 §六 P1 落地，纯函数层，全部能在 JVM 单测里真跑）。
  *
  * ## 页格与 Dock 内格**同源同尺**（拍板①甲案，plan/17 §七.1）
  * 用户 2026-10-02 的需求是「整个录制页画面网格化，每个控件占固定宽高的格子」。格子尺寸不新造公式：
- * 页格边长 = [gridRowPitchPx](fontScale, `WotaSpace.xs`, density) —— 与两枚竖 Dock 的格**逐字同一个函数、
- * 同一档行距**（100% 档 34×34dp、120% 档 38×38dp，随系统字号档一起涨）。选甲案不选乙案（全页统一格、
- * Dock 内也按页格 + 跨度排）的理由是 Dock 宽度三条基线（左 53~54 / 右 62 / 录制中右 94dp）不许被动：
- * 乙案会把左 Dock 撑到 ≈76dp，与用户历史投诉「左 dock 还是太宽」正好相背。
+ * 页格边长 = [pageCellPx] = **数值胶囊的高度**（[hudChipHeightDp]，100% 档 30dp、随系统字号档一起涨），
+ * 与两枚竖 Dock / 读数块的**格边长**是同一档——2026-11-25 起格宽与格高同值，格与格之间的缝才是
+ * 该容器的 [com.wotagei.cam.ui.hudGridGap]（竖 Dock 4dp / 读数块 6dp）。选甲案不选乙案（全页统一格、
+ * Dock 内也按页格 + 跨度排）的理由是 Dock 宽度三条基线不许被动。
  * 代价照实写：页格与 Dock 内格大小相同但**坐标空间不同**（页格原点 = 安全区左上角，Dock 内格原点 =
  * 那枚底板），所以这一层用独立的 [HudPageCell] 而不是复用 [GridCell]——两个坐标空间混型正是
  * 「渲染格 ≠ 存储格」那一族自相矛盾表的入口。
@@ -58,19 +58,17 @@ internal fun HudPageCell.toGridCell(): GridCell = GridCell(col, row)
 internal fun GridCell.toPageCell(): HudPageCell = HudPageCell(col, row)
 
 /**
- * **页格边长**（px）= 与两枚竖 Dock 同源同尺的那一档格距。
+ * **页格边长**（px）= 数值胶囊的高度（2026-11-25 用户定版：格 = 胶囊高，宽高同一档）。
  *
- * 直接复用 [gridRowPitchPx]，行距档取 `WotaSpace.xs`（4dp，Dock 那一档，**不是**读数块的
- * [HudRowGapDp] 6dp——页格跟着 Dock 走，理由见 [HudPageGrid] 文件头）：
- * - 100% 档：(18 + 12 + 4) × 2 = **68px = 34dp**
- * - 120% 档：(21.6 + 12 + 4) × 2 = 75.2 → **76px = 38dp**
- * - 系统字号低于 100% 被 [com.wotagei.cam.ui.hudChipHeightDp] 夹回 1f ⇒ 仍是 68px
+ * 直接复用 [hudChipHeightDp]（100% 档 30dp、120% 档随字号一起涨），不再用"胶囊高 + 一道行距"：
+ * 行距是格与格之间的缝（[com.wotagei.cam.ui.hudGridGap]），不是格本身。编辑页背景网格画的是**格**，
+ * 控件落点块画的是 `span.cols × span.rows` 个格 + 中间的缝，两者用同一把尺子。
  *
- * 为什么不复读一份 34：手抄的格长会在任何一次令牌调整后与渲染层分叉，而那正是 AGENTS 那条
- * "手抄的默认值会和实现分叉"。三个消费方（编辑页画线、P3 的落点与渲染）必须读这一个函数。
+ * 为什么不复读一份 30：手抄的格长会在任何一次令牌调整后与渲染层分叉，而那正是 AGENTS 那条
+ * "手抄的默认值会和实现分叉"。三个消费方（编辑页画线、落点块、渲染层）必须读这一个函数。
  */
 fun pageCellPx(fontScale: Float, density: Float): Int =
-    gridRowPitchPx(fontScale, WotaSpace.xs.value, density)
+    ceil(hudChipHeightDp(fontScale) * density.toDouble()).toInt().coerceAtLeast(1)
 
 /**
  * 安全区 → 页格盒（**列数 / 行数**，floor）。
@@ -117,16 +115,18 @@ fun pageCellOffsetPx(cell: HudPageCell, cellPx: Int): HudPointPx =
 /**
  * 页格占用判据：**哪些档被占**（挡不挡 [self] 的路），判据整块不相交。
  *
- * 就是 [blockingCells] 的页格版：行人复用 [blockingCells]（含 #75 那条"高格连它压住的
- * `row+1 .. row+span−1` 一起算占"与 mate 感知的两条口径），只在两侧过 [toGridCell] / [toPageCell]
+ * 就是 [blockingCells] 的页格版：行人复用 [blockingCells]（2026-11-25 起是**宽高占格矩形**：
+ * 数值胶囊 3×1、姿态仪 2×3，整块都算占），只在两侧过 [toGridCell] / [toPageCell]
  * 这一座桥。**不在本文件另写一份占用逻辑**——两套判据分叉时，编辑页预览说"这格有人"而 P3 写表说
  * "没人"，正是 r2_rootcause §二 同类隐患 4 的形状。
  *
  * [residents] 的键是**锚点格**（与 [HudLayoutTable.residentsOf] 同义），[self] 为 null 是
  * "有人就算占"的旧口径（编辑页判"这一格能不能落"之外的用途），[mates] 是同组搭档（合对那一支）。
- * 页格条目**同样有 rowSpan**（[cellRowSpan]，页面条目与 Dock 内同一条），所以跨两档的高条目
- * 会把它的跨度尾也算成占。
+ *
+ * ⚠ [cellHeightPx] / [rowPitchPx] 两个旧形参**保留只为过渡**：占格改由类型固定（[gridSpanOf]）之后
+ * 它们不再参与判据；迁完旧用例后这一对形参应删除。
  */
+@Suppress("UNUSED_PARAMETER")
 fun pageCellsBlocked(
     residents: Map<HudPageCell, Collection<HudEntry>>,
     self: HudEntry?,
@@ -135,7 +135,7 @@ fun pageCellsBlocked(
     rowPitchPx: Int
 ): Set<HudPageCell> {
     val asGrid: Map<GridCell, Collection<HudEntry>> = residents.mapKeys { it.key.toGridCell() }
-    return blockingCells(asGrid, self, mates, cellHeightPx, rowPitchPx).map { it.toPageCell() }.toSet()
+    return blockingCells(asGrid, self, mates, ::gridSpanOf).map { it.toPageCell() }.toSet()
 }
 
 /**

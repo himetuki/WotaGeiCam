@@ -36,8 +36,10 @@ package com.wotagei.cam.ui
  */
 fun hudPerRowFor(chipCount: Int, fontScale: Float, roomWidthDp: Float): Int {
     if (chipCount <= 0) return 1
-    val scale = if (fontScale < 1f) 1f else fontScale
-    val chip = (ChipMinTextDp + ChipPaddingDp + ChipGapDp + ChipSecondaryDp) * scale
+    // 2026-11-25 占格模型：一颗数值胶囊固定 **3 格宽 × 1 格高**（用户点名的分类），
+    // 格边长 = 胶囊高（[hudChipHeightDp]），格间 = 读数块那道 [HudRowGapDp]。
+    // 旧写法按"文字宽估算 90dp"取档，占格之后宽度是硬的 3 格，不再随文案长短浮动。
+    val chip = 3f * hudChipHeightDp(fontScale) + 2f * HudRowGapDp
     val three = 3f * chip + 2f * HudRowGapDp
     val two = 2f * chip + HudRowGapDp
     if (three + PerRowMarginDp <= roomWidthDp) return if (chipCount >= 3) 3 else chipCount

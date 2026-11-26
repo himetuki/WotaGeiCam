@@ -8,6 +8,7 @@ import com.wotagei.cam.ui.GridCell
 import com.wotagei.cam.ui.HudEdgePad
 import com.wotagei.cam.ui.HudEntry
 import com.wotagei.cam.ui.HudGridPlan
+import com.wotagei.cam.ui.gridSpanOf
 import com.wotagei.cam.ui.HudLayoutTable
 import com.wotagei.cam.ui.HudZone
 import com.wotagei.cam.ui.defaultCellsOf
@@ -54,7 +55,8 @@ class HudDefaultIsoTest {
         visible = visible,
         readoutPerRow = readoutPerRow,
         rowPitchOf = { 68 },
-        cellHeightOf = { 0 }
+        cellHeightOf = { 0 },
+        spanOf = { gridSpanOf(it) }
     )
 
     @Test
@@ -109,15 +111,17 @@ class HudDefaultIsoTest {
             landscape = false,
             readoutWidthDp = 0   // 首帧量不到 = 先按估宽走，与录制页同一条退路
         ).perRow
-        assertEquals("竖屏 360 退回整排之上后回到 3 颗一行", 3, perRow)
+        // 2026-11-25 占格模型：一颗数值胶囊固定 3 格宽（3×30+2×6 ≈ 102dp），
+        // 竖屏 360dp 的可用宽装不下三颗 ⇒ 一行 2 颗
+        assertEquals("竖屏 360 退回整排之上后一行 2 颗（3 格宽/颗）", 2, perRow)
 
-        // ③' 推导格：三颗各占一列 ⇒ 感光度落 (0,2) 这一行的第 2 列
+        // ③' 推导格：三颗各占 3 格宽 ⇒ 快门 (0,0)、帧率 (3,0)、感光度换行 (0,1)
         val derived = defaultCellsOf(HudZone.READOUT, order, planOf(recordingVisible, perRow))
         assertEquals(GridCell(0, 0), derived[h(HudItem.SHUTTER)])
-        assertEquals(GridCell(1, 0), derived[h(HudItem.FPS)])
+        assertEquals(GridCell(3, 0), derived[h(HudItem.FPS)])
         assertEquals(
-            "感光度落在第 0 行第 2 列（码率出网格后空出来的那一格）",
-            GridCell(2, 0), derived[h(HudItem.ISO)]
+            "感光度换到第 1 行第 0 格（一行两颗）",
+            GridCell(0, 1), derived[h(HudItem.ISO)]
         )
         // 只出现三个格：码率即使在掩码里也不占格，隐藏/移出的颗不许偷偷进推导表
         assertEquals(3, derived.size)

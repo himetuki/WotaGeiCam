@@ -238,6 +238,66 @@ data class GridCell(val col: Int, val row: Int) {
     }
 }
 
+/**
+ * 一颗控件占几格（宽 × 高，单位 = 网格小格）。用户 2026-11-25 定版：
+ *
+ * - **格边长 = 数值胶囊的高度**（[com.wotagei.cam.ui.hudChipHeightDp] 推出来的那一档，100% 字号 30dp），
+ *   格与格之间仍是该容器既有的 [com.wotagei.cam.ui.hudGridGap]（竖 Dock 4dp / 读数块 6dp）；
+ * - **右下角数值胶囊统一 3 单位宽 × 1 单位高**（= 3 格宽、1 格高，横着一条）；
+ * - 其余控件按「能放下内容的最小整数格」分类，见 [gridSpanOf]。
+ *
+ * 占格**不进持久化**：它由控件类型决定（[gridSpanOf] 是唯一真源），存 (col,row) 就够了。
+ * 这与「跨度不进 schema」是同一条纪律——存下来就会与真源分叉。
+ */
+data class GridSpan(val cols: Int, val rows: Int) {
+    init {
+        require(cols >= 1 && rows >= 1) { "占格至少 1×1，收到 cols=$cols rows=$rows" }
+    }
+
+    companion object {
+        val UNIT = GridSpan(1, 1)
+    }
+}
+
+/**
+ * 一颗条目的**固定占格**（用户 2026-11-25 的「所有控件分类为几种占格布局」）。
+ *
+ * 分类只有五档，全部按 100% 字号的内容尺寸向上取整到格（格 = 胶囊高 ≈ 30dp）：
+ * 1. **数值胶囊**（[HudEntryKind.READOUT] 的七颗）：**3×1**（用户点名的「3 单位宽度 × 1 单位高度」）；
+ * 2. **文字功能胶囊**（CamPill 里除下面四颗之外的）：2×1（变焦/对焦/防抖/蓝牙/监看/曲线/Glow/Tone…）；
+ * 3. **图标按钮**（参考线 / 闪光灯，[WotaIconButton] 38dp 见方）：2×2（高度 38dp > 一格 30dp）；
+ * 4. **姿态仪**（LEVEL，54×72dp 自绘件）：2×3；
+ * 5. **音量表**（VOLUME，28×71dp 自绘件）：1×3。
+ *
+ * 为什么用固定分类而不是"按实测宽高现算"：用户要的是**统一观感**——同类控件占同样大的格，
+ * 文案长短、字体档、翻译语种都不许改变别人的位置。实测尺寸只用来在格内居中（渲染层），
+ * 不再参与定位。这条与 #74/#75 的"每颗的坐标 = f(它自己的 col,row) + 固定格长"是同一条硬判据。
+ *
+ * 非网格容器（顶栏/底栏）上的条目也返回分类值：它们的位置由顺序排布，占格不生效，
+ * 但给一个合法值能让 `spannedCells` 之类的纯函数不必对它们开特例。
+ */
+fun gridSpanOf(entry: HudEntry): GridSpan = when (entry.kind) {
+    HudEntryKind.READOUT -> GridSpan(3, 1)
+    HudEntryKind.PILL -> when (entry.pill) {
+        CamPill.LEVEL -> GridSpan(2, 3)
+        CamPill.VOLUME -> GridSpan(1, 3)
+        CamPill.REFLINE, CamPill.FLASH -> GridSpan(2, 2)
+        else -> GridSpan(2, 1)
+    }
+}
+
+/**
+ * 同一枚格子里住着多颗时（默认表里只有右 Dock 那对「姿态仪 + 音量表」），这一格的总占格：
+ * **宽 = 各颗之和**（它们横向并排，见 [cellContentWidthPx] 的同一条语义），**高 = 各颗最大**。
+ *
+ * 用"宽取和"而不是"宽取最大"：两颗并排占的横向空间就是两块的宽度之和，取最大会让音量表
+ * 压到姿态仪身上。用"高取最大"而不是"和"：并排的颗共享同一段纵向高度。
+ */
+fun combinedGridSpan(spans: List<GridSpan>): GridSpan {
+    if (spans.isEmpty()) return GridSpan.UNIT
+    return GridSpan(cols = spans.sumOf { it.cols }, rows = spans.maxOf { it.rows })
+}
+
 /** 一枚容器的完整状态。 */
 data class ZoneState(
     val pos: ZonePlacement,
@@ -316,8 +376,7 @@ data class HudLayoutTable(val version: Int, val zones: Map<HudZone, ZoneState>) 
             derived = defaultCellsOf(zone, visibleOrderOf(zone, plan.visible), plan),
             cols = gridColsCapOf(zone),
             rows = GridRowHardCap,
-            cellHeightPx = plan.cellHeightOf,
-            rowPitchPx = plan.rowPitchOf(zone)
+            spanOf = plan.spanOf
         )
     }
 
@@ -359,8 +418,7 @@ data class HudLayoutTable(val version: Int, val zones: Map<HudZone, ZoneState>) 
             mates = if (exclude == null) emptySet() else cellGroupMatesOf(
                 defaultCellsOf(zone, visibleOrderOf(zone, visible), plan), exclude
             ),
-            cellHeightPx = plan.cellHeightOf,
-            rowPitchPx = plan.rowPitchOf(zone)
+            spanOf = plan.spanOf
         )
     }
 
@@ -462,37 +520,15 @@ data class HudLayoutTable(val version: Int, val zones: Map<HudZone, ZoneState>) 
             // 显式传哨兵 = "这次只换顺序，位置仍交给推导"（[moveEntryTo] 走的就是这一支）。
             // 与第 1 步的钉格配套：别人的格子已经钉死，所以这里"交给推导"不会牵动任何人。
             cell.isDefault -> CellDrop(GridCell.DEFAULT, emptyMap())
-            // 同容器 ⇒ 交换：origin 是这一颗**当前**的格子（钉过之后必定是显式格）；
-            // 它此刻还没被写进新表，所以 gridItems 读到的仍是原位
-            target == source -> {
-                val origin = pinnedTable.gridItems(target, plan).firstOrNull { it.entry == entry }?.cell
-                    ?: GridCell.DEFAULT
-                cellDropOf(
-                    wanted = clampStoredCell(target, cell),
-                    origin = origin,
-                    residents = pinnedTable.residentsOf(target, plan),
-                    self = entry,
-                    mates = cellGroupMatesOf(pinnedTable.defaultGridOf(target, plan), entry),
-                    // #75：这一颗要占几档由**它自己的实测高**说了算；合回配对那一格时按搭档的高取大
-                    //（两块合成一块，跨度是整块的高而不是被拖那颗的高——按小的算会把搭档的尾巴挤出块外）
-                    draggedHeightPx = droppedCellHeightPx(plan, entry, target),
-                    cellHeightPx = plan.cellHeightOf,
-                    cols = gridColsCapOf(target),
-                    rows = GridRowHardCap,
-                    rowPitchPx = plan.rowPitchOf(target)
-                )
-            }
-            // 跨容器 ⇒ 维持"只落空格"：没有"你的原格"这一说，不许写出越区格
-            else -> CellDrop(
-                freeCellNear(
-                    wanted = clampStoredCell(target, cell),
-                    occupied = pinnedTable.occupiedCells(target, plan, exclude = entry),
-                    cols = gridColsCapOf(target),
-                    rows = GridRowHardCap,
-                    contentHeightPx = droppedCellHeightPx(plan, entry, target),
-                    rowPitchPx = plan.rowPitchOf(target)
-                ),
-                emptyMap()
+            // 同容器与跨容器**同一条裁决**（2026-11-25 取消交换）：目标块空着就落、被占就就近找空格。
+            // 旧版同容器走交换、跨容器走 freeCellNear 的两支已合并——跨容器也没有"原格可退回"了。
+            else -> cellDropOf(
+                wanted = clampStoredCell(target, cell),
+                residents = pinnedTable.residentsOf(target, plan),
+                self = entry,
+                spanOf = plan.spanOf,
+                cols = gridColsCapOf(target),
+                rows = GridRowHardCap
             )
         }
         val nextZones = HudZone.ALL.associateWith { z ->
@@ -507,20 +543,6 @@ data class HudLayoutTable(val version: Int, val zones: Map<HudZone, ZoneState>) 
             state.copy(order = orders.getValue(z).toList(), cells = cells)
         }
         return HudLayoutTable(version, nextZones).normalize()
-    }
-
-    /**
-     * 被拖那颗落到目标容器之后**这一格的内容高**（px）：取"它自己"与"它同组搭档"里最高的那个。
-     *
-     * 为什么不是只取它自己：合回配对那一格时两颗共用一块，跨度是**整块**的高（姿态仪 ≈72dp）而不是
-     * 被拖那颗音量表的高（≈71dp）；按小的算跨度会少一档，渲染层按实测排 → 那颗的尾巴伸出块外、
-     * 与下一档的胶囊叠字。这一条只在 [freeCellNear] 的"块尾不许出带"判据里用一次，
-     * 不参与任何人的位置推导（**跨度不许反过来重排已经摆过的条目**，那是 #74 立的独立性）。
-     */
-    private fun droppedCellHeightPx(plan: HudGridPlan, entry: HudEntry, zone: HudZone): Int {
-        val own = plan.cellHeightOf(entry).coerceAtLeast(0)
-        val mates = cellGroupMatesOf(defaultCellsOf(zone, visibleOrderOf(zone, plan.visible), plan), entry)
-        return maxOf(own, mates.maxOfOrNull { plan.cellHeightOf(it).coerceAtLeast(0) } ?: 0)
     }
 
     /**
@@ -623,10 +645,22 @@ data class HudLayoutTable(val version: Int, val zones: Map<HudZone, ZoneState>) 
 
     companion object {
         /**
-         * 当前 schema 版本。v1 = 只有顺序没有格子（B4 那批），v2 = 每颗条目带一个格子（任务 #74）。
+         * 当前 schema 版本。v1 = 只有顺序没有格子（B4 那批），v2 = 每颗条目带一个格子（任务 #74），
+         * **v3 = 格子坐标单位改成"格"**（2026-11-25 占格模型：格 = 胶囊高，数值胶囊 3 格宽）。
          * 改格式就 +1，并在 [decode] 里对旧版本做处置。
          */
-        const val CURRENT_VERSION = 2
+        const val CURRENT_VERSION = 3
+
+        /**
+         * v2 → v3 的列坐标换算系数。
+         *
+         * v2 的列是"内容宽列"：读数块每颗占一列、列宽由那一颗自己的内容撑（≈3 格）；竖 Dock 单列。
+         * v3 的列是"格列"：数值胶囊固定 3 格宽 ⇒ 旧的第 n 列正好对应新的第 3n 格。
+         * 所以乘 3 是**保序且不重叠**的映射，不是拍脑袋的近似：旧每列至少 3 格宽（最短的数值胶囊
+         * 也 ≈60dp ≈ 2 格，但读数块一行最多 3 颗、旧列宽实测 ≈90dp ≈ 3 格）。
+         * 竖 Dock 的旧第 2 列（用户手摆出来的那一列）同样乘 3，落到新配对格宽之外，语义不变。
+         */
+        private const val V2_TO_V3_COL_SCALE = 3
 
         /** 未编辑过的初值：位置全默认、顺序全按 [HudEntry.homeZone] 内的枚举声明序、格子全哨兵 */
         fun default(): HudLayoutTable = HudLayoutTable(
@@ -685,8 +719,10 @@ data class HudLayoutTable(val version: Int, val zones: Map<HudZone, ZoneState>) 
             val header = parts.firstOrNull().orEmpty()
             val version = header.removePrefix("v").toIntOrNull()
             if (version == null || version > CURRENT_VERSION) return default()
-            // 只有 v1（顺序模型）与 v2（格子模型）认得；v0 / 负数一律按坏串回默认
+            // 只有 v1（顺序模型）/ v2（内容宽列）/ v3（格列）认得；v0 / 负数一律按坏串回默认
             if (version < 1) return default()
+            // v2 → v3：列坐标乘 [V2_TO_V3_COL_SCALE]（理由见常量注释）；v1 没有格子，不需要换算
+            val colScale = if (version <= 2) V2_TO_V3_COL_SCALE else 1
             val zones = LinkedHashMap<HudZone, ZoneState>()
             for (seg in parts.drop(1)) {
                 val f = seg.split(',')
@@ -702,7 +738,9 @@ data class HudLayoutTable(val version: Int, val zones: Map<HudZone, ZoneState>) 
                     if (!zone.isGrid) continue
                     val suffix = rawToken.substringAfter(':', "")
                     if (suffix.isEmpty() || suffix == "-") continue // v1 光串 / 显式哨兵 = 没摆过
-                    parseCell(suffix)?.let { cells[entry] = clampStoredCell(zone, it) }
+                    parseCell(suffix)?.let {
+                        cells[entry] = clampStoredCell(zone, GridCell(it.col * colScale, it.row))
+                    }
                 }
                 zones[zone] = ZoneState(ZonePlacement(x, y), order, cells)
             }
@@ -979,19 +1017,16 @@ fun chromeBandBottomDp(chromeBottomWinPx: Int, safeOriginYPx: Int, density: Floa
 internal val GridRowHardCap: Int get() = HudEntry.ALL.size
 
 /**
- * 网格列数硬上限（逐枚容器）：
- * - [HudZone.READOUT] → 3：`hudPerRowFor` 的最高档就是一行三颗，编辑页也摆不出第四列（这条从既有真源读出）；
- * - 两枚竖 Dock → 2：**#74 后果修复之后这一档不再是"并排占两列"**（配对那两颗现在共用一格，默认是单列），
- *   它是**存储层**的上限：第 2 列只由用户主动摆出来、或 [freeCellNear] 就近让位时使用，
- *   手改 prefs 造出的第 3 列一律在 [clampStoredCell] 钳回。真要把宽度封死靠的是运行时的
- *   [clampZoneX] 与带高那条 `heightIn(max =)`，不是这一档；上一版把"2"论证成"`hudRowGroups`
- *   右 Dock 分支最多一行两颗"，那条判据随配对同格一起作废了，照实改掉，不许留一句假论证。
+ * 网格列数硬上限（逐枚容器，**格列**）：
+ * - [HudZone.READOUT] → 9：`hudPerRowFor` 的最高档是一行三颗，数值胶囊每颗 3 格宽 ⇒ 3 × 3 = 9；
+ * - 两枚竖 Dock → 6：单列占格最宽的是「姿态仪 2 + 音量表 1 = 3 格」的配对格，留一倍余量给手改 prefs；
+ *   真正把宽度封死的是运行时的 [clampZoneX] 与 [reservedGridColsOf]（默认表用到几格就是几格）。
  * - 非网格容器 → 1（格子对它不生效，这里只给个不为 0 的数免得钳制算式里出现除零）。
  */
 fun gridColsCapOf(zone: HudZone): Int = when {
     !zone.isGrid -> 1
-    zone == HudZone.READOUT -> 3
-    else -> 2
+    zone == HudZone.READOUT -> 9
+    else -> 6
 }
 
 /**
@@ -1092,11 +1127,21 @@ fun editableGridRowsOf(
  * "只钳起始行"的老写法（#69 族），漏挂的调用点必须编译不过。
  * 带高连一档都放不下（`box.rows < rowSpan`）时夹成 0 行：宁可贴顶压出去，也不给 `coerceIn` 造出空区间。
  */
-fun clampCellToBox(cell: GridCell, box: GridBox, contentHeightPx: Int, rowPitchPx: Int): GridCell =
+fun clampCellToBox(cell: GridCell, box: GridBox, span: GridSpan): GridCell =
     if (cell.isDefault) cell else GridCell(
-        cell.col.coerceIn(0, box.cols - 1),
-        cell.row.coerceIn(0, (box.rows - cellRowSpan(contentHeightPx, rowPitchPx)).coerceAtLeast(0))
+        cell.col.coerceIn(0, (box.cols - span.cols).coerceAtLeast(0)),
+        cell.row.coerceIn(0, (box.rows - span.rows).coerceAtLeast(0))
     )
+
+/**
+ * 旧签名（行跨度模型）的过渡重载：**只给旧测试保留**，生产代码一律走 [GridSpan] 版。
+ *
+ * 把"实测高 ÷ 格距"折算成 `1 × rowSpan` 的窄高块；`rowSpan = 1` 时与新签名的 1×1 逐字同值。
+ * 迁完旧用例后本函数应删除（`HudPageGridTest` / `HudLayoutRowPitchTest` 那一批）。
+ */
+@Deprecated("旧行跨度模型；新代码用 GridSpan 重载")
+fun clampCellToBox(cell: GridCell, box: GridBox, contentHeightPx: Int, rowPitchPx: Int): GridCell =
+    clampCellToBox(cell, box, GridSpan(1, cellRowSpan(contentHeightPx, rowPitchPx)))
 
 /**
  * 一次落点的裁决结果：被拖那颗落哪、被挤出的那些各自落哪（未发生交换/让位时 [moved] 为空）。
@@ -1153,80 +1198,44 @@ data class CellDrop(val dropped: GridCell, val moved: Map<HudEntry, GridCell>)
  * 漏挂的调用点必须编译不过（#69 铁律）。本函数与 [HudLayoutTable.placeEntryAt] 是同一个裁决的两个入口，
  * 编辑页预览直接读它 ⇒"看着在哪一格 = 落在哪一格"。
  */
+/**
+ * 同容器内一次落点的唯一裁决（2026-11-25 用户定版：**取消控件间吸附，只保留吸附到容器格网**）。
+ *
+ * 规则只有两条，比旧版（交换 / 判据 A / 判据 B / 让位四支）短一个数量级：
+ * 1. 目标块（`wanted` 起、宽高 = 这一颗的固定占格）**整块不与任何别人的块相交**且不出可放带 ⇒ 落 `wanted`；
+ * 2. 否则在带内就近找**最近的空格**（[freeCellNear]，曼哈顿距离最小、同距先上后下先左后右）。
+ *
+ * **不再有交换**：拖到别人身上不会把别人挪走，被拖那颗自己让开。**不再有搭档豁免**：
+ * 默认表里「姿态仪 + 音量表」并排那一格仍是合法共格（[resolveCells] 的 mates 口径），
+ * 但用户亲手把一颗拖到搭档那一格时，那一格对它是"被占"⇒ 就近落空格——配对拖开之后不会自动合回。
+ * 这正是"取消控件间吸附"的语义：控件之间没有任何互相推挤/对调的规则，只有"这一块在格网里占没占"。
+ *
+ * [residents] 的键是**锚点格**（与 [HudLayoutTable.residentsOf] 同义）；[self] 自己不算挡路的人。
+ * 形参一律没有默认值（#69 铁律）：漏挂一处就会静默退回"人人 1×1 / 随便叠"。
+ */
 fun cellDropOf(
     wanted: GridCell,
-    origin: GridCell,
     residents: Map<GridCell, Collection<HudEntry>>,
     self: HudEntry,
-    mates: Set<HudEntry>,
-    draggedHeightPx: Int,
-    cellHeightPx: (HudEntry) -> Int,
+    spanOf: (HudEntry) -> GridSpan,
     cols: Int,
-    rows: Int,
-    rowPitchPx: Int
+    rows: Int
 ): CellDrop {
+    val span = spanOf(self)
     val target = GridCell(
-        wanted.col.coerceIn(0, (cols - 1).coerceAtLeast(0)),
-        wanted.row.coerceIn(0, (rows - 1).coerceAtLeast(0))
+        wanted.col.coerceIn(0, (cols - span.cols).coerceAtLeast(0)),
+        wanted.row.coerceIn(0, (rows - span.rows).coerceAtLeast(0))
     )
-    val span = cellRowSpan(draggedHeightPx, rowPitchPx)
-    val blocked = blockingCells(residents, self, mates, cellHeightPx, rowPitchPx)
-    // ② 块尾出带 ⇒ 退回就近找空格（与改前同一条兜底，只是不再吞掉"交换"这条路）
-    if (target.row > rows - span) {
-        return CellDrop(freeCellNear(target, blocked, cols, rows, draggedHeightPx, rowPitchPx), emptyMap())
-    }
-    // ③ 只认"锚点恰在 target"的住户当格主（mates 与 self 自己不算）
-    val occupant = residents[target].orEmpty().filter { it != self && it !in mates }
-    if (occupant.isEmpty()) {
-        // ④ 真空格（含拖回同组搭档那一格）⇒ 落它；只是别颗高格的跨度尾巴 ⇒ 不是"一格"，退回让位
-        // ④′ 同族整块判据：被拖那颗落下去占的整块（含跨度尾）不许压到**别人**的块上。
-        //    少了这一笔，span≥2 的颗拖到"真空格、但下方 span−1 档内有别人锚点"的格子上，
-        //    写出的表仍是"渲染格 ≠ 存储格"（审查方复刻：参考线拖到真空格 (0,2)，跨度尾 (0,3)
-        //    正是曲线的锚点 ⇒ 渲染 CURVE=(1,3) 而存储 (0,3)）。
-        //    ⚠ 排除集必须 mate 感知：只算"非 self 非 mate"的住户，否则合对（拖回搭档那一格）时
-        //    selfBlock 必然覆盖搭档的块尾（T10 的 LEVEL (0,1)(0,2)）而把合对误杀。mates 与 self
-        //    在第 4 步都**不算挡路的人**，与上面 `blocked` 的口径保持一致。
-        val others = LinkedHashMap<GridCell, MutableList<HudEntry>>()
-        residents.forEach { (cell, who) ->
-            val keep = who.filter { it != self && it !in mates }
-            if (keep.isNotEmpty()) others[cell] = keep.toMutableList()
-        }
-        val othersBlocked = blockingCells(others, self = null, mates = emptySet(), cellHeightPx, rowPitchPx)
-        return if (target !in blocked && spannedCells(target, span).none { it in othersBlocked })
-            CellDrop(target, emptyMap())
-        else CellDrop(freeCellNear(target, blocked, cols, rows, draggedHeightPx, rowPitchPx), emptyMap())
-    }
-    // ⑤ 原格能不能承接这一组：扣掉 self 与 occupant 之后再算一遍"谁还占着哪一块"
-    val rest = LinkedHashMap<GridCell, MutableList<HudEntry>>()
+    // 只把"别人"喂进占位集：自己的旧块不该挡自己的新落点
+    val others = LinkedHashMap<GridCell, MutableList<HudEntry>>()
     residents.forEach { (cell, who) ->
-        val keep = who.filter { it != self && it !in occupant }
-        if (keep.isNotEmpty()) rest[cell] = keep.toMutableList()
+        val keep = who.filter { it != self }
+        if (keep.isNotEmpty()) others[cell] = keep.toMutableList()
     }
-    val restBlocked = blockingCells(rest, self = null, mates = emptySet(), cellHeightPx, rowPitchPx)
-    val occupantBlockPx = occupant.maxOf { cellHeightPx(it).coerceAtLeast(0) }
-    val occupantSpan = cellRowSpan(occupantBlockPx, rowPitchPx)
-    val originInBox = origin.col in 0 until cols && origin.row in 0 until rows
-    // ⑤a【判据 A，新增】被拖那颗落下去占的整块（含跨度尾）不许压到第三颗的块上——
-    //    不查这一笔，2026-10-02 真机上交换把跨 2 档的参考线落到 (0,2)，尾巴 (0,3) 压住闪光的锚点，
-    //    渲染层把闪光让到 (1,3)（x 123→223）而存储串仍 col0 ⇒ "渲染格 ≠ 存储格"的自相矛盾表
-    val selfBlock = spannedCells(target, span)
-    val selfClear = selfBlock.none { it in restBlocked }
-    // ⑤b【判据 B，升级】原格承接：既要避开第三颗，也要避开 self 落下去那一块
-    //    （原格可能正落在 self 新块的中间：把高的那颗往上拖一格就是这一步）
-    val originHosts = origin != target && originInBox &&
-        origin.row + occupantSpan <= rows &&
-        spannedCells(origin, occupantSpan).none { it in restBlocked || it in selfBlock }
-    if (selfClear && originHosts) return CellDrop(target, occupant.associateWith { origin })
-    if (selfClear) {
-        // ⑥ 只剩"原格承接不了" ⇒ 占位者就近让位，被拖那颗仍拿目标格；
-        //    让位搜索的占位集并进 selfBlock——别把占位者塞进 self 的新块（同一矛盾的第二入口）
-        return CellDrop(target, occupant.associateWith {
-            freeCellNear(origin, restBlocked + selfBlock, cols, rows, occupantBlockPx, rowPitchPx)
-        })
-    }
-    // ⑥′【新增】交换会让 self 的跨度尾压到第三颗 ⇒ 拒绝交换（moved 为空，别颗一律不动），
-    //     被拖那颗退回与第 ②/④ 步同一条"不挤人"的就近空格兜底
-    return CellDrop(freeCellNear(target, blocked, cols, rows, draggedHeightPx, rowPitchPx), emptyMap())
+    val blocked = blockingCells(others, self = null, mates = emptySet(), spanOf)
+    return if (spannedCells(target, span).none { it in blocked })
+        CellDrop(target, emptyMap())
+    else CellDrop(freeCellNear(target, blocked, cols, rows, span), emptyMap())
 }
 
 /**
@@ -1261,23 +1270,19 @@ fun freeCellNear(
     occupied: Set<GridCell>,
     cols: Int,
     rows: Int,
-    contentHeightPx: Int,
-    rowPitchPx: Int
+    span: GridSpan
 ): GridCell {
-    val c = wanted.col.coerceIn(0, (cols - 1).coerceAtLeast(0))
-    val r = wanted.row.coerceIn(0, (rows - 1).coerceAtLeast(0))
-    val rowSpan = cellRowSpan(contentHeightPx, rowPitchPx)
-    // 候选可用的最底一档：块放不下就往上退，档数不够（带比这颗还矮）时只留第 0 档
-    val lastRow = (rows - rowSpan).coerceAtLeast(0)
-    // 候选判据：**整块**（锚点 + 它压住的跨度尾）都不与占位集相交。span=1 时 spannedCells 退化为
-    // 单格 ⇒ 与旧式"锚点不在 occupied"逐字同值，既有用例期望值一条没动。
-    fun fits(cell: GridCell) = spannedCells(cell, rowSpan).none { it in occupied }
-    if (fits(GridCell(c, r)) && r <= lastRow) return GridCell(c, r)
+    val lastCol = (cols - span.cols).coerceAtLeast(0)
+    val lastRow = (rows - span.rows).coerceAtLeast(0)
+    val c = wanted.col.coerceIn(0, lastCol)
+    val r = wanted.row.coerceIn(0, lastRow)
+    // 候选判据：**整块**（宽 span.cols × 高 span.rows 的矩形）都不与占位集相交，且不出可放带
+    fun fits(cell: GridCell) = spannedCells(cell, span).none { it in occupied }
+    if (fits(GridCell(c, r))) return GridCell(c, r)
     val maxD = (cols.coerceAtLeast(1) * rows.coerceAtLeast(1))
     for (d in 1..maxD) {
-        for (row in 0 until rows) {
-            for (col in 0 until cols) {
-                if (row > lastRow) continue
+        for (row in 0..lastRow) {
+            for (col in 0..lastCol) {
                 if (!fits(GridCell(col, row))) continue
                 if (abs(col - c) + abs(row - r) != d) continue
                 return GridCell(col, row)
@@ -1286,6 +1291,17 @@ fun freeCellNear(
     }
     return GridCell(c, r)
 }
+
+/** 旧签名（行跨度模型）的过渡重载：**只给旧测试保留**，生产代码一律走 [GridSpan] 版。 */
+@Deprecated("旧行跨度模型；新代码用 GridSpan 重载")
+fun freeCellNear(
+    wanted: GridCell,
+    occupied: Set<GridCell>,
+    cols: Int,
+    rows: Int,
+    contentHeightPx: Int,
+    rowPitchPx: Int
+): GridCell = freeCellNear(wanted, occupied, cols, rows, GridSpan(1, cellRowSpan(contentHeightPx, rowPitchPx)))
 
 /**
  * 一条条目在这一格（渲染层拿到的就是这一对，不再有第二份算式）。
@@ -1332,8 +1348,7 @@ internal fun resolveCells(
     derived: Map<HudEntry, GridCell>,
     cols: Int,
     rows: Int,
-    cellHeightPx: (HudEntry) -> Int,
-    rowPitchPx: Int
+    spanOf: (HudEntry) -> GridSpan
 ): List<HudGridItem> {
     val taken = LinkedHashMap<GridCell, MutableList<HudEntry>>()
     val out = LinkedHashMap<HudEntry, GridCell>()
@@ -1342,9 +1357,16 @@ internal fun resolveCells(
     // 同组两颗（钉过格子的 S2-2B 配对）共用一格是合法形态，不让位
     for (e in order) {
         val want = placed[e]?.takeIf { !it.isDefault } ?: continue
-        val blocked = blockingCells(taken, self = e, mates = cellGroupMatesOf(derived, e), cellHeightPx, rowPitchPx)
-        val cell = if (want in blocked)
-            freeCellNear(want, blocked, cols, rows, cellHeightPx(e), rowPitchPx)
+        val mates = cellGroupMatesOf(derived, e)
+        val blocked = blockingCells(taken, self = e, mates = mates, spanOf)
+        val span = spanOf(e)
+        // 合法共格：**显式或推导格相同**的那一对（姿态仪 + 音量表）允许整块重叠着落——
+        // [blockingCells] 对搭档只豁免锚点、把它的块尾仍算占，这里若照整块判据就会把配对甩到第二列
+        val sharesMateCell = mates.any { m ->
+            (placed[m]?.takeIf { !it.isDefault } ?: derived[m]) == want
+        }
+        val cell = if (!sharesMateCell && spannedCells(want, span).any { it in blocked })
+            freeCellNear(want, blocked, cols, rows, span)
         else want
         taken.getOrPut(cell) { mutableListOf() }.add(e)
         out[e] = cell
@@ -1353,13 +1375,18 @@ internal fun resolveCells(
     // 一颗根本没编辑过的条目挤走）
     for (e in order) {
         if (out.containsKey(e)) continue
-        val blocked = blockingCells(taken, self = e, mates = cellGroupMatesOf(derived, e), cellHeightPx, rowPitchPx)
+        val mates = cellGroupMatesOf(derived, e)
+        val blocked = blockingCells(taken, self = e, mates = mates, spanOf)
         val want = derived[e] ?: GridCell(0, 0)
-        // 与第 1 趟逐字同构的"锚点优先"：推导格的锚点没被占 ⇒ 原地落进同一格（同组共格/合对那一支）；
-        // 被占了才进 [freeCellNear] 的整块搜索（那一支照旧拒"块尾压别人锚点"的候选）。
-        // 为什么不能 unconditional 走 freeCellNear：见本函数 KDoc「2026-10-02 补」那一段——
-        // 搭档块的跨度尾在 blocked 里，整块判据会把搭档判成挡路，把配对视成甩去第 2 列
-        val cell = if (want in blocked) freeCellNear(want, blocked, cols, rows, cellHeightPx(e), rowPitchPx) else want
+        val span = spanOf(e)
+        // 与第 1 趟逐字同构：显式或推导格相同 = 合法共格（合对那一支），整块判据对它放行；
+        // 其余颗仍按整块判据（块尾不许压别人锚点），被占了才进 [freeCellNear]。
+        val sharesMateCell = mates.any { m ->
+            (placed[m]?.takeIf { !it.isDefault } ?: derived[m]) == want
+        }
+        val cell = if (!sharesMateCell && spannedCells(want, span).any { it in blocked })
+            freeCellNear(want, blocked, cols, rows, span)
+        else want
         taken.getOrPut(cell) { mutableListOf() }.add(e)
         out[e] = cell
     }
@@ -1397,20 +1424,22 @@ internal fun resolveCells(
  * 实测高量不到（返回 0）那一档跨度按 1 算，与 #74 改前同形；下一帧实测接管（两轮收敛，`dockStripH` 那套手法）。
  */
 fun defaultCellsOf(zone: HudZone, order: List<HudEntry>, plan: HudGridPlan): Map<HudEntry, GridCell> {
-    val rowPitchPx = plan.rowPitchOf(zone)
     var row = 0
     val out = LinkedHashMap<HudEntry, GridCell>()
     for (group in hudRowGroups(zone, order, plan.perRowOf(zone))) {
-        // 一枚格子的内容高 = 格内最高那颗（同组的颗是横着排的，见 [cellContentWidthPx] 的同一条理由）；
-        // GRID 那一支每格只住一颗，取最大值就是它自己，行步进取的是**这一排里最高的那块**
-        val contentPx = group.maxOf { plan.cellHeightOf(it).coerceAtLeast(0) }
-        val span = cellRowSpan(contentPx, rowPitchPx)
+        // 一枚格子的占格 = 格内各颗的并集：宽取和（横向并排）、高取最大（共享一段纵向）
+        val span = combinedGridSpan(group.map(plan.spanOf))
         if (zone.axis == HudAxis.GRID) {
-            group.forEachIndexed { col, entry -> out[entry] = GridCell(col, row) }
+            // 读数块：一行 perRow 颗，每颗从 0 起按**自己的宽**累加列号（数值胶囊 3 格 ⇒ col 0/3/6）
+            var col = 0
+            group.forEach { entry ->
+                out[entry] = GridCell(col, row)
+                col += plan.spanOf(entry).cols
+            }
         } else {
             group.forEach { entry -> out[entry] = GridCell(0, row) }
         }
-        row += span
+        row += span.rows
     }
     return out
 }
@@ -1447,19 +1476,35 @@ fun blockingCells(
     residents: Map<GridCell, Collection<HudEntry>>,
     self: HudEntry?,
     mates: Set<HudEntry>,
-    cellHeightPx: (HudEntry) -> Int,
-    rowPitchPx: Int
+    spanOf: (HudEntry) -> GridSpan
 ): Set<GridCell> {
     val out = mutableSetOf<GridCell>()
     for ((cell, who) in residents) {
         if (cell.isDefault || who.isEmpty()) continue
-        val span = cellRowSpan(who.maxOf { cellHeightPx(it).coerceAtLeast(0) }, rowPitchPx)
+        // 只有自己住在这一格：自己的块不该挡自己的新落点（旧模型 span=1 时这条是空操作）
+        if (self != null && who.all { it == self }) continue
+        val span = combinedGridSpan(who.map(spanOf))
         val blocksAnchor = self == null || who.any { it != self && it !in mates }
         if (blocksAnchor) out += spannedCells(cell, span)
-        else if (span > 1) out += (1 until span).map { GridCell(cell.col, cell.row + it) }
+        else if (span.rows > 1 || span.cols > 1) {
+            // 搭档豁免只豁免**锚点格**：这一块的其余格仍算占，搭档只许落回同一枚格子
+            out += spannedCells(cell, span).filter { it != cell }
+        }
     }
     return out
 }
+
+/** 旧签名（行跨度模型）的过渡重载：**只给旧测试保留**，生产代码一律走 [GridSpan] 版。 */
+@Deprecated("旧行跨度模型；新代码用 GridSpan 重载")
+fun blockingCells(
+    residents: Map<GridCell, Collection<HudEntry>>,
+    self: HudEntry?,
+    mates: Set<HudEntry>,
+    cellHeightPx: (HudEntry) -> Int,
+    rowPitchPx: Int
+): Set<GridCell> = blockingCells(
+    residents, self, mates
+) { entry -> GridSpan(1, cellRowSpan(cellHeightPx(entry), rowPitchPx)) }
 
 /**
  * 一枚格子的**行跨度**（占掉几档）：内容高 ÷ 格距向上取整，至少 1。
@@ -1475,6 +1520,18 @@ fun cellRowSpan(contentHeightPx: Int, rowPitchPx: Int): Int =
 /** 一枚格子连同它的行跨度吃掉的档：`(col,row) .. (col,row+span−1)`；哨兵返回空（没摆过 ⇒ 不占档） */
 fun spannedCells(cell: GridCell, rowSpan: Int): List<GridCell> =
     if (cell.isDefault) emptyList() else (0 until rowSpan.coerceAtLeast(1)).map { GridCell(cell.col, cell.row + it) }
+
+/**
+ * 一枚格子连同它的**宽高占格**吃掉的矩形：`(col..col+w−1) × (row..row+h−1)`；哨兵返回空。
+ *
+ * 用户 2026-11-25 的「可变占格」落点：占用判据从"只有行跨度"升级成"宽高矩形"，
+ * 一颗 3×1 的数值胶囊会同时挡住它右边的两格；一颗 2×3 的姿态仪挡住 2×3 的整块。
+ */
+fun spannedCells(cell: GridCell, span: GridSpan): List<GridCell> =
+    if (cell.isDefault) emptyList()
+    else (0 until span.rows).flatMap { dr ->
+        (0 until span.cols).map { dc -> GridCell(cell.col + dc, cell.row + dr) }
+    }
 
 /**
  * 一帧网格解析要的运行时输入（都来自组合期实测，表本身不该知道它们）。
@@ -1496,15 +1553,22 @@ data class HudGridPlan(
     /** 读数块"一行几颗"那一档（[hudPerRowFor] / [planReadoutRow] 的产物），只作用 [HudZone.READOUT] */
     val readoutPerRow: Int,
     /**
-     * 该容器的**纵向格距**（px）：由胶囊档推出的那一条 [gridRowPitchPx]，与格子里住了谁无关。
+     * 该容器的**格步进**（px）：格边长 + 一道格距，与格子里住了谁无关。
+     * 用户 2026-11-25 定版后格边长 = 胶囊高（[com.wotagei.cam.ui.hudChipHeightDp]），
      * 两枚竖 Dock 与读数块的行距档不同（[com.wotagei.cam.ui.hudGridGap] 两分支），所以按容器取。
      */
     val rowPitchOf: (HudZone) -> Int,
     /**
      * 该条目的**实测高**（px）：由 [com.wotagei.cam.ui.HudEntryGrid] 量出来回报的那份。
-     * 量不到返回 0 ⇒ 那颗这一帧按一档算（下一帧实测接管），坏值（负）按 0 处理。
+     * 量不到返回 0。**定位不再读它**（占格由 [spanOf] 固定），它只给"格内居中/内容是否溢出"这类
+     * 观感判断留一份实测；旧调用点传 `{ 0 }` 也不会改变任何落点。
      */
-    val cellHeightOf: (HudEntry) -> Int
+    val cellHeightOf: (HudEntry) -> Int,
+    /**
+     * 该条目的**固定占格**（用户 2026-11-25）：默认指向 [gridSpanOf]，单测可注入假表。
+     * **无默认值**（#69 铁律）：漏挂的调用点必须编译不过，否则会静默退回"人人 1×1"。
+     */
+    val spanOf: (HudEntry) -> GridSpan
 ) {
     /** 该容器推导默认格子时的分行档：只有读数块吃这个数，其余容器 [hudRowGroups] 不读它 */
     fun perRowOf(zone: HudZone): Int = if (zone == HudZone.READOUT) readoutPerRow else 1
@@ -1564,35 +1628,51 @@ fun gridColFromEndOf(zone: HudZone): Boolean = zone == HudZone.RIGHT
  * 所以"配对块吃三档"那一笔不会在这里变成第二个数（#75 那条"行距与住户无关"照守）。
  * [cellHeightPx] 与 [rowPitchPx] 都是无默认值的必传形参（#69 铁律）：漏挂会静默退回"人人一档"。
  */
-fun reservedGridRowsOf(anchor: GridAnchor, cellHeightPx: (HudEntry) -> Int, rowPitchPx: Int): Int {
+/**
+ * 预留的**行档数**（#80，2026-11-25 占格版）：默认表里 `row + 该格占格高` 的最大值，0 = 不预留。
+ *
+ * 与旧版唯一的区别是"这一格有多高"从 `实测高 ÷ 格距` 换成了**固定占格表**（[gridSpanOf]）——
+ * 于是字体档、文案长度、翻译语种都不再改变预留高度，"拖动根本撑不大"这条判据更硬。
+ * 读数块仍返回 0（透明底板，理由见 [GridAnchor] 文件头：预留高度与"允许往下多摆一档"不能同时成立）。
+ */
+fun reservedGridRowsOf(anchor: GridAnchor, spanOf: (HudEntry) -> GridSpan): Int {
     if (anchor.zone == HudZone.READOUT || anchor.defaultCells.isEmpty()) return 0
-    val heightsByCell = groupDefaultCellHeights(anchor.defaultCells, cellHeightPx)
-    return heightsByCell.maxOf { (cell, heights) ->
-        cell.row.coerceAtLeast(0) + cellRowSpan(heights.max(), rowPitchPx)
+    val byCell = anchor.defaultCells.entries.groupBy({ it.value }, { it.key })
+    return byCell.maxOf { (cell, entries) ->
+        cell.row.coerceAtLeast(0) + combinedGridSpan(entries.map(spanOf)).rows
     }
 }
 
-/** 预留的**列数**（#80）：只对读数块生效（透明底板 ⇒ 预留不花观感钱），其余容器返回 0 = 底板包内容 */
+/**
+ * 预留的**列数**（#80，2026-11-25 占格版）：默认表里 `col + 该格占格宽` 的最大值。
+ *
+ * 旧版只对读数块生效（竖 Dock 返回 0 = 底板包内容）。占格模型下**两枚竖 Dock 也预留**：
+ * 列宽变成固定格宽之后，再让"用户拖出一列"去撑宽底板就会平移所有已落位的颗——
+ * 那正是 #80 拆掉的那条。单列 Dock 的预留就是它的默认宽（2 或 3 格）。
+ */
+fun reservedGridColsOf(anchor: GridAnchor, spanOf: (HudEntry) -> GridSpan): Int {
+    if (anchor.defaultCells.isEmpty()) return 0
+    val byCell = anchor.defaultCells.entries.groupBy({ it.value }, { it.key })
+    return byCell.maxOf { (cell, entries) ->
+        cell.col.coerceAtLeast(0) + combinedGridSpan(entries.map(spanOf)).cols
+    }
+}
+
+/** 旧签名（行跨度模型）的过渡重载：**只给旧测试保留**，生产代码一律走 [GridSpan] 版。 */
+@Deprecated("旧行跨度模型；新代码用 GridSpan 重载")
+fun reservedGridRowsOf(anchor: GridAnchor, cellHeightPx: (HudEntry) -> Int, rowPitchPx: Int): Int {
+    if (anchor.zone == HudZone.READOUT || anchor.defaultCells.isEmpty()) return 0
+    val byCell = anchor.defaultCells.entries.groupBy({ it.value }, { it.key })
+    return byCell.maxOf { (cell, entries) ->
+        cell.row.coerceAtLeast(0) + cellRowSpan(entries.maxOf { cellHeightPx(it) }, rowPitchPx)
+    }
+}
+
+/** 旧签名（只对读数块预留列）的过渡重载：**只给旧测试保留**。 */
+@Deprecated("旧列预留模型；新代码用 GridSpan 重载")
 fun reservedGridColsOf(anchor: GridAnchor): Int =
     if (anchor.zone != HudZone.READOUT || anchor.defaultCells.isEmpty()) 0
     else (anchor.defaultCells.values.maxOfOrNull { it.col.coerceAtLeast(0) } ?: 0) + 1
-
-/** 默认表里每枚格子的住户实测高（预留行档数与预留格长共用的那一份分组，两处不许各数一遍） */
-private fun groupDefaultCellHeights(
-    defaultCells: Map<HudEntry, GridCell>,
-    cellHeightPx: (HudEntry) -> Int
-): Map<GridCell, List<Int>> = defaultCells.entries
-    .groupBy({ it.value }, { cellHeightPx(it.key).coerceAtLeast(0) })
-    .filterValues { it.isNotEmpty() }
-
-/** 默认表里最宽那枚格子的内容宽（px，#80：格长的唯一来源）；量不到宽的颗按 0 算 */
-private fun defaultCellWidthsPx(
-    defaultCells: Map<HudEntry, GridCell>,
-    childWidthOf: (HudEntry) -> Int,
-    gapXPx: Int
-): List<Int> = defaultCells.entries
-    .groupBy({ it.value }, { childWidthOf(it.key).coerceAtLeast(0) })
-    .map { (_, widths) -> cellContentWidthPx(widths, gapXPx) }
 
 /**
  * 松手时"这颗归哪枚容器"（#80 根因 3 的唯一裁决）。
@@ -1705,8 +1785,25 @@ fun cellContentWidthPx(childWidthsPx: List<Int>, gapXPx: Int): Int =
  * 所以两支算式在单列时严格相等，不是巧合。
  */
 fun cellSlotLeftPx(col: Int, pitch: HudSizePx, gridWidthPx: Int, gapXPx: Int, colFromEnd: Boolean): Int =
-    if (colFromEnd) gridWidthPx - (col.coerceAtLeast(0) + 1) * pitch.width + gapXPx
-    else col.coerceAtLeast(0) * pitch.width
+    cellSlotLeftPx(col, 1, pitch, gridWidthPx, gapXPx, colFromEnd)
+
+/**
+ * 多格宽版本的 [cellSlotLeftPx]：贴右缘的容器要按**这一块的总宽**（`spanCols` 格）往里数。
+ *
+ * 单格宽（`spanCols = 1`）时与旧式逐字同值；数值胶囊 3 格宽、配对格 3 格宽都走这一支。
+ */
+fun cellSlotLeftPx(
+    col: Int,
+    spanCols: Int,
+    pitch: HudSizePx,
+    gridWidthPx: Int,
+    gapXPx: Int,
+    colFromEnd: Boolean
+): Int = if (colFromEnd) {
+    gridWidthPx - (col.coerceAtLeast(0) + spanCols.coerceAtLeast(1)) * pitch.width + gapXPx
+} else {
+    col.coerceAtLeast(0) * pitch.width
+}
 
 /**
  * 格内各颗相对**网格原点**的左缘（px）：整枚格子在它那一格里居中（窄行居中在宽格里，与今天 `Column`
@@ -1761,6 +1858,61 @@ fun gridPlacementOf(
     items: List<HudGridItem>,
     childSizes: List<HudSizePx>,
     gapPx: HudSizePx,
+    cellPitchPx: Int,
+    anchor: GridAnchor,
+    spanOf: (HudEntry) -> GridSpan
+): GridPlacement {
+    require(items.size == childSizes.size) { "格网测量：颗数与尺寸数不等 ${items.size} vs ${childSizes.size}" }
+    // 2026-11-25 占格模型：格宽 = 格高 = 胶囊高 + 一道格距（[cellPitchPx] 由调用方按容器算），
+    // 不再从"最宽那枚格子的内容宽"反推 ⇒ 字体档、文案长度、语种都动不了列宽。
+    val pitch = HudSizePx(cellPitchPx.coerceAtLeast(1), cellPitchPx.coerceAtLeast(1))
+    val cells = LinkedHashMap<GridCell, MutableList<Int>>()
+    items.forEachIndexed { i, item -> cells.getOrPut(item.cell) { mutableListOf() }.add(i) }
+    val cellSpans = cells.mapValues { (_, idx) ->
+        combinedGridSpan(idx.map { spanOf(items[it].entry) })
+    }
+    val usedCols = (cells.keys.maxOfOrNull { it.col.coerceAtLeast(0) + cellSpans.getValue(it).cols } ?: 0)
+    val usedRows = (cells.keys.maxOfOrNull { it.row.coerceAtLeast(0) + cellSpans.getValue(it).rows } ?: 0)
+    // 档数取默认表的预留（#80）：底板于是"最多就默认那么大"，拖动撑不大自然就平移不了别人
+    val cols = maxOf(usedCols, reservedGridColsOf(anchor, spanOf)).coerceAtLeast(1)
+    val rows = maxOf(usedRows, reservedGridRowsOf(anchor, spanOf)).coerceAtLeast(1)
+    val size = gridSizePx(cols, rows, pitch, gapPx)
+    val colFromEnd = gridColFromEndOf(anchor.zone)
+    val offsets = Array(items.size) { HudPointPx(0, 0) }
+    cells.forEach { (cell, idx) ->
+        val span = cellSpans.getValue(cell)
+        val blockLeft = cellSlotLeftPx(cell.col, span.cols, pitch, size.width, gapPx.width, colFromEnd)
+        val blockTop = cell.row.coerceAtLeast(0) * pitch.height
+        val blockW = span.cols * pitch.width - gapPx.width
+        val blockH = span.rows * pitch.height - gapPx.height
+        // 格内多颗横排（今天只有配对格）：内容宽 = 各颗宽之和 + 行距，整体在块内居中；
+        // 单颗时就是"内容在 span 块里居中"（窄胶囊居中在 3 格宽的数值格里，观感与改前一致）
+        val childWidths = idx.map { childSizes[it].width }
+        val content = cellContentWidthPx(childWidths, gapPx.width)
+        var x = blockLeft + (blockW - content) / 2
+        idx.forEachIndexed { _, childIndex ->
+            val cs = childSizes[childIndex]
+            offsets[childIndex] = HudPointPx(
+                x = x,
+                y = blockTop + (blockH - cs.height) / 2
+            )
+            x += cs.width + gapPx.width
+        }
+    }
+    return GridPlacement(pitch = pitch, size = size, offsets = offsets.toList())
+}
+
+/**
+ * 旧签名（内容宽定列长 + 行跨度）的过渡重载：**只给旧测试保留**，生产代码一律走 [GridSpan] 版。
+ *
+ * 它把 2026-11-25 之前那套"格长 = 最宽那枚格子的内容宽 + gap、高条目吃行跨度"的算式原样留着，
+ * 只为让 #74/#75 那批逐颗点名坐标的用例继续能跑；迁完之后随旧用例一起删除。
+ */
+@Deprecated("旧列宽/行跨度模型；新代码用 GridSpan 重载")
+fun gridPlacementOf(
+    items: List<HudGridItem>,
+    childSizes: List<HudSizePx>,
+    gapPx: HudSizePx,
     rowPitchPx: Int,
     anchor: GridAnchor
 ): GridPlacement {
@@ -1774,21 +1926,19 @@ fun gridPlacementOf(
     val cells = LinkedHashMap<GridCell, MutableList<Int>>()
     items.forEachIndexed { i, item -> cells.getOrPut(item.cell) { mutableListOf() }.add(i) }
     val cellWidths = cells.map { (_, idx) -> cellContentWidthPx(idx.map { childSizes[it].width }, gapPx.width) }
-    // 格长的宽度那一轴取**默认分组**里最宽那枚格子（#80）：渲染分组永远不宽过它（跨组不许共格，
-    // 判据在 [blockingCells]），所以 `maxOf` 只兜"默认表还没量到"与手改 prefs 造出的坏数据两档
-    val defaultWidths = defaultCellWidthsPx(anchor.defaultCells, { widthOf[it] ?: 0 }, gapPx.width)
+    val defaultWidths = anchor.defaultCells.entries
+        .groupBy({ it.value }, { widthOf[it.key] ?: 0 })
+        .map { (_, widths) -> cellContentWidthPx(widths, gapPx.width) }
     val pitch = gridPitchPx(
         maxCellWidthPx = maxOf(defaultWidths.maxOrNull() ?: 0, cellWidths.maxOrNull() ?: 0),
         rowPitchPx = rowPitchPx,
         gapXPx = gapPx.width
     )
-    // 每枚格子的行跨度：格内最高那颗 ÷ 格距（同组的颗是横着排的，所以取最大值就是这枚格子的高）
     val spans = cells.mapValues { (_, idx) -> cellRowSpan(idx.maxOf { childSizes[it].height }, pitch.height) }
     val usedCols = (items.maxOfOrNull { it.cell.col.coerceAtLeast(0) } ?: -1) + 1
     val usedRows = (cells.keys.maxOfOrNull { it.row.coerceAtLeast(0) + (spans.getValue(it) - 1) } ?: -1) + 1
-    // 档数取默认表的预留（#80）：底板于是"最多就默认那么大"，拖动撑不大自然就平移不了别人
-    val cols = maxOf(usedCols, reservedGridColsOf(anchor))
-    val rows = maxOf(usedRows, reservedGridRowsOf(anchor, { heightOf[it] ?: 0 }, pitch.height))
+    val cols = maxOf(usedCols, reservedGridColsOf(anchor) { GridSpan.UNIT })
+    val rows = maxOf(usedRows, reservedGridRowsOf(anchor) { GridSpan.UNIT })
     val size = gridSizePx(cols, rows, pitch, gapPx)
     val colFromEnd = gridColFromEndOf(anchor.zone)
     val offsets = Array(items.size) { HudPointPx(0, 0) }
@@ -1799,7 +1949,8 @@ fun gridPlacementOf(
         val span = spans.getValue(cell)
         idx.forEachIndexed { k, childIndex ->
             offsets[childIndex] = HudPointPx(
-                x = lefts[k], y = cellPlaceOffsetPx(cell, pitch, childSizes[childIndex], span).y
+                x = lefts[k],
+                y = cellPlaceOffsetPx(cell, pitch, childSizes[childIndex], span).y
             )
         }
     }
