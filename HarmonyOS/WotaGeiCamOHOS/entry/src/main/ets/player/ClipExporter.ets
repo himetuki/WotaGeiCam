@@ -52,12 +52,15 @@ class PendingFd {
   outFd: number;
   path: string;
   parkedAtMs: number;
+  /** 两套 native 单例各有独立状态；回收时必须查本次导出的那一套。 */
+  scene: boolean;
 
-  constructor(inFd: number, outFd: number, path: string, parkedAtMs: number) {
+  constructor(inFd: number, outFd: number, path: string, parkedAtMs: number, scene: boolean) {
     this.inFd = inFd;
     this.outFd = outFd;
     this.path = path;
     this.parkedAtMs = parkedAtMs;
+    this.scene = scene;
   }
 }
 
@@ -251,7 +254,7 @@ export class ClipExporter {
           }
           // linger 耗尽仍 running:：fd 挂 pendingFds 延迟关闭，输出文件仍按失败 discard
           // （unlink 后 native 继续写已解除链接的 inode，reap close 后空间回收）
-          ClipExporter.parkPendingFds(outFd, inFd, outPath);
+          ClipExporter.parkPendingFds(outFd, inFd, outPath, false);
           outFd = -1;
           inFd = -1;
           status = 'failed:timeout';
@@ -402,7 +405,7 @@ export class ClipExporter {
             status = 'failed:timeout';
             break;
           }
-          ClipExporter.parkPendingFds(outFd, inFd, outPath);
+          ClipExporter.parkPendingFds(outFd, inFd, outPath, true);
           outFd = -1;
           inFd = -1;
           status = 'failed:timeout';
@@ -447,22 +450,29 @@ export class ClipExporter {
   }
 
 
-  /** 取消当前 native 导出（无导出 = no-op；必须在 probe/export 之后加载过桥） */
+  /** 取消当前 native 导出（无导出 = no-op；clip/scene 为独立单例，两个口都要覆盖）。 */
   static cancel(): void {
     const lib: ClipNativeLib | undefined = ClipExporter.lib;
     if (lib === undefined) {
       return;
     }
+    // UI 同时只允许一轮导出；两个 native Cancel 都是置位，下一次 Start 会复位。
+    // 双发避免靠易漂移的 UI 布尔值猜模式，也覆盖 aboutToDisappear 的同一出口。
     try {
       lib.cancelClipExport();
     } catch (e) {
     }
+    try {
+      lib.cancelSceneExport();
+    } catch (e) {
+    }
   }
 
-  /** 超时未退场：挂起 fd 不关闭（泄漏登记 Diag.w；native 退场后由 reapPendingFds 关） */
-  private static parkPendingFds(outFd: number, inFd: number, path: string): void {
-    pendingFds.push(new PendingFd(inFd, outFd, path, Date.now()));
-    Diag.w(WOTA_CLIP_TAG, `export timeout: native still running, fds parked for delayed close: ${path}`);
+  /** 超时未退场：挂起 fd 不关闭（native 退场后由 reapPendingFds 按本次模式回收）。 */
+  private static parkPendingFds(outFd: number, inFd: number, path: string, scene: boolean): void {
+    pendingFds.push(new PendingFd(inFd, outFd, path, Date.now(), scene));
+    Diag.w(WOTA_CLIP_TAG,
+      `export timeout: native still running, fds parked for delayed close (scene=${scene}): ${path}`);
   }
 
   /** 挂起 fd 回收：native 已离开 running: 才关（exportClip 入口/轮询双时机调用；空表 no-op） */
@@ -478,7 +488,8 @@ export class ClipExporter {
     for (const p of pendingFds) {
       let running: boolean = true;
       try {
-        running = lib.getClipExportStatus().indexOf('running:') === 0;
+        const status: string = p.scene ? lib.getSceneExportStatus() : lib.getClipExportStatus();
+        running = status.indexOf('running:') === 0;
       } catch (e) {
         running = true; // 状态不可得：保守保留，等下一轮
       }

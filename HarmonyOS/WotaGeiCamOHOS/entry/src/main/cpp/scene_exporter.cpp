@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -36,6 +37,10 @@ constexpr float kSceneSigmaR = 0.08f;
 /** 可分离高斯权重：与霜链/Glow 链同一份表（gl_render.cpp kFrostWeights 逐值同源） */
 constexpr int kSceneWeightCount = 4;
 const float kSceneWeights[kSceneWeightCount] = {0.17524f, 0.16577f, 0.14032f, 0.10629f};
+
+/** native 句柄统一 RAII：成功、取消与任意早期失败返回都走同一析构面。 */
+template <typename T>
+using NativeHandle = std::unique_ptr<T, void (*)(T*)>;
 /** Glow 亮部提取的降采样档（离线恒 2 = 半 RT；上游实时链按负载分档、导出不追实时负载） */
 constexpr int kGlowDown = 2;
 
@@ -716,6 +721,11 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
         fail("source");
         return;
     }
+    NativeHandle<OH_AVSource> sourceGuard(source, [](OH_AVSource* p) {
+        if (p != nullptr) {
+            OH_AVSource_Destroy(p);
+        }
+    });
     OH_AVFormat* sourceFormat = OH_AVSource_GetSourceFormat(source);
     int32_t sourceRotation = 0;
     bool sourceRotationPresent = false;
@@ -727,9 +737,14 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
     OH_AVDemuxer* demuxer = OH_AVDemuxer_CreateWithSource(source);
     if (demuxer == nullptr) {
         fail("source");
-        OH_AVSource_Destroy(source);
         return;
     }
+    // 构造顺序在 sourceGuard 之后 ⇒ 析构时 demuxer 先于 source 销毁。
+    NativeHandle<OH_AVDemuxer> demuxerGuard(demuxer, [](OH_AVDemuxer* p) {
+        if (p != nullptr) {
+            OH_AVDemuxer_Destroy(p);
+        }
+    });
     int32_t videoTrack = -1;
     int32_t srcW = 0;
     int32_t srcH = 0;
@@ -766,7 +781,6 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
     }
     if (videoTrack < 0 || srcW <= 0 || srcH <= 0) {
         fail("no-video");
-        OH_AVSource_Destroy(source);
         return;
     }
     int32_t audioTrack = -1;
@@ -775,7 +789,6 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
     }
     if (OH_AVDemuxer_SelectTrackByID(demuxer, static_cast<uint32_t>(videoTrack)) != AV_ERR_OK) {
         fail("source");
-        OH_AVSource_Destroy(source);
         return;
     }
     if (audioTrack >= 0 &&
@@ -795,7 +808,6 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
     if (!applyGlow && !job.denoiseOn && !applyEcho) {
         // 无效果时后渲染与无损结果一致：上游 ba9f0f4「置灰而不是偷偷降级」的防御纵深
         fail("no-effect");
-        OH_AVSource_Destroy(source);
         return;
     }
 
@@ -803,9 +815,13 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
     OH_AVCodec* decoder = OH_VideoDecoder_CreateByMime(videoMime.c_str());
     if (decoder == nullptr) {
         fail("decoder");
-        OH_AVSource_Destroy(source);
         return;
     }
+    NativeHandle<OH_AVCodec> decoderGuard(decoder, [](OH_AVCodec* p) {
+        if (p != nullptr) {
+            OH_VideoDecoder_Destroy(p);
+        }
+    });
     OH_AVFormat* decFormat = OH_AVFormat_Create();
     OH_AVFormat_Copy(decFormat, OH_AVSource_GetTrackFormat(source, videoTrack));
     OH_AVFormat_SetIntValue(decFormat, OH_MD_KEY_ROTATION, 0);
@@ -813,7 +829,6 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
         OH_VideoDecoder_Prepare(decoder) != AV_ERR_OK || OH_VideoDecoder_Start(decoder) != AV_ERR_OK) {
         OH_AVFormat_Destroy(decFormat);
         fail("decoder");
-        OH_AVSource_Destroy(source);
         return;
     }
     OH_AVFormat_Destroy(decFormat);
@@ -822,9 +837,13 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
     OH_AVCodec* encoder = OH_VideoEncoder_CreateByMime(OH_AVCODEC_MIMETYPE_VIDEO_AVC);
     if (encoder == nullptr) {
         fail("encoder");
-        OH_AVSource_Destroy(source);
         return;
     }
+    NativeHandle<OH_AVCodec> encoderGuard(encoder, [](OH_AVCodec* p) {
+        if (p != nullptr) {
+            OH_VideoEncoder_Destroy(p);
+        }
+    });
     OH_AVFormat* encFormat = OH_AVFormat_Create();
     bool encOk = OH_AVFormat_SetIntValue(encFormat, OH_MD_KEY_WIDTH, srcW);
     encOk = OH_AVFormat_SetIntValue(encFormat, OH_MD_KEY_HEIGHT, srcH) && encOk;
@@ -836,7 +855,6 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
         OH_VideoEncoder_Prepare(encoder) != AV_ERR_OK || OH_VideoEncoder_Start(encoder) != AV_ERR_OK) {
         OH_AVFormat_Destroy(encFormat);
         fail("encoder");
-        OH_AVSource_Destroy(source);
         return;
     }
     OH_AVFormat_Destroy(encFormat);
@@ -845,17 +863,30 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
     OH_AVMuxer* muxer = OH_AVMuxer_Create(job.outFd, AV_OUTPUT_FORMAT_MPEG_4);
     if (muxer == nullptr) {
         fail("muxer");
-        OH_AVSource_Destroy(source);
         return;
     }
+    NativeHandle<OH_AVMuxer> muxerGuard(muxer, [](OH_AVMuxer* p) {
+        if (p != nullptr) {
+            OH_AVMuxer_Destroy(p);
+        }
+    });
     // 旋转只写一次（56631bc）：源容器级优先、视频轨兜底、归一 90° 象限
     const int32_t rotation = NormalizeQuarter(sourceRotationPresent ? sourceRotation : trackRotation);
 
     OH_AVBuffer* videoBuf = OH_AVBuffer_Create(16 * 1024 * 1024);
     OH_AVBuffer* audioBuf = audioTrack >= 0 ? OH_AVBuffer_Create(256 * 1024) : nullptr;
+    NativeHandle<OH_AVBuffer> videoBufGuard(videoBuf, [](OH_AVBuffer* p) {
+        if (p != nullptr) {
+            OH_AVBuffer_Destroy(p);
+        }
+    });
+    NativeHandle<OH_AVBuffer> audioBufGuard(audioBuf, [](OH_AVBuffer* p) {
+        if (p != nullptr) {
+            OH_AVBuffer_Destroy(p);
+        }
+    });
     if (videoBuf == nullptr || (audioTrack >= 0 && audioBuf == nullptr)) {
         fail("buffer");
-        OH_AVSource_Destroy(source);
         return;
     }
 
@@ -1175,27 +1206,24 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
         error = drainEncoder(true);
     }
 
-    if (muxer != nullptr) {
-        if (muxStarted) {
-            OH_AVMuxer_Stop(muxer); // best-effort 封口
-        }
-        OH_AVMuxer_Destroy(muxer);
+    // 正常/取消/处理失败在这里 Stop；所有 Destroy 均由上方 NativeHandle 在任意 return/收尾时执行。
+    if (muxer != nullptr && muxStarted) {
+        OH_AVMuxer_Stop(muxer); // best-effort 封口
     }
     if (encoder != nullptr) {
         OH_VideoEncoder_Stop(encoder);
-        OH_VideoEncoder_Destroy(encoder);
     }
     if (decoder != nullptr) {
         OH_VideoDecoder_Stop(decoder);
-        OH_VideoDecoder_Destroy(decoder);
     }
-    if (videoBuf != nullptr) {
-        OH_AVBuffer_Destroy(videoBuf);
-    }
-    if (audioBuf != nullptr) {
-        OH_AVBuffer_Destroy(audioBuf);
-    }
-    OH_AVSource_Destroy(source);
+    // 终态发布前完成资源退场：ArkTS 看见 done/failed/cancel 后即可关 fd，不能与本块析构竞跑。
+    videoBufGuard.reset();
+    audioBufGuard.reset();
+    muxerGuard.reset();
+    encoderGuard.reset();
+    decoderGuard.reset();
+    demuxerGuard.reset();
+    sourceGuard.reset();
 
     impl.running.store(false);
     if (wasCancelled) {

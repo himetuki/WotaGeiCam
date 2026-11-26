@@ -184,8 +184,8 @@ export function getArcEffectiveMode(): number {
 // ---------------------------------------------------------------- T20 A/B 无损剪辑导出
 
 export function startClipExport(inFd: number, inSize: number, outFd: number, startMs: number,
-  endMs: number, audioOrdinal: number): string {
-  return glLib.startClipExport(inFd, inSize, outFd, startMs, endMs, audioOrdinal);
+  endMs: number, audioOrdinal: number, audioShiftUs: number = 0): string {
+  return glLib.startClipExport(inFd, inSize, outFd, startMs, endMs, audioOrdinal, audioShiftUs);
 }
 
 export function getClipExportStatus(): string {
@@ -194,6 +194,21 @@ export function getClipExportStatus(): string {
 
 export function cancelClipExport(): void {
   glLib.cancelClipExport();
+}
+
+// 后渲染与无损剪辑是两个独立 native 单例；三口必须在桥里真实导出，不能只靠调用方的类型强转。
+export function startSceneExport(inFd: number, inSize: number, outFd: number, startMs: number,
+  endMs: number, audioOrdinal: number, glowSpec: string, echoSpec: string, denoiseOn: number): string {
+  return glLib.startSceneExport(inFd, inSize, outFd, startMs, endMs, audioOrdinal,
+    glowSpec, echoSpec, denoiseOn);
+}
+
+export function getSceneExportStatus(): string {
+  return glLib.getSceneExportStatus();
+}
+
+export function cancelSceneExport(): void {
+  glLib.cancelSceneExport();
 }
 
 export function probeClipTracks(inFd: number, inSize: number): string {
@@ -208,9 +223,9 @@ export function probeArcRepairSource(inFd: number, inSize: number): string {
 
 export function startArcRepair(inFd: number, inSize: number, outFd: number, dstFps: number,
   bitrate: number, deadband: number, srcNum: number, srcDen: number, srcFrames: number,
-  dstFrames: number, rotation: number, durationMs: number): string {
+  dstFrames: number, rotation: number, durationMs: number, capOffsetMs: number = 0): string {
   return glLib.startArcRepair(inFd, inSize, outFd, dstFps, bitrate, deadband, srcNum, srcDen,
-    srcFrames, dstFrames, rotation, durationMs);
+    srcFrames, dstFrames, rotation, durationMs, capOffsetMs);
 }
 
 export function getArcRepairStatus(): string {
