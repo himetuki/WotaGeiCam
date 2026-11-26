@@ -60,7 +60,7 @@ import { Diag } from '../diag/Diag';
 import { camera } from '@kit.CameraKit';
 import { GlCameraEngine, GlLensInfo } from '../camera/GlCameraEngine';
 import { GlRecordLib, GlRecorder } from '../camera/GlRecorder';
-import { requestCameraPermission } from '../camera/PermGate';
+import { RecordPermResult, requestCameraPermission, requestRecordPermissions } from '../camera/PermGate';
 import { CurveStack } from '../core/CurveModel';
 import { ContentPoint, PreviewBox, PreviewFit } from '../core/PreviewFit';
 import { AeMode, AfMode, ArcMergeDeadband, CamPill, CamPills, Flash, FrameEffect, HudItem, HudItems, Size, Stabilize, WotaTiers, segmentCapApproached } from '../core/Constants';
@@ -572,6 +572,8 @@ struct CameraPage {
   private disposed: boolean = false;
   /** 页面可见性：隐藏后 async 设置/权限/起镜链不得再拉起相机 */
   private pageVisible: boolean = true;
+  /** 起录权限在途：连点不得并发申请/重复起录；与相机权限门分开。 */
+  private recordPermissionRequesting: boolean = false;
   private healthTimer: number = -1;
   private healthStartMs: number = 0;
   private healthAttempts: number = 0;
@@ -2643,7 +2645,7 @@ struct CameraPage {
   }
 
   private toggleRecord(): void {
-    if (this.stopPending) {
+    if (this.stopPending || this.recordPermissionRequesting) {
       return;
     }
     if (this.glFatal !== '') {
@@ -2657,6 +2659,38 @@ struct CameraPage {
     }
     if (this.recorder.isRecording()) {
       this.requestStop();
+      return;
+    }
+    // 只在用户确实要录音时起录前申请；已授权时系统直接返回，不改变后续起录路径。
+    if (!this.recordAudioNow) {
+      this.startRecordAfterPermission(ctx, lib, false, false);
+      return;
+    }
+    this.recordPermissionRequesting = true;
+    this.message = '正在请求麦克风权限…';
+    requestRecordPermissions(ctx).then((perm: RecordPermResult): void => {
+      this.recordPermissionRequesting = false;
+      if (this.disposed || !this.pageVisible) {
+        return;
+      }
+      if (!perm.camera) {
+        this.permissionGranted = false;
+        this.message = '相机权限被拒绝，无法录制';
+        return;
+      }
+      this.startRecordAfterPermission(ctx, lib, true, perm.mic);
+    }).catch((e: Object): void => {
+      this.recordPermissionRequesting = false;
+      if (!this.disposed && this.pageVisible) {
+        this.message = `录制权限请求失败: ${e}`;
+      }
+    });
+  }
+
+  /** 权限返回后的真正起录口：异步等待期间的状态全部重验，拒绝 MIC 时明确降级提示。 */
+  private startRecordAfterPermission(ctx: common.Context, lib: GlLibApi,
+    audioRequested: boolean, micGranted: boolean): void {
+    if (this.disposed || !this.pageVisible || this.stopPending || this.recorder.isRecording()) {
       return;
     }
     if (this.lastStopAtMs > 0 && Date.now() - this.lastStopAtMs < START_COOLDOWN_MS) {
@@ -2679,7 +2713,7 @@ struct CameraPage {
     const arcMode: number = fps < 30 ? this.settings.arcMode : 0;
     this.applyParamsBeforeRecord(); // T21：起录前把参数总线快照下发一遍（failed 项 Diag.w）
     const error: string = this.recorder.start(ctx, lib, w, h, fps, bitrate, arcMode, fps,
-      ArcMergeDeadband.deadband);
+      ArcMergeDeadband.deadband, micGranted);
     if (error !== '') {
       this.message = `录制启动失败: ${error}`;
       return;
@@ -2697,7 +2731,8 @@ struct CameraPage {
     this.lastStopAtMs = 0;
     this.recordStartedAtMs = Date.now();
     this.elapsedMs = 0;
-    this.message = `录制中 ${w}x${h}@${fps} arc=${arcMode === 0 ? 'off' : (arcMode === 1 ? 'mend' : 'drop')}`;
+    const audioNote: string = audioRequested && !micGranted ? '；无麦克风权限，本次仅录视频' : '';
+    this.message = `录制中 ${w}x${h}@${fps} arc=${arcMode === 0 ? 'off' : (arcMode === 1 ? 'mend' : 'drop')}${audioNote}`;
     this.startRecordMonitor();
     this.startAutoStopMonitor(ctx);
     this.healthAttempts = 0;

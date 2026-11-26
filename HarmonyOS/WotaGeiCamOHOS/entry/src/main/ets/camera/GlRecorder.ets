@@ -199,7 +199,8 @@ export class GlRecorder {
   private sessionError: string = '';
 
   start(ctx: common.Context, lib: GlRecordLib, width: number, height: number, fps: number,
-    bitrate: number, arcMode: number, arcDstFps: number, deadband: number): string {
+    bitrate: number, arcMode: number, arcDstFps: number, deadband: number,
+    microphoneGranted: boolean = true): string {
     if (this.fd >= 0) {
       return 'busy';
     }
@@ -226,10 +227,9 @@ export class GlRecorder {
       this.clearSession();
       return detail;
     }
-    // 音轨（2026-11-02）：MIC 采集 → native AAC/muxer；失败静默只记 W（视频照录，
-    // 与上游「内录/蓝牙未就绪降级为无音轨」同姿态——绝不阻塞录制）。
-    // 开关 = 设置页「麦克风录音」（默认开）；现读 prefs（录制动作完成点，成本可忽略）
-    if (AudioSourceStore.readEnabled(ctx)) {
+    // 音轨：设置开启且正式页已返回 MIC 授权才启动采集。拒绝时由页面明确提示视频-only，
+    // 这里不再制造一次注定失败的 AudioCapturer create/start。
+    if (microphoneGranted && AudioSourceStore.readEnabled(ctx)) {
       RecordAudioTap.start();
     }
     return '';
