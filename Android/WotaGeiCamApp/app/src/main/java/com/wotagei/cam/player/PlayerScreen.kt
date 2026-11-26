@@ -106,6 +106,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -1208,19 +1211,19 @@ internal fun AbRow(
             .wotaCard(WotaShape.medium)
             .padding(horizontal = 3.dp, vertical = 1.dp)
     ) {
-        AbPill(stringResource(R.string.player_ab_a), ab.aMs >= 0) {
+        AbPill("A", stringResource(R.string.player_ab_a), ab.aMs >= 0) {
             Diag.i(TAG_UI, "AB onClick=markA active=${ab.aMs >= 0}")
             onA()
         }
-        AbPill(stringResource(R.string.player_ab_b), ab.bMs >= 0) {
+        AbPill("B", stringResource(R.string.player_ab_b), ab.bMs >= 0) {
             Diag.i(TAG_UI, "AB onClick=markB active=${ab.bMs >= 0}")
             onB()
         }
-        AbPill(stringResource(R.string.player_ab_loop), ab.loopEnabled) {
+        AbPill("LOOP", stringResource(R.string.player_ab_loop), ab.loopEnabled) {
             Diag.i(TAG_UI, "AB onClick=toggleLoop active=${ab.loopEnabled}")
             onLoop()
         }
-        AbPill(stringResource(R.string.player_ab_clear), false) {
+        AbPill("CLEAR", stringResource(R.string.player_ab_clear), false) {
             Diag.i(TAG_UI, "AB onClick=clear active=false")
             onClear()
         }
@@ -1233,7 +1236,7 @@ internal fun AbRow(
  * 白字对 #007DFF(accent) 只有 3.91:1 不过 AA 正文，对 #0A59F7 5.55:1 过）。
  */
 @Composable
-private fun AbPill(label: String, active: Boolean, onClick: () -> Unit) {
+private fun AbPill(diagLabel: String, label: String, active: Boolean, onClick: () -> Unit) {
     Text(
         text = label,
         // 正文不写死字号，字号一律由 MaterialTheme.typography 给
@@ -1247,6 +1250,29 @@ private fun AbPill(label: String, active: Boolean, onClick: () -> Unit) {
             .background(if (active) WotaColor.accentSurface else ComposeColor.Transparent, WotaShape.pill)
             .clickable(onClick = onClick)
             .padding(horizontal = 7.dp, vertical = 3.dp)
+            // 只追加在既有点击/内边距之后：不改原命中与布局层级，只读取本节点最终布局窗口矩形。
+            .onGloballyPositioned { coords ->
+                val window = coords.positionInWindow()
+                val bounds = coords.boundsInWindow()
+                Diag.i(TAG_UI, "AB hitDiag label=$diagLabel layoutSize=${coords.size.width}x${coords.size.height} layoutLeft=${window.x} layoutTop=${window.y} layoutRight=${window.x + coords.size.width} layoutBottom=${window.y + coords.size.height} windowLeft=${bounds.left} windowTop=${bounds.top} windowRight=${bounds.right} windowBottom=${bounds.bottom}")
+            }
+            // 只读观察 Initial/Final 两趟消费状态，不 consume、不判定命中、不改事件；clickable 仍是唯一手势处理者。
+            .pointerInput(diagLabel) {
+                awaitEachGesture {
+                    val down = awaitPointerEvent(PointerEventPass.Initial)
+                    val downChange = down.changes.firstOrNull { it.pressed } ?: return@awaitEachGesture
+                    Diag.i(TAG_UI, "AB pointer label=$diagLabel pass=Initial type=down localX=${downChange.position.x} localY=${downChange.position.y} consumed=${downChange.isConsumed}")
+                    var upLogged = false
+                    while (!upLogged) {
+                        val event = awaitPointerEvent(PointerEventPass.Final)
+                        event.changes.forEach { change ->
+                            if (change.pressed || upLogged) return@forEach
+                            Diag.i(TAG_UI, "AB pointer label=$diagLabel pass=Final type=up localX=${change.position.x} localY=${change.position.y} consumed=${change.isConsumed}")
+                            upLogged = true
+                        }
+                    }
+                }
+            }
     )
 }
 
