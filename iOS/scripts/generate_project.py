@@ -522,7 +522,7 @@ class Renderer:
             "\t\"@executable_path/Frameworks\",",
             ");",
             "MARKETING_VERSION = 0.0.12;",
-            "PRODUCT_BUNDLE_IDENTIFIER = com.wotagei.cam;",
+            "PRODUCT_BUNDLE_IDENTIFIER = com.wotagei.camios;",
             "PRODUCT_NAME = \"$(TARGET_NAME)\";",
         ]
 

@@ -3,5 +3,5 @@
 // 与 Shared.xcconfig、对应 Toolchain-*.xcconfig 一起 #include。
 WOTA_VARIANT = full
 WOTA_DISPLAY_NAME = WotaGeiCam
-PRODUCT_BUNDLE_IDENTIFIER = com.wotagei.cam
+PRODUCT_BUNDLE_IDENTIFIER = com.wotagei.camios
 SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) WOTA_FULL

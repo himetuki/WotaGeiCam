@@ -385,7 +385,7 @@ def main() -> int:
     for variant_file, token in [("Full.xcconfig", "WOTA_FULL"), ("Lite.xcconfig", "WOTA_LITE")]:
         text = (IOS_ROOT / "Config" / variant_file).read_text(encoding="utf-8")
         check(token in text, f"{variant_file} 缺编译条件 {token}")
-        check("PRODUCT_BUNDLE_IDENTIFIER = com.wotagei.cam" in text, f"{variant_file} 未使用相同 Bundle ID")
+        check("PRODUCT_BUNDLE_IDENTIFIER = com.wotagei.camios" in text, f"{variant_file} 未使用相同 Bundle ID")
 
     # pbxproj：经典格式（不得再用 Xcode 16 同步目录）+ 源码引用完整。
     if PROJECT.is_file():

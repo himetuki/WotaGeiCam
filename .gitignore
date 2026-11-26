@@ -97,3 +97,6 @@ desktop.ini
 /.*.json
 logs/
 .reme/
+.sift/
+/knowledge/
+/.siftignore

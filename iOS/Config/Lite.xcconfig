@@ -4,5 +4,5 @@
 // 当前骨架没有 AI 站位功能，两变体行为一致，只通过 WOTA_LITE / WOTA_VARIANT 提供后续分流入口。
 WOTA_VARIANT = lite
 WOTA_DISPLAY_NAME = WotaGeiCam
-PRODUCT_BUNDLE_IDENTIFIER = com.wotagei.cam
+PRODUCT_BUNDLE_IDENTIFIER = com.wotagei.camios
 SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) WOTA_LITE
