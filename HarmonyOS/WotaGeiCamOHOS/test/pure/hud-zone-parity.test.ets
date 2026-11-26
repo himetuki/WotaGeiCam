@@ -108,12 +108,15 @@ test('读数块_planReadoutRow唯一裁决_baseline传外部下边距', () => {
   assertTrue(cam.indexOf('this.hudReadoutCount() > 0') >= 0, '读数条目 0 时整块不渲染');
 });
 
-test('伴随带_残影降噪码率顺序与三档退让', () => {
+test('伴随带_通用换区模型与码率尾槽_三档退让', () => {
   const cam: string = sourceText('entry/src/main/ets/pages/Camera.ets');
   const body: string = sliceBetween(cam, 'private hudBandModels(', 'private hudLensMain(');
-  const echo: number = body.indexOf('if (pill === CamPill.ECHO || pill === CamPill.DENOISE)');
+  const loop: number = body.indexOf('for (const entry of this.hudZoneEntries(HudZone.BOTTOM))');
   const bitrate: number = body.indexOf("this.hudBitrateText(), '码率'");
-  assertTrue(echo >= 0 && bitrate > echo, '顺序 = ECHO → DENOISE → BITRATE（底栏左外侧）');
+  assertTrue(loop >= 0 && bitrate > loop, '默认顺序仍由 BOTTOM 表给出，码率固定追加在尾部');
+  assertTrue(body.indexOf('entry.pill === CamPill.LENS') >= 0, '镜头固定槽不重复渲染');
+  assertTrue(body.indexOf('const model: HudChipModel | undefined = this.hudEntryModel(entry)') >= 0,
+    '读数移到 BOTTOM 后也必须生成模型，不能因 pill undefined 被跳过');
   assertTrue(cam.indexOf('const wanted: number = dockLeft - Hzt.BAND_GAP - this.hudBandW;') >= 0,
     '伴随带贴 Dock 左缘外 8dp');
   assertTrue(cam.indexOf('return wanted >= Hzt.EDGE_PAD + this.safeLeft ? wanted : Hzt.EDGE_PAD + this.safeLeft;') >= 0,
@@ -142,11 +145,28 @@ test('底栏结构_缩略图快门镜头三槽', () => {
   assertTrue(bottom.indexOf('hud_board_bottom') >= 0, '底栏底板 id 在册（毛玻璃底板量框）');
 });
 
-test('特殊件_水平仪音量同格_音频在右Dock', () => {
+test('特殊件_水平仪音量同格才合并_音频在右Dock', () => {
   const cam: string = sourceText('entry/src/main/ets/pages/Camera.ets');
-  const body: string = sliceBetween(cam, 'private hudRightDockModels(', 'private hudReadoutRows(');
+  const body: string = sliceBetween(cam, 'private hudRightDockModels(', 'private hudReadoutModels(');
+  assertTrue(body.indexOf('rightDockPacksLevelAndVolumeCells(items)') >= 0,
+    '配对必须同时看实际格子，不能只看相邻顺序');
   assertTrue(body.indexOf("new HudChipModel(levelId, '水平仪', '', false,") >= 0 &&
-    body.indexOf("'levelvolume'") >= 0, '水平仪+音量并排一格');
+    body.indexOf("'levelvolume'") >= 0, '默认共格时仍并排');
   assertTrue(cam.indexOf("if (pill === CamPill.BT) {") >= 0, '音频胶囊点按面板在册');
   assertTrue(cam.indexOf('pages/BtPanel') >= 0, '音频面板路由在册');
+});
+
+test('换区入口不再按原命名空间过滤_左Dock右Dock读数块均有通用模型', () => {
+  const cam: string = sourceText('entry/src/main/ets/pages/Camera.ets');
+  for (const fn of ['hudLeftDockModels', 'hudRightDockModels', 'hudReadoutModels']) {
+    const start: number = cam.indexOf(`private ${fn}(`);
+    const end: number = cam.indexOf('private ', start + 10);
+    assertTrue(start >= 0 && end > start, `${fn} 可定位`);
+    assertTrue(cam.substring(start, end).indexOf('this.hudEntryModel(') >= 0,
+      `${fn} 必须接受换区后的 pill/item，不得静默吞掉`);
+  }
+  const helper: string = sliceBetween(cam, 'private hudEntryModel(', 'private hudLeftDockModels(');
+  assertTrue(helper.indexOf('this.hudReadoutModel(item)') >= 0 &&
+    helper.indexOf('this.hudPillModel(pill)') >= 0, '通用模型必须同时覆盖两种 HudEntry');
+  assertTrue(helper.indexOf('item === HudItem.BITRATE ? undefined') >= 0, '码率固定尾槽不重复');
 });

@@ -2796,7 +2796,7 @@ export function rightDockPacksLevelAndVolume(order: Array<HudEntry>): boolean {
   const volumeId: string = HudEntry.ofPill(CamPill.VOLUME).id;
   let level: number = -1;
   let volume: number = -1;
-  for (let i = 0; i < order.length; i++) {
+  for (let i: number = 0; i < order.length; i++) {
     if (level < 0 && order[i].id === levelId) {
       level = i;
     }
@@ -2805,4 +2805,27 @@ export function rightDockPacksLevelAndVolume(order: Array<HudEntry>): boolean {
     }
   }
   return level >= 0 && volume >= 0 && Math.abs(level - volume) === 1;
+}
+
+/**
+ * 渲染层的配对判据：默认分组只说明“可以共格”，真正并排还必须看本帧解析后的实际格子。
+ * 用户把其中一颗拖走后，顺序通常仍相邻；只看顺序会把另一颗 consumed 掉，形成拆对后消失。
+ */
+export function rightDockPacksLevelAndVolumeCells(items: Array<HudGridItem>): boolean {
+  const order: Array<HudEntry> = items.map((item: HudGridItem): HudEntry => item.entry);
+  if (!rightDockPacksLevelAndVolume(order)) {
+    return false;
+  }
+  let level: GridCell | undefined = undefined;
+  let volume: GridCell | undefined = undefined;
+  const levelId: string = HudEntry.ofPill(CamPill.LEVEL).id;
+  const volumeId: string = HudEntry.ofPill(CamPill.VOLUME).id;
+  for (const item of items) {
+    if (item.entry.id === levelId) {
+      level = item.cell;
+    } else if (item.entry.id === volumeId) {
+      volume = item.cell;
+    }
+  }
+  return level !== undefined && volume !== undefined && level.equals(volume);
 }

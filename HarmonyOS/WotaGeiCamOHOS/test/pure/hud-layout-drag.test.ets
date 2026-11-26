@@ -21,6 +21,7 @@ import {
   HudAxis,
   HudEntry,
   HudGridPlan,
+  HudGridItem,
   HudLayoutTable,
   HudPointDp,
   HudRectDp,
@@ -36,6 +37,7 @@ import {
   hudGridGapDp,
   hudRowGroups,
   rightDockPacksLevelAndVolume,
+  rightDockPacksLevelAndVolumeCells,
   spannedCells
 } from '../../entry/src/main/ets/core/HudLayout';
 
@@ -213,6 +215,25 @@ test('右Dock只在姿态仪与音量表相邻时并排', () => {
     .orderOf(HudZone.RIGHT);
   assertEq('P1,P0', idsOf(hudRowGroups(HudZone.RIGHT, swapped, 1)[0]));
   assertTrue(rightDockPacksLevelAndVolume(swapped));
+});
+
+test('右Dock拆对后渲染判据必须同时看顺序与实际格子', () => {
+  const def: HudLayoutTable = HudLayoutTable.default();
+  assertTrue(rightDockPacksLevelAndVolumeCells(def.gridItems(HudZone.RIGHT, PLAN_ALL)),
+    '默认共格时必须并排');
+  const split: HudLayoutTable = def.placeEntryAt(
+    e(CamPill.VOLUME), HudZone.RIGHT, 1, new GridCell(0, 7), PLAN_ALL);
+  const items = split.gridItems(HudZone.RIGHT, PLAN_ALL);
+  assertTrue(rightDockPacksLevelAndVolume(split.orderOf(HudZone.RIGHT)),
+    '拖走后默认顺序仍相邻：旧判据正是在这里误合并');
+  const level = items.find((item: HudGridItem): boolean => item.entry.id === e(CamPill.LEVEL).id);
+  const volume = items.find((item: HudGridItem): boolean => item.entry.id === e(CamPill.VOLUME).id);
+  assertTrue(level !== undefined && volume !== undefined, '两颗都仍在渲染清单');
+  if (level !== undefined && volume !== undefined) {
+    assertFalse(level.cell.equals(volume.cell), '铺底必须真的拆到不同格');
+  }
+  assertFalse(rightDockPacksLevelAndVolumeCells(items),
+    '实际格子不同就不得再 consumed 其中一颗');
 });
 
 test('分行不丢不重不换序_五枚容器逐条查', () => {

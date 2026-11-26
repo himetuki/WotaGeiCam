@@ -97,7 +97,7 @@ import { RefLine, RefLineEntry, RefLineType } from '../core/RefLine';
 import { HUD_ROW_GAP_DP, hudPerRowFor, hudRoomDp } from '../core/HudMetrics';
 import {
   GridSpan, HudEntry, HudGridItem, HudGridPlan, HudLayoutTable, HudZone, ReadoutRowPlan,
-  gridSpanOf, hudGridRowPitchPx, hudRowGroups, planReadoutRow
+  gridSpanOf, hudGridRowPitchPx, hudRowGroups, planReadoutRow, rightDockPacksLevelAndVolumeCells
 } from '../core/HudLayout';
 import { capacityTierText, freeSpaceShort, recordRemainSecOf, recordRemainText, sizePillText, sizeTierShort, zoomPillText } from '../core/HudPillText';
 import { UserSettings } from '../core/UserSettings';
@@ -3473,20 +3473,30 @@ struct CameraPage {
     return new HudChipModel(id, this.hudBitrateText(), '码率', false, started, true);
   }
 
+  /** 条目换区后仍按真实身份生成模型；码率例外固定在底栏伴随带，不进网格重复渲染。 */
+  private hudEntryModel(entry: HudEntry): HudChipModel | undefined {
+    const item: HudItem | undefined = entry.item;
+    if (item !== undefined) {
+      return item === HudItem.BITRATE ? undefined : this.hudReadoutModel(item);
+    }
+    const pill: CamPill | undefined = entry.pill;
+    return pill === undefined ? undefined : this.hudPillModel(pill);
+  }
+
   private hudLeftDockModels(): Array<HudChipModel> {
     const out: Array<HudChipModel> = [];
     for (const item of this.hudZoneGridItems(HudZone.LEFT)) {
-      const pill: CamPill | undefined = item.entry.pill;
-      if (pill !== undefined) {
+      const model: HudChipModel | undefined = this.hudEntryModel(item.entry);
+      if (model !== undefined) {
         const span: GridSpan = gridSpanOf(item.entry);
-        out.push(this.hudPillModel(pill).withCell(item.cell.col, item.cell.row, span.cols, span.rows));
+        out.push(model.withCell(item.cell.col, item.cell.row, span.cols, span.rows));
       }
     }
     return out;
   }
 
   /**
-   * 右竖 Dock：水平仪与音量表**相邻时并成一格横排**（上游 S2-2B 规则，`rightDockPacksLevelAndVolume`）。
+   * 右竖 Dock：水平仪与音量表**顺序相邻且实际同格**才并成一格横排；拖开后各自独立渲染。
    * 并排时合成一枚 `levelvolume` 特殊件（id 用 LEVEL 的条目 id，两者都没有弹层锚点需求）。
    * 2026-11-25：格子来自 `gridItems`，合并件用配对块的 3×3 占格。
    */
@@ -3494,15 +3504,7 @@ struct CameraPage {
     const items: Array<HudGridItem> = this.hudZoneGridItems(HudZone.RIGHT);
     const levelId: string = this.pillIdOf(CamPill.LEVEL);
     const volumeId: string = this.pillIdOf(CamPill.VOLUME);
-    let packed: boolean = false;
-    for (let i: number = 0; i + 1 < items.length; i++) {
-      const a: string = items[i].entry.id;
-      const b: string = items[i + 1].entry.id;
-      if ((a === levelId && b === volumeId) || (a === volumeId && b === levelId)) {
-        packed = true;
-        break;
-      }
-    }
+    const packed: boolean = rightDockPacksLevelAndVolumeCells(items);
     const out: Array<HudChipModel> = [];
     let consumedLevel: boolean = false;
     let consumedVolume: boolean = false;
@@ -3520,10 +3522,10 @@ struct CameraPage {
           .withCell(item.cell.col, item.cell.row, 3, 3));
         continue;
       }
-      const pill: CamPill | undefined = entry.pill;
-      if (pill !== undefined) {
+      const model: HudChipModel | undefined = this.hudEntryModel(entry);
+      if (model !== undefined) {
         const span: GridSpan = gridSpanOf(entry);
-        out.push(this.hudPillModel(pill).withCell(item.cell.col, item.cell.row, span.cols, span.rows));
+        out.push(model.withCell(item.cell.col, item.cell.row, span.cols, span.rows));
       }
     }
     return out;
@@ -3533,10 +3535,10 @@ struct CameraPage {
   private hudReadoutModels(): Array<HudChipModel> {
     const out: Array<HudChipModel> = [];
     for (const item of this.hudZoneGridItems(HudZone.READOUT)) {
-      const hud: HudItem | undefined = item.entry.item;
-      if (hud !== undefined && hud !== HudItem.BITRATE) {
+      const model: HudChipModel | undefined = this.hudEntryModel(item.entry);
+      if (model !== undefined) {
         const span: GridSpan = gridSpanOf(item.entry);
-        out.push(this.hudReadoutModel(hud).withCell(item.cell.col, item.cell.row, span.cols, span.rows));
+        out.push(model.withCell(item.cell.col, item.cell.row, span.cols, span.rows));
       }
     }
     return out;
@@ -3549,12 +3551,13 @@ struct CameraPage {
   private hudBandModels(): Array<HudChipModel> {
     const out: Array<HudChipModel> = [];
     for (const entry of this.hudZoneEntries(HudZone.BOTTOM)) {
-      const pill: CamPill | undefined = entry.pill;
-      if (pill === undefined || pill === CamPill.LENS) {
+      // LENS 由底栏固定槽渲染；BITRATE 由下方固定读数追加。其余换区条目都必须有模型。
+      if (entry.pill === CamPill.LENS) {
         continue;
       }
-      if (pill === CamPill.ECHO || pill === CamPill.DENOISE) {
-        out.push(this.hudPillModel(pill));
+      const model: HudChipModel | undefined = this.hudEntryModel(entry);
+      if (model !== undefined) {
+        out.push(model);
       }
     }
     if (HudItems.isOn(this.hudItemsMask, HudItem.BITRATE)) {
