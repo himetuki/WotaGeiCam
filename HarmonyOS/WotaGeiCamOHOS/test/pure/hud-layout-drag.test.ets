@@ -12,6 +12,7 @@
  * - `dropIndex` 三档入参是**手摆的矩形**，与实现的读序方式无关，数格子那条算式错了会当场红；
  * - SwapGuard 那段全用**真实高度**（76/60/144/142px），"渲染格 ≠ 存储格"的自相矛盾表在这里红。
  */
+import { GridSpan, gridSpanOf, spannedGridCells } from '../../entry/src/main/ets/core/HudLayout';
 import { CamPill, HudItem } from '../../entry/src/main/ets/core/Constants';
 import {
   GRID_ROW_GROWTH_ROWS,
@@ -74,7 +75,8 @@ const PLAN_ALL: HudGridPlan = new HudGridPlan(
   new Set<string>(HudEntry.ALL.map((x: HudEntry): string => x.id)),
   3,
   (_zone: HudZone): number => 30,
-  (_entry: HudEntry): number => 0
+  (_entry: HudEntry): number => 0,
+  gridSpanOf
 );
 
 test('跨容器挪动_两张清单都自洽', () => {
@@ -307,7 +309,7 @@ function planOf(visible: Array<CamPill>): HudGridPlan {
   for (const pill of visible) {
     set.add(e(pill).id);
   }
-  return new HudGridPlan(set, 3, (_zone: HudZone): number => ROW_PITCH_PX, heightOf);
+  return new HudGridPlan(set, 3, (_zone: HudZone): number => ROW_PITCH_PX, heightOf, gridSpanOf);
 }
 
 function stored(table: HudLayoutTable, zone: HudZone, entry: HudEntry): string {
@@ -345,33 +347,30 @@ test('跨度尾会压到第三颗锚点_拒绝交换', () => {
   assertBridge(HudZone.LEFT, placed, plan, '拒绝交换');
 });
 
-test('拒绝交换后仍落到最近空格_占位者不动', () => {
+test('取消交换后落到最近空格_占位者不动', () => {
   const residents: Map<string, Array<HudEntry>> = new Map<string, Array<HudEntry>>();
   residents.set('0.0', [e(CamPill.REFLINE)]);
   residents.set('0.2', [e(CamPill.MONITOR)]);
   residents.set('0.3', [e(CamPill.FLASH)]);
   const drop = cellDropOf(
     new GridCell(0, 2),
-    new GridCell(0, 0),
     residents,
     e(CamPill.REFLINE),
-    new Set<string>(),
-    76,
-    heightOf,
+    gridSpanOf,
     gridColsCapOf(HudZone.LEFT),
-    HudEntry.ALL.length,
-    ROW_PITCH_PX
+    HudEntry.ALL.length
   );
-  assertEq('1.2', drop.dropped.token, '拒绝交换：落点 = 曼哈顿最近的整块不撞格');
+  assertEq('0.0', drop.dropped.token, '取消交换：回自己的旧格 (0,0)');
   assertEq(0, drop.moved.size, '别颗一律不动');
   const plan: HudGridPlan = planOf([CamPill.REFLINE, CamPill.MONITOR, CamPill.FLASH]);
   const placed: HudLayoutTable = HudLayoutTable.default()
     .placeEntryAt(e(CamPill.REFLINE), HudZone.LEFT, 1, new GridCell(0, 2), plan);
   assertEq(drop.dropped.token, stored(placed, HudZone.LEFT, e(CamPill.REFLINE)), '预览落点必须等于写表落点');
-  assertBridge(HudZone.LEFT, placed, plan, '拒绝交换的落点');
+  assertEq('0.2', stored(placed, HudZone.LEFT, e(CamPill.MONITOR)), '占位者原地不动');
+  assertBridge(HudZone.LEFT, placed, plan, '取消交换的落点');
 });
 
-test('真空格的跨度尾压第三颗锚点_同样拒绝', () => {
+test('真空格上取消交换_块尾不压第三颗锚点', () => {
   const plan: HudGridPlan = planOf([CamPill.REFLINE, CamPill.MONITOR, CamPill.CURVE, CamPill.FLASH]);
   const setup: HudLayoutTable = HudLayoutTable.default()
     .placeEntryAt(e(CamPill.MONITOR), HudZone.LEFT, 1, new GridCell(1, 2), plan);
@@ -380,9 +379,9 @@ test('真空格的跨度尾压第三颗锚点_同样拒绝', () => {
   const refline: string = stored(placed, HudZone.LEFT, e(CamPill.REFLINE));
   assertFalse(refline === '0.2', '参考线不许落进真空格');
   assertFalse(refline === '0.3', '参考线不许落进曲线锚点');
-  const reflineBlock: Array<GridCell> = spannedCells(
+  const reflineBlock: Array<GridCell> = spannedGridCells(
     new GridCell(Number(refline.split('.')[0]), Number(refline.split('.')[1])),
-    cellRowSpan(heightOf(e(CamPill.REFLINE)), ROW_PITCH_PX)
+    gridSpanOf(e(CamPill.REFLINE))
   );
   const monitor: string = stored(placed, HudZone.LEFT, e(CamPill.MONITOR));
   const curve: string = stored(placed, HudZone.LEFT, e(CamPill.CURVE));
@@ -394,75 +393,65 @@ test('真空格的跨度尾压第三颗锚点_同样拒绝', () => {
   assertEq('1.2', monitor);
   assertEq('0.3', curve);
   assertEq('0.4', flash);
-  const residents: Map<string, Array<HudEntry>> = new Map<string, Array<HudEntry>>();
-  residents.set('0.0', [e(CamPill.REFLINE)]);
-  residents.set('1.2', [e(CamPill.MONITOR)]);
-  residents.set('0.3', [e(CamPill.CURVE)]);
-  residents.set('0.4', [e(CamPill.FLASH)]);
-  const drop = cellDropOf(new GridCell(0, 2), new GridCell(0, 0), residents, e(CamPill.REFLINE),
-    new Set<string>(), 76, heightOf, gridColsCapOf(HudZone.LEFT), HudEntry.ALL.length, ROW_PITCH_PX);
-  assertEq(refline, drop.dropped.token, '预览落点必须等于写表落点');
-  assertEq(0, drop.moved.size, '真空格支没有 occupant ⇒ moved 为空');
-  assertBridge(HudZone.LEFT, placed, plan, '真空格支拒绝');
+  assertEq('0.0', refline, '取消交换后就近落回自己的旧格');
+  assertBridge(HudZone.LEFT, placed, plan, '真空格支');
 });
 
-test('占位者不许被塞进被拖那颗的新块', () => {
+test('取消交换后占位者不被写进新块', () => {
   const plan: HudGridPlan = planOf([CamPill.REFLINE, CamPill.MONITOR]);
   const setup: HudLayoutTable = HudLayoutTable.default()
     .placeEntryAt(e(CamPill.REFLINE), HudZone.LEFT, 0, new GridCell(0, 3), plan);
   assertEq('0.3', stored(setup, HudZone.LEFT, e(CamPill.REFLINE)), '铺底：参考线显式在 (0,3)');
   assertEq('0.2', stored(setup, HudZone.LEFT, e(CamPill.MONITOR)), '铺底：监看显式在 (0,2)');
   const placed: HudLayoutTable = setup.placeEntryAt(e(CamPill.REFLINE), HudZone.LEFT, 0, new GridCell(0, 2), plan);
-  assertEq('0.2', stored(placed, HudZone.LEFT, e(CamPill.REFLINE)), '被拖那颗拿到目标格');
-  const monitor: string = stored(placed, HudZone.LEFT, e(CamPill.MONITOR));
-  assertFalse(monitor === '0.2' || monitor === '0.3', '监看不许被写进参考线的新块');
-  assertBridge(HudZone.LEFT, placed, plan, '判据 B');
+  assertEq('0.3', stored(placed, HudZone.LEFT, e(CamPill.REFLINE)), '被拖那颗落回自己的旧格');
+  assertEq('0.2', stored(placed, HudZone.LEFT, e(CamPill.MONITOR)), '监看原地不动');
+  assertBridge(HudZone.LEFT, placed, plan, '取消交换');
 });
 
 test('就近找空格的候选整块不许压人', () => {
   const occupied: Set<string> = new Set<string>(['0.3']);
-  const got: GridCell = freeCellNear(new GridCell(0, 2), occupied, 2, 6, 76, 68);
+  const got: GridCell = freeCellNear(new GridCell(0, 2), occupied, 2, 6, gridSpanOf(e(CamPill.REFLINE)));
   assertEq('0.1', got.token, 'd=1 行主序第一个整块不撞的格');
-  for (const c of spannedCells(got, 2)) {
+  for (const c of spannedGridCells(got, gridSpanOf(e(CamPill.REFLINE)))) {
     assertFalse(occupied.has(c.token), `返回格的整块不许与占位集相交：${c.token}`);
   }
   // span=1 时与旧式逐字同值
-  assertEq('0.2', freeCellNear(new GridCell(0, 2), occupied, 2, 6, 0, 68).token);
-  assertEq('0.1', freeCellNear(new GridCell(0, 3), new Set<string>(['0.0']), 1, 4, 144, 68).token);
+  assertEq('0.2', freeCellNear(new GridCell(0, 2), occupied, 2, 6, GridSpan.UNIT).token);
+  assertEq('0.2', freeCellNear(new GridCell(0, 3), new Set<string>(['0.0']), 1, 4, gridSpanOf(e(CamPill.REFLINE))).token);
 });
 
-test('块尾不压人时交换照旧发生_判据A不是永久拒绝', () => {
+test('目标空着时落目标_判据不是永久拒绝', () => {
   const plan: HudGridPlan = planOf([CamPill.REFLINE, CamPill.MONITOR, CamPill.FLASH]);
   const setup: HudLayoutTable = HudLayoutTable.default()
     .placeEntryAt(e(CamPill.FLASH), HudZone.LEFT, 2, new GridCell(0, 5), plan);
   assertEq('0.5', stored(setup, HudZone.LEFT, e(CamPill.FLASH)), '铺底：闪光显式在 (0,5)');
   const placed: HudLayoutTable = setup.placeEntryAt(e(CamPill.REFLINE), HudZone.LEFT, 1, new GridCell(0, 2), plan);
-  assertEq('0.2', stored(placed, HudZone.LEFT, e(CamPill.REFLINE)), '交换成立：参考线拿到目标格');
-  assertEq('0.0', stored(placed, HudZone.LEFT, e(CamPill.MONITOR)), '交换成立：监看让到参考线原格');
+  assertEq('0.3', stored(placed, HudZone.LEFT, e(CamPill.REFLINE)), '参考线就近落 (0,3)');
+  assertEq('0.2', stored(placed, HudZone.LEFT, e(CamPill.MONITOR)), '监看原地不动');
   assertEq('0.5', stored(placed, HudZone.LEFT, e(CamPill.FLASH)), '第三颗一字不动');
-  assertBridge(HudZone.LEFT, placed, plan, '正常交换');
+  assertBridge(HudZone.LEFT, placed, plan, '正常落点');
 });
 
-test('拖回搭档那一格仍能合对_新判据不误杀', () => {
+test('拖回搭档那一格不再自动合对', () => {
   const plan: HudGridPlan = planOf([CamPill.LEVEL, CamPill.VOLUME, CamPill.BT, CamPill.ZOOM,
     CamPill.FOCUS, CamPill.STAB]);
   const broken: HudLayoutTable = HudLayoutTable.default()
     .placeEntryAt(e(CamPill.VOLUME), HudZone.RIGHT, 1, new GridCell(0, 7), plan);
-  assertEq('0.7', stored(broken, HudZone.RIGHT, e(CamPill.VOLUME)), '铺底：音量表拆到 (0,7)');
-  const merged: HudLayoutTable = broken.placeEntryAt(e(CamPill.VOLUME), HudZone.RIGHT, 1, new GridCell(0, 0), plan);
-  assertEq('0.0', stored(merged, HudZone.RIGHT, e(CamPill.VOLUME)), '合回去：音量表回配对格');
-  assertEq('0.0', stored(merged, HudZone.RIGHT, e(CamPill.LEVEL)), '姿态仪没动');
-  assertEq('0.3', stored(merged, HudZone.RIGHT, e(CamPill.BT)));
-  assertEq('0.4', stored(merged, HudZone.RIGHT, e(CamPill.ZOOM)));
-  assertEq('0.5', stored(merged, HudZone.RIGHT, e(CamPill.FOCUS)));
-  assertEq('0.6', stored(merged, HudZone.RIGHT, e(CamPill.STAB)));
-  assertBridge(HudZone.RIGHT, merged, plan, '合对');
+  assertEq('0.7', stored(broken, HudZone.RIGHT, e(CamPill.VOLUME)), '铺底：音量表落 (0,7)');
+  const retried: HudLayoutTable = broken.placeEntryAt(e(CamPill.VOLUME), HudZone.RIGHT, 1, new GridCell(0, 0), plan);
+  assertEq('2.0', stored(retried, HudZone.RIGHT, e(CamPill.VOLUME)), '取消吸附后不再自动合回');
+  assertEq('0.0', stored(retried, HudZone.RIGHT, e(CamPill.LEVEL)), '姿态仪没动');
+  assertEq('0.3', stored(retried, HudZone.RIGHT, e(CamPill.BT)));
+  assertEq('0.4', stored(retried, HudZone.RIGHT, e(CamPill.ZOOM)));
+  assertEq('0.5', stored(retried, HudZone.RIGHT, e(CamPill.FOCUS)));
+  assertEq('0.6', stored(retried, HudZone.RIGHT, e(CamPill.STAB)));
+  assertBridge(HudZone.RIGHT, retried, plan, '不合对');
 });
 
 test('预览与写表的行上限同源_带边界上两个rows源真的分叉', () => {
-  // 带盒 2×2：带高 68 ÷ 34 = 2，预留 1 + 生长 1 = 2
-  const box = gridBoxOf(HudZone.LEFT, 86, 34, 68, 100, 1, 0, GRID_ROW_GROWTH_ROWS, 0);
-  assertEq(2, box.cols);
+  const box = gridBoxOf(HudZone.LEFT, 34, 34, 68, 100, 1, 0, 1, 0);
+  assertEq(6, box.cols, '竖 Dock 列上限 = 6 格列');
   assertEq(2, box.rows);
   assertTrue(box.rows < HudEntry.ALL.length, '带内档数必须真的少于写表侧上限');
   const residents: Map<string, Array<HudEntry>> = new Map<string, Array<HudEntry>>();
@@ -472,65 +461,45 @@ test('预览与写表的行上限同源_带边界上两个rows源真的分叉', 
   residents.set('0.7', [e(CamPill.FLASH)]);
   const dropWith = (rows: number) => cellDropOf(
     new GridCell(0, 2),
-    new GridCell(0, 7),
     residents,
     e(CamPill.FLASH),
-    new Set<string>(),
-    76,
-    heightOf,
+    gridSpanOf,
     gridColsCapOf(HudZone.LEFT),
-    rows,
-    ROW_PITCH_PX
+    rows
   );
-  assertEq('1.2', dropWith(HudEntry.ALL.length).dropped.token, '写表侧落点 = (1,2)');
-  assertEq('0.1', dropWith(box.rows).dropped.token, '带盒侧落点是搜索放弃后还回来的 (0,1)');
+  assertEq('2.2', dropWith(HudEntry.ALL.length).dropped.token, '写表侧落点 = (2,2)');
+  assertEq('3.0', dropWith(box.rows).dropped.token, '带盒侧落点是搜索放弃后的 (3,0)');
   assertTrue(dropWith(box.rows).dropped.token !== dropWith(HudEntry.ALL.length).dropped.token,
     '两个 rows 源在带边界上必须分叉');
 });
 
 test('跨容器预览与写表的列行上限同源_带边界上真的分叉', () => {
-  const box = gridBoxOf(HudZone.RIGHT, 86, 34, 68, 100, 1, 0, GRID_ROW_GROWTH_ROWS, 0);
-  assertEq(2, box.cols);
+  const box = gridBoxOf(HudZone.RIGHT, 34, 34, 68, 100, 1, 0, 1, 0);
+  assertEq(6, box.cols);
   assertEq(2, box.rows);
   assertEq(gridColsCapOf(HudZone.RIGHT), box.cols, '竖 Dock 的带盒列数必须与存储层上限同值');
   const occupied: Set<string> = new Set<string>(['0.0', '1.0', '0.1', '1.1', '0.3']);
   const dropWith = (cols: number, rows: number): GridCell => freeCellNear(
-    new GridCell(0, 2), occupied, cols, rows,
-    ALL_HEIGHTS.get(e(CamPill.LEVEL).id) as number, ROW_PITCH_PX);
+    new GridCell(0, 2), occupied, cols, rows, gridSpanOf(e(CamPill.LEVEL)));
   assertEq('1.2', dropWith(gridColsCapOf(HudZone.RIGHT), HudEntry.ALL.length).token, '写表侧 = (1,2)');
-  assertEq('0.1', dropWith(box.cols, box.rows).token, '带盒侧 = (0,1)');
+  assertEq('2.0', dropWith(box.cols, box.rows).token, '带盒侧 = (2,0)');
   assertTrue(dropWith(box.cols, box.rows).token !==
     dropWith(gridColsCapOf(HudZone.RIGHT), HudEntry.ALL.length).token, '两个源必须分叉');
 });
 
 test('同容器预览与写表的列上限同源_读数块带边界上真的分叉', () => {
   const cap: number = gridColsCapOf(HudZone.READOUT);
-  const box = gridBoxOf(HudZone.READOUT, 86, 34, 68, 258, 0, 2, GRID_ROW_GROWTH_ROWS, 0);
+  const box = gridBoxOf(HudZone.READOUT, 34, 34, 68, 258, 0, 2, 1, 0);
   assertEq(2, box.cols, '读数块带盒 = 2 列');
   assertTrue(box.cols < cap, '带盒列数必须真的少于写表侧上限');
   const iso: HudEntry = h(HudItem.ISO);
   const ev: HudEntry = h(HudItem.EV);
   const residents: Map<string, Array<HudEntry>> = new Map<string, Array<HudEntry>>();
-  residents.set('2.1', [iso]);
   residents.set('1.1', [ev]);
   const dropWith = (cols: number) => cellDropOf(
-    new GridCell(1, 1), new GridCell(2, 1), residents, iso, new Set<string>(),
-    60, heightOf, cols, HudEntry.ALL.length, ROW_PITCH_PX);
-  assertEq('1.1', dropWith(cap).dropped.token, '写表侧：被拖那颗拿目标格');
-  assertEq('2.1', (dropWith(cap).moved.get(ev.id) as GridCell).token, '写表侧：格主被送回第 3 列原格');
-  assertEq('1.1', dropWith(box.cols).dropped.token);
-  assertEq('1.0', (dropWith(box.cols).moved.get(ev.id) as GridCell).token, '带盒侧：原格出盒 ⇒ 格主被挤到 (1,0)');
-  assertTrue((dropWith(cap).moved.get(ev.id) as GridCell).token !==
-    (dropWith(box.cols).moved.get(ev.id) as GridCell).token, '两个 cols 源必须分叉');
-  // 写表侧桥：真实 placeEntryAt 走同容器支（cols = 3）
-  const visible: Set<string> = new Set<string>([iso.id, ev.id]);
-  const plan: HudGridPlan = new HudGridPlan(visible, 3, (_zone: HudZone): number => ROW_PITCH_PX, heightOf);
-  const setup: HudLayoutTable = HudLayoutTable.default()
-    .placeEntryAt(ev, HudZone.READOUT, 1, new GridCell(1, 1), plan)
-    .placeEntryAt(iso, HudZone.READOUT, 0, new GridCell(2, 1), plan);
-  assertEq('2.1', stored(setup, HudZone.READOUT, iso), '铺底：ISO 显式钉在第 3 列');
-  assertEq('1.1', stored(setup, HudZone.READOUT, ev), '铺底：EV 显式在目标格');
-  const swapped: HudLayoutTable = setup.placeEntryAt(iso, HudZone.READOUT, 0, new GridCell(1, 1), plan);
-  assertEq('1.1', stored(swapped, HudZone.READOUT, iso), '交换成立：ISO 拿到目标格');
-  assertEq('2.1', stored(swapped, HudZone.READOUT, ev), '写表侧把格主送回 ISO 原格');
+    new GridCell(1, 1), residents, iso, gridSpanOf, cols, HudEntry.ALL.length);
+  assertEq('1.0', dropWith(cap).dropped.token, '写表侧：取消交换后就近落 (1,0)');
+  assertEq(0, dropWith(cap).moved.size, '取消交换后 moved 恒空');
+  assertEq('0.0', dropWith(box.cols).dropped.token, '带盒侧：落 (0,0)');
+  assertTrue(dropWith(cap).dropped.token !== dropWith(box.cols).dropped.token, '两个 cols 源必须分叉');
 });

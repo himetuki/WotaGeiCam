@@ -19,7 +19,7 @@
  * 令牌，本侧等价物是 [hudGridGapDp] 的 4dp 分支 + [hudChipHeightDp]，没有第二种写法。
  */
 import {
-  GridBox, GridCell, HudEntry, HudPointPx, HudZone, blockingCells, gridRowHardCap, hudGridGapDp
+  GridBox, GridCell, HudEntry, HudPointPx, HudZone, blockingCells, gridRowHardCap, gridSpanOf, hudGridGapDp
 } from './HudLayout';
 import { hudChipHeightDp } from './HudMetrics';
 
@@ -154,10 +154,11 @@ export function pageCellsBlocked(
   residents: Map<string, Array<HudEntry>>,
   self: HudEntry | null,
   mates: Set<string>,
-  cellHeightPx: (entry: HudEntry) => number,
-  rowPitchPx: number
+  _cellHeightPx: (entry: HudEntry) => number,
+  _rowPitchPx: number
 ): Set<string> {
-  return blockingCells(residents, self, mates, cellHeightPx, rowPitchPx);
+  // 2026-11-25 占格模型：占格由类型固定（gridSpanOf），实测高/格距不再参与判据
+  return blockingCells(residents, self, mates, gridSpanOf);
 }
 
 /**

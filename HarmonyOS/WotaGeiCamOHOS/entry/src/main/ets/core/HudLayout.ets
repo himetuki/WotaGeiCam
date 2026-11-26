@@ -324,6 +324,76 @@ export class GridCell {
   static readonly DEFAULT: GridCell = new GridCell(-1, -1);
 }
 
+/**
+ * 一颗控件占几格（宽 × 高）。用户 2026-11-25 定版（与安卓 `GridSpan` 同口径）：
+ *
+ * - **格边长 = 数值胶囊的高度**（`hudChipHeightDp`，100% 档 30dp），格与格之间是该容器既有的
+ *   `hudGridGap`（竖 Dock 4dp / 读数块 6dp）；
+ * - **右下角数值胶囊统一 3 单位宽 × 1 单位高**；
+ * - 其余控件按「能放下内容的最小整数格」分类，见 [gridSpanOf]。
+ *
+ * 占格**不进持久化**：它由控件类型决定，存 (col,row) 就够了（与"跨度不进 schema"同一条纪律）。
+ */
+export class GridSpan {
+  readonly cols: number;
+  readonly rows: number;
+
+  constructor(cols: number, rows: number) {
+    this.cols = cols < 1 ? 1 : cols;
+    this.rows = rows < 1 ? 1 : rows;
+  }
+
+  equals(other: GridSpan): boolean {
+    return this.cols === other.cols && this.rows === other.rows;
+  }
+
+  static readonly UNIT: GridSpan = new GridSpan(1, 1);
+}
+
+/**
+ * 一颗条目的**固定占格**（与安卓 `gridSpanOf` 逐档同值）：
+ * 1. 数值读数胶囊（READOUT 全部）：**3×1**；
+ * 2. 文字功能胶囊：2×1；
+ * 3. 图标按钮（参考线 / 闪光灯，38dp 见方）：2×2；
+ * 4. 姿态仪 LEVEL（54×72dp）：2×3；
+ * 5. 音量表 VOLUME（28×71dp）：1×3。
+ */
+export function gridSpanOf(entry: HudEntry): GridSpan {
+  if (entry.kind === HudEntryKind.READOUT) {
+    return new GridSpan(3, 1);
+  }
+  const p: CamPill | undefined = entry.pill;
+  if (p === CamPill.LEVEL) {
+    return new GridSpan(2, 3);
+  }
+  if (p === CamPill.VOLUME) {
+    return new GridSpan(1, 3);
+  }
+  if (p === CamPill.REFLINE || p === CamPill.FLASH) {
+    return new GridSpan(2, 2);
+  }
+  return new GridSpan(2, 1);
+}
+
+/**
+ * 同一枚格子里住着多颗时（默认表里只有右 Dock 那对「姿态仪 + 音量表」）这一格的总占格：
+ * **宽 = 各颗之和**（横向并排）、**高 = 各颗最大**。
+ */
+export function combinedGridSpan(spans: Array<GridSpan>): GridSpan {
+  if (spans.length === 0) {
+    return GridSpan.UNIT;
+  }
+  let cols: number = 0;
+  let rows: number = 1;
+  for (const s of spans) {
+    cols += s.cols;
+    if (s.rows > rows) {
+      rows = s.rows;
+    }
+  }
+  return new GridSpan(cols, rows);
+}
+
 /** 一枚容器的完整状态。 */
 export class ZoneState {
   readonly pos: ZonePlacement;
@@ -467,8 +537,7 @@ export class HudLayoutTable {
       defaultCellsOf(zone, order, plan),
       gridColsCapOf(zone),
       gridRowHardCap(),
-      plan.cellHeightOf,
-      plan.rowPitchOf(zone)
+      plan.spanOf
     );
   }
 
@@ -502,8 +571,7 @@ export class HudLayoutTable {
       this.residentsOf(zone, plan),
       exclude,
       mates,
-      plan.cellHeightOf,
-      plan.rowPitchOf(zone)
+      plan.spanOf
     );
   }
 
@@ -623,38 +691,15 @@ export class HudLayoutTable {
     } else if (cell.isDefault) {
       // 显式传哨兵 = "这次只换顺序，位置仍交给推导"（[moveEntryTo] 走的就是这一支）
       drop = new CellDrop(GridCell.DEFAULT, new Map<string, GridCell>());
-    } else if (target === source) {
-      let origin: GridCell = GridCell.DEFAULT;
-      for (const item of pinnedTable.gridItems(target, plan)) {
-        if (item.entry.id === entry.id) {
-          origin = item.cell;
-          break;
-        }
-      }
+    } else {
+      // 同容器与跨容器**同一条裁决**（2026-11-25 取消交换）：目标块空着就落、被占就就近找空格。
       drop = cellDropOf(
         clampStoredCell(target, cell),
-        origin,
         pinnedTable.residentsOf(target, plan),
         entry,
-        cellGroupMatesOf(pinnedTable.defaultGridOf(target, plan), entry),
-        pinnedTable.droppedCellHeightPx(plan, entry, target),
-        plan.cellHeightOf,
+        plan.spanOf,
         gridColsCapOf(target),
-        gridRowHardCap(),
-        plan.rowPitchOf(target)
-      );
-    } else {
-      // 跨容器 ⇒ 维持"只落空格"：没有"你的原格"这一说，不许写出越区格
-      drop = new CellDrop(
-        freeCellNear(
-          clampStoredCell(target, cell),
-          pinnedTable.occupiedCells(target, plan, entry),
-          gridColsCapOf(target),
-          gridRowHardCap(),
-          pinnedTable.droppedCellHeightPx(plan, entry, target),
-          plan.rowPitchOf(target)
-        ),
-        new Map<string, GridCell>()
+        gridRowHardCap()
       );
     }
     const nextZones: Map<string, ZoneState> = new Map<string, ZoneState>();
@@ -681,28 +726,6 @@ export class HudLayoutTable {
         order === undefined ? [] : order, cells));
     }
     return new HudLayoutTable(this.version, nextZones).normalize();
-  }
-
-  /**
-   * 被拖那颗落到目标容器之后**这一格的内容高**（px）：取"它自己"与"它同组搭档"里最高的那个。
-   * 只在 [freeCellNear] 的"块尾不许出带"判据里用一次，不参与任何人的位置推导。
-   */
-  droppedCellHeightPx(plan: HudGridPlan, entry: HudEntry, zone: HudZone): number {
-    const own: number = plan.cellHeightOf(entry);
-    let best: number = own > 0 ? own : 0;
-    const mates: Set<string> = cellGroupMatesOf(
-      defaultCellsOf(zone, this.visibleOrderOf(zone, plan.visible), plan), entry
-    );
-    mates.forEach((id: string): void => {
-      const mate: HudEntry | undefined = HudEntry.fromId(id);
-      if (mate !== undefined) {
-        const h: number = plan.cellHeightOf(mate);
-        if (h > best) {
-          best = h;
-        }
-      }
-    });
-    return best;
   }
 
   /**
@@ -847,7 +870,7 @@ export class HudLayoutTable {
    * 当前 schema 版本。v1 = 只有顺序没有格子（B4 那批），v2 = 每颗条目带一个格子（任务 #74）。
    * 改格式就 +1，并在 [decode] 里对旧版本做处置。
    */
-  static readonly CURRENT_VERSION: number = 2;
+  static readonly CURRENT_VERSION: number = 3;
 
   /** 未编辑过的初值：位置全默认、顺序全按 [HudEntry.homeZone] 内的枚举声明序、格子全哨兵 */
   static default(): HudLayoutTable {
@@ -925,6 +948,8 @@ export class HudLayoutTable {
     if (version < 1) {
       return HudLayoutTable.default();
     }
+    // v2 → v3：列坐标乘 3（旧每列 ≈ 3 格），行不换算
+    const colScale: number = version <= 2 ? 3 : 1;
     const zones: Map<string, ZoneState> = new Map<string, ZoneState>();
     for (let i = 1; i < parts.length; i++) {
       const fields: Array<string> = parts[i].split(',');
@@ -956,7 +981,7 @@ export class HudLayoutTable {
         }
         const cell: GridCell | undefined = HudLayoutTable.parseCell(suffix);
         if (cell !== undefined) {
-          cells.set(entry.id, clampStoredCell(zone, cell));
+          cells.set(entry.id, clampStoredCell(zone, new GridCell(cell.col * colScale, cell.row)));
         }
       }
       zones.set(hudZoneKey(zone), new ZoneState(new ZonePlacement(x, y), order, cells));
@@ -1247,7 +1272,7 @@ export function gridColsCapOf(zone: HudZone): number {
   if (!hudZoneIsGrid(zone)) {
     return 1;
   }
-  return zone === HudZone.READOUT ? 3 : 2;
+  return zone === HudZone.READOUT ? 9 : 6;
 }
 
 /**
@@ -1314,21 +1339,25 @@ export class HudGridPlan {
   readonly visible: Set<string>;
   /** 读数块"一行几颗"那一档（`hudPerRowFor` / `planReadoutRow` 的产物），只作用读数块 */
   readonly readoutPerRow: number;
-  /** 该容器的**纵向格距**（px）：由胶囊档推出的那条 [gridRowPitchPx]，与格子里住了谁无关 */
+  /** 该容器的**格步进**（px）：格边长 + 一道格距，与格子里住了谁无关（2026-11-25 占格模型） */
   readonly rowPitchOf: (zone: HudZone) => number;
-  /** 该条目的**实测高**（px）：量不到返回 0 ⇒ 那颗这一帧按一档算（下一帧实测接管） */
+  /** 该条目的**实测高**（px）：定位不再读它（占格固定），只留作观感判断 */
   readonly cellHeightOf: (entry: HudEntry) => number;
+  /** 该条目的**固定占格**（[gridSpanOf]，无默认值：漏挂的调用点必须编译不过） */
+  readonly spanOf: (entry: HudEntry) => GridSpan;
 
   constructor(
     visible: Set<string>,
     readoutPerRow: number,
     rowPitchOf: (zone: HudZone) => number,
-    cellHeightOf: (entry: HudEntry) => number
+    cellHeightOf: (entry: HudEntry) => number,
+    spanOf: (entry: HudEntry) => GridSpan
   ) {
     this.visible = visible;
     this.readoutPerRow = readoutPerRow;
     this.rowPitchOf = rowPitchOf;
     this.cellHeightOf = cellHeightOf;
+    this.spanOf = spanOf;
   }
 
   /** 该容器推导默认格子时的分行档：只有读数块吃这个数，其余容器 `hudRowGroups` 不读它 */
@@ -1473,6 +1502,25 @@ export function spannedCells(cell: GridCell, rowSpan: number): Array<GridCell> {
 }
 
 /**
+ * 一枚格子连同它的**宽高占格**吃掉的矩形（2026-11-25 占格模型，与安卓 `spannedCells(GridSpan)` 同口径）。
+ *
+ * ArkTS 不支持函数重载，所以另起一个名字；占用判据从"只有行跨度"升级成"宽高矩形"：
+ * 一颗 3×1 的数值胶囊会同时挡住它右边的两格；一颗 2×3 的姿态仪挡住 2×3 的整块。
+ */
+export function spannedGridCells(cell: GridCell, span: GridSpan): Array<GridCell> {
+  if (cell.isDefault) {
+    return [];
+  }
+  const out: Array<GridCell> = [];
+  for (let dr = 0; dr < span.rows; dr++) {
+    for (let dc = 0; dc < span.cols; dc++) {
+      out.push(new GridCell(cell.col + dc, cell.row + dr));
+    }
+  }
+  return out;
+}
+
+/**
  * 「这一格（连同它压住的几档）挡不挡 [self] 的路」的唯一判据。
  *
  * 两条口径叠在一起，缺一条都测不出退化：
@@ -1489,8 +1537,7 @@ export function blockingCells(
   residents: Map<string, Array<HudEntry>>,
   self: HudEntry | null,
   mates: Set<string>,
-  cellHeightPx: (entry: HudEntry) => number,
-  rowPitchPx: number
+  spanOf: (entry: HudEntry) => GridSpan
 ): Set<string> {
   const out: Set<string> = new Set<string>();
   residents.forEach((who: Array<HudEntry>, token: string): void => {
@@ -1498,15 +1545,25 @@ export function blockingCells(
     if (cell.isDefault || who.length === 0) {
       return;
     }
-    let tallest: number = 0;
-    for (const e of who) {
-      const h: number = cellHeightPx(e);
-      const clamped: number = h > 0 ? h : 0;
-      if (clamped > tallest) {
-        tallest = clamped;
+    // 只有自己住在这一格：自己的块不该挡自己的新落点
+    if (self !== null) {
+      let onlySelf: boolean = true;
+      for (const e of who) {
+        if (!e.equals(self)) {
+          onlySelf = false;
+          break;
+        }
+      }
+      if (onlySelf) {
+        return;
       }
     }
-    const span: number = cellRowSpan(tallest, rowPitchPx);
+    // 同一格多颗（配对）：宽取和、高取最大（与安卓 combinedGridSpan 同口径）
+    const spans: Array<GridSpan> = [];
+    for (const e of who) {
+      spans.push(spanOf(e));
+    }
+    const span: GridSpan = combinedGridSpan(spans);
     let blocksAnchor: boolean = self === null;
     if (self !== null) {
       for (const e of who) {
@@ -1516,13 +1573,16 @@ export function blockingCells(
         }
       }
     }
+    const block: Array<GridCell> = spannedGridCells(cell, span);
     if (blocksAnchor) {
-      for (const c of spannedCells(cell, span)) {
+      for (const c of block) {
         out.add(c.token);
       }
     } else {
-      for (let i = 1; i < span; i++) {
-        out.add(new GridCell(cell.col, cell.row + i).token);
+      for (const c of block) {
+        if (!c.equals(cell)) {
+          out.add(c.token);
+        }
       }
     }
   });
@@ -1709,14 +1769,13 @@ export function editableGridRowsOf(
  * #75：纵向钳的是**整块**，不是起始档（行上限 = `box.rows − rowSpan`）。
  * 两个形参**没有默认值**：内容高由调用方实测（#69 铁律）。
  */
-export function clampCellToBox(
-  cell: GridCell, box: GridBox, contentHeightPx: number, rowPitchPx: number
-): GridCell {
+export function clampCellToBox(cell: GridCell, box: GridBox, span: GridSpan): GridCell {
   if (cell.isDefault) {
     return cell;
   }
-  const col: number = clampInt(cell.col, 0, box.cols - 1);
-  const rowHi: number = box.rows - cellRowSpan(contentHeightPx, rowPitchPx);
+  const colHi: number = box.cols - span.cols;
+  const rowHi: number = box.rows - span.rows;
+  const col: number = clampInt(cell.col, 0, colHi > 0 ? colHi : 0);
   const row: number = clampInt(cell.row, 0, rowHi > 0 ? rowHi : 0);
   return new GridCell(col, row);
 }
@@ -1732,143 +1791,37 @@ export function clampCellToBox(
  */
 export function cellDropOf(
   wanted: GridCell,
-  origin: GridCell,
   residents: Map<string, Array<HudEntry>>,
   self: HudEntry,
-  mates: Set<string>,
-  draggedHeightPx: number,
-  cellHeightPx: (entry: HudEntry) => number,
+  spanOf: (entry: HudEntry) => GridSpan,
   cols: number,
-  rows: number,
-  rowPitchPx: number
+  rows: number
 ): CellDrop {
+  const span: GridSpan = spanOf(self);
   const target: GridCell = new GridCell(
-    clampInt(wanted.col, 0, cols - 1 > 0 ? cols - 1 : 0),
-    clampInt(wanted.row, 0, rows - 1 > 0 ? rows - 1 : 0)
+    clampInt(wanted.col, 0, cols - span.cols > 0 ? cols - span.cols : 0),
+    clampInt(wanted.row, 0, rows - span.rows > 0 ? rows - span.rows : 0)
   );
-  const span: number = cellRowSpan(draggedHeightPx, rowPitchPx);
-  const blocked: Set<string> = blockingCells(residents, self, mates, cellHeightPx, rowPitchPx);
-  // ② 块尾出带 ⇒ 退回就近找空格（与改前同一条兜底，只是不再吞掉"交换"这条路）
-  if (target.row > rows - span) {
-    return new CellDrop(
-      freeCellNear(target, blocked, cols, rows, draggedHeightPx, rowPitchPx),
-      new Map<string, GridCell>()
-    );
-  }
-  // ③ 只认"锚点恰在 target"的住户当格主（mates 与 self 自己不算）
-  const occupant: Array<HudEntry> = [];
-  const here: Array<HudEntry> | undefined = residents.get(target.token);
-  if (here !== undefined) {
-    for (const e of here) {
-      if (!e.equals(self) && !mates.has(e.id)) {
-        occupant.push(e);
-      }
-    }
-  }
-  if (occupant.length === 0) {
-    // ④ 真空格（含拖回同组搭档那一格）⇒ 落它；只是别颗高格的跨度尾巴 ⇒ 退回让位。
-    // ④′ 同族整块判据：被拖那颗落下去占的整块（含跨度尾）不许压到**别人**的块上。
-    //    排除集必须 mate 感知：只算"非 self 非 mate"的住户，否则合对会被误杀。
-    const others: Map<string, Array<HudEntry>> = new Map<string, Array<HudEntry>>();
-    residents.forEach((who: Array<HudEntry>, token: string): void => {
-      const keep: Array<HudEntry> = who.filter((e: HudEntry): boolean => !e.equals(self) && !mates.has(e.id));
-      if (keep.length > 0) {
-        others.set(token, keep);
-      }
-    });
-    const othersBlocked: Set<string> =
-      blockingCells(others, null, new Set<string>(), cellHeightPx, rowPitchPx);
-    let tailClear: boolean = true;
-    for (const c of spannedCells(target, span)) {
-      if (othersBlocked.has(c.token)) {
-        tailClear = false;
-        break;
-      }
-    }
-    if (!blocked.has(target.token) && tailClear) {
-      return new CellDrop(target, new Map<string, GridCell>());
-    }
-    return new CellDrop(
-      freeCellNear(target, blocked, cols, rows, draggedHeightPx, rowPitchPx),
-      new Map<string, GridCell>()
-    );
-  }
-  // ⑤ 原格能不能承接这一组：扣掉 self 与 occupant 之后再算一遍"谁还占着哪一块"
-  const rest: Map<string, Array<HudEntry>> = new Map<string, Array<HudEntry>>();
-  const occupantIds: Set<string> = new Set<string>();
-  for (const e of occupant) {
-    occupantIds.add(e.id);
-  }
+  const others: Map<string, Array<HudEntry>> = new Map<string, Array<HudEntry>>();
   residents.forEach((who: Array<HudEntry>, token: string): void => {
-    const keep: Array<HudEntry> = who.filter((e: HudEntry): boolean => !e.equals(self) && !occupantIds.has(e.id));
+    const keep: Array<HudEntry> = who.filter((e: HudEntry): boolean => !e.equals(self));
     if (keep.length > 0) {
-      rest.set(token, keep);
+      others.set(token, keep);
     }
   });
-  const restBlocked: Set<string> = blockingCells(rest, null, new Set<string>(), cellHeightPx, rowPitchPx);
-  let occupantBlockPx: number = 0;
-  for (const e of occupant) {
-    const h: number = cellHeightPx(e);
-    const c: number = h > 0 ? h : 0;
-    if (c > occupantBlockPx) {
-      occupantBlockPx = c;
-    }
-  }
-  const occupantSpan: number = cellRowSpan(occupantBlockPx, rowPitchPx);
-  const originInBox: boolean = origin.col >= 0 && origin.col < cols && origin.row >= 0 && origin.row < rows;
-  // ⑤a【判据 A】被拖那颗落下去占的整块（含跨度尾）不许压到第三颗的块上
-  const selfBlock: Array<GridCell> = spannedCells(target, span);
-  let selfClear: boolean = true;
-  for (const c of selfBlock) {
-    if (restBlocked.has(c.token)) {
-      selfClear = false;
+  const blocked: Set<string> = blockingCells(others, null, new Set<string>(), spanOf);
+  let clear: boolean = true;
+  for (const c of spannedGridCells(target, span)) {
+    if (blocked.has(c.token)) {
+      clear = false;
       break;
     }
   }
-  // ⑤b【判据 B】原格承接：既要避开第三颗，也要避开 self 落下去那一块
-  let originClear: boolean = true;
-  for (const c of spannedCells(origin, occupantSpan)) {
-    let inside: boolean = restBlocked.has(c.token);
-    if (!inside) {
-      for (const s of selfBlock) {
-        if (s.token === c.token) {
-          inside = true;
-          break;
-        }
-      }
-    }
-    if (inside) {
-      originClear = false;
-      break;
-    }
+  if (clear) {
+    return new CellDrop(target, new Map<string, GridCell>());
   }
-  const originHosts: boolean = !origin.equals(target) && originInBox &&
-    origin.row + occupantSpan <= rows && originClear;
-  if (selfClear && originHosts) {
-    const moved: Map<string, GridCell> = new Map<string, GridCell>();
-    for (const e of occupant) {
-      moved.set(e.id, origin);
-    }
-    return new CellDrop(target, moved);
-  }
-  if (selfClear) {
-    // ⑥ 只剩"原格承接不了" ⇒ 占位者就近让位；让位搜索的占位集并进 selfBlock
-    const union: Set<string> = new Set<string>();
-    restBlocked.forEach((token: string): void => {
-      union.add(token);
-    });
-    for (const c of selfBlock) {
-      union.add(c.token);
-    }
-    const moved: Map<string, GridCell> = new Map<string, GridCell>();
-    for (const e of occupant) {
-      moved.set(e.id, freeCellNear(origin, union, cols, rows, occupantBlockPx, rowPitchPx));
-    }
-    return new CellDrop(target, moved);
-  }
-  // ⑥′ 交换会让 self 的跨度尾压到第三颗 ⇒ 拒绝交换（moved 为空），退回"不挤人"的就近空格
   return new CellDrop(
-    freeCellNear(target, blocked, cols, rows, draggedHeightPx, rowPitchPx),
+    freeCellNear(target, blocked, cols, rows, span),
     new Map<string, GridCell>()
   );
 }
@@ -1885,31 +1838,27 @@ export function freeCellNear(
   occupied: Set<string>,
   cols: number,
   rows: number,
-  contentHeightPx: number,
-  rowPitchPx: number
+  span: GridSpan
 ): GridCell {
-  const c: number = clampInt(wanted.col, 0, cols - 1 > 0 ? cols - 1 : 0);
-  const r: number = clampInt(wanted.row, 0, rows - 1 > 0 ? rows - 1 : 0);
-  const rowSpan: number = cellRowSpan(contentHeightPx, rowPitchPx);
-  const lastRow: number = rows - rowSpan > 0 ? rows - rowSpan : 0;
+  const lastCol: number = cols - span.cols > 0 ? cols - span.cols : 0;
+  const lastRow: number = rows - span.rows > 0 ? rows - span.rows : 0;
+  const c: number = clampInt(wanted.col, 0, lastCol);
+  const r: number = clampInt(wanted.row, 0, lastRow);
   const fits: (cell: GridCell) => boolean = (cell: GridCell): boolean => {
-    for (const x of spannedCells(cell, rowSpan)) {
+    for (const x of spannedGridCells(cell, span)) {
       if (occupied.has(x.token)) {
         return false;
       }
     }
     return true;
   };
-  if (r <= lastRow && fits(new GridCell(c, r))) {
+  if (fits(new GridCell(c, r))) {
     return new GridCell(c, r);
   }
   const maxD: number = (cols > 1 ? cols : 1) * (rows > 1 ? rows : 1);
   for (let d = 1; d <= maxD; d++) {
-    for (let row = 0; row < rows; row++) {
-      if (row > lastRow) {
-        continue;
-      }
-      for (let col = 0; col < cols; col++) {
+    for (let row = 0; row <= lastRow; row++) {
+      for (let col = 0; col <= lastCol; col++) {
         const candidate: GridCell = new GridCell(col, row);
         if (!fits(candidate)) {
           continue;
@@ -1940,35 +1889,67 @@ export function resolveCells(
   derived: Map<string, GridCell>,
   cols: number,
   rows: number,
-  cellHeightPx: (entry: HudEntry) => number,
-  rowPitchPx: number
+  spanOf: (entry: HudEntry) => GridSpan
 ): Array<HudGridItem> {
   const taken: Map<string, Array<HudEntry>> = new Map<string, Array<HudEntry>>();
   const out: Map<string, GridCell> = new Map<string, GridCell>();
-  // 第 1 趟：摆过的条目占位。两颗**不同组**的被手改成同一格时先到先得、后者就近让位；
-  // 同组两颗（钉过格子的 S2-2B 配对）共用一格是合法形态，不让位
+  // 第 1 趟：摆过的条目占位
   for (const e of order) {
     const want: GridCell | undefined = placed.get(e.id);
     if (want === undefined || want.isDefault) {
       continue;
     }
-    const blocked: Set<string> = blockingCells(taken, e, cellGroupMatesOf(derived, e), cellHeightPx, rowPitchPx);
-    const cell: GridCell = blocked.has(want.token)
-      ? freeCellNear(want, blocked, cols, rows, cellHeightPx(e), rowPitchPx)
+    const mates: Set<string> = cellGroupMatesOf(derived, e);
+    const blocked: Set<string> = blockingCells(taken, e, mates, spanOf);
+    const span: GridSpan = spanOf(e);
+    let sharesMateCell: boolean = false;
+    mates.forEach((id: string): void => {
+      const explicit: GridCell | undefined = placed.get(id);
+      const mc: GridCell | undefined = explicit !== undefined && !explicit.isDefault ? explicit : derived.get(id);
+      if (mc !== undefined && mc.equals(want)) {
+        sharesMateCell = true;
+      }
+    });
+    let blockedHit: boolean = false;
+    for (const c of spannedGridCells(want, span)) {
+      if (blocked.has(c.token)) {
+        blockedHit = true;
+        break;
+      }
+    }
+    const cell: GridCell = !sharesMateCell && blockedHit
+      ? freeCellNear(want, blocked, cols, rows, span)
       : want;
     putResident(taken, cell, e);
     out.set(e.id, cell);
   }
-  // 第 2 趟：没摆过的用推导格；推导格被摆过的那颗占了就让位（显式优先）
+  // 第 2 趟：没摆过的用推导格
   for (const e of order) {
     if (out.has(e.id)) {
       continue;
     }
-    const blocked: Set<string> = blockingCells(taken, e, cellGroupMatesOf(derived, e), cellHeightPx, rowPitchPx);
+    const mates: Set<string> = cellGroupMatesOf(derived, e);
+    const blocked: Set<string> = blockingCells(taken, e, mates, spanOf);
     const d: GridCell | undefined = derived.get(e.id);
     const want: GridCell = d === undefined ? new GridCell(0, 0) : d;
-    const cell: GridCell = blocked.has(want.token)
-      ? freeCellNear(want, blocked, cols, rows, cellHeightPx(e), rowPitchPx)
+    const span: GridSpan = spanOf(e);
+    let sharesMateCell: boolean = false;
+    mates.forEach((id: string): void => {
+      const explicit: GridCell | undefined = placed.get(id);
+      const mc: GridCell | undefined = explicit !== undefined && !explicit.isDefault ? explicit : derived.get(id);
+      if (mc !== undefined && mc.equals(want)) {
+        sharesMateCell = true;
+      }
+    });
+    let blockedHit: boolean = false;
+    for (const c of spannedGridCells(want, span)) {
+      if (blocked.has(c.token)) {
+        blockedHit = true;
+        break;
+      }
+    }
+    const cell: GridCell = !sharesMateCell && blockedHit
+      ? freeCellNear(want, blocked, cols, rows, span)
       : want;
     putResident(taken, cell, e);
     out.set(e.id, cell);
@@ -1991,29 +1972,26 @@ export function resolveCells(
 export function defaultCellsOf(
   zone: HudZone, order: Array<HudEntry>, plan: HudGridPlan
 ): Map<string, GridCell> {
-  const rowPitchPx: number = plan.rowPitchOf(zone);
   let row: number = 0;
   const out: Map<string, GridCell> = new Map<string, GridCell>();
   for (const group of hudRowGroups(zone, order, plan.perRowOf(zone))) {
-    let contentPx: number = 0;
+    const spans: Array<GridSpan> = [];
     for (const e of group) {
-      const h: number = plan.cellHeightOf(e);
-      const c: number = h > 0 ? h : 0;
-      if (c > contentPx) {
-        contentPx = c;
-      }
+      spans.push(plan.spanOf(e));
     }
-    const span: number = cellRowSpan(contentPx, rowPitchPx);
+    const span: GridSpan = combinedGridSpan(spans);
     if (hudZoneAxis(zone) === HudAxis.GRID) {
-      for (let col = 0; col < group.length; col++) {
-        out.set(group[col].id, new GridCell(col, row));
+      let col: number = 0;
+      for (const entry of group) {
+        out.set(entry.id, new GridCell(col, row));
+        col += plan.spanOf(entry).cols;
       }
     } else {
       for (const entry of group) {
         out.set(entry.id, new GridCell(0, row));
       }
     }
-    row += span;
+    row += span.rows;
   }
   return out;
 }
@@ -2090,6 +2068,18 @@ export function cellSlotLeftPx(
 ): number {
   const c: number = col > 0 ? col : 0;
   return colFromEnd ? gridWidthPx - (c + 1) * pitch.width + gapXPx : c * pitch.width;
+}
+
+/**
+ * 多格宽版本的 [cellSlotLeftPx]：贴右缘的容器按**这一块的总宽**（spanCols 格）往里数。
+ * 单格宽时与旧式逐字同值。
+ */
+export function cellSlotLeftSpanPx(
+  col: number, spanCols: number, pitch: HudSizePx, gridWidthPx: number, gapXPx: number, colFromEnd: boolean
+): number {
+  const c: number = col > 0 ? col : 0;
+  const s: number = spanCols > 1 ? spanCols : 1;
+  return colFromEnd ? gridWidthPx - (c + s) * pitch.width + gapXPx : c * pitch.width;
 }
 
 /**
@@ -2184,17 +2174,32 @@ function defaultCellWidthsPx(
  * [cellHeightPx] 与 [rowPitchPx] 都是无默认值的必传形参（#69 铁律）。
  */
 export function reservedGridRowsOf(
-  anchor: GridAnchor, cellHeightPx: (entry: HudEntry) => number, rowPitchPx: number
+  anchor: GridAnchor, spanOf: (entry: HudEntry) => GridSpan
 ): number {
   if (anchor.zone === HudZone.READOUT || anchor.defaultCells.size === 0) {
     return 0;
   }
-  const heightsByCell: Map<string, Array<number>> = groupDefaultCellHeights(anchor.defaultCells, cellHeightPx);
+  const byCell: Map<string, Array<HudEntry>> = new Map<string, Array<HudEntry>>();
+  anchor.defaultCells.forEach((cell: GridCell, id: string): void => {
+    const entry: HudEntry | undefined = HudEntry.fromId(id);
+    if (entry === undefined) {
+      return;
+    }
+    const cur: Array<HudEntry> | undefined = byCell.get(cell.token);
+    if (cur === undefined) {
+      byCell.set(cell.token, [entry]);
+    } else {
+      cur.push(entry);
+    }
+  });
   let best: number = 0;
-  heightsByCell.forEach((heights: Array<number>, token: string): void => {
+  byCell.forEach((entries: Array<HudEntry>, token: string): void => {
     const cell: GridCell = gridCellOfToken(token);
-    const row: number = cell.row > 0 ? cell.row : 0;
-    const end: number = row + cellRowSpan(maxOrNull(heights, 0), rowPitchPx);
+    const spans: Array<GridSpan> = [];
+    for (const e of entries) {
+      spans.push(spanOf(e));
+    }
+    const end: number = (cell.row > 0 ? cell.row : 0) + combinedGridSpan(spans).rows;
     if (end > best) {
       best = end;
     }
@@ -2203,20 +2208,41 @@ export function reservedGridRowsOf(
 }
 
 /**
- * 预留的**列数**（#80）：只对读数块生效（透明底板 ⇒ 预留不花观感钱），其余容器返回 0 = 底板包内容。
+ * 预留的**列数**（#80，2026-11-25 占格版）：默认表里 `col + 该格占格宽` 的最大值。
+ * 两枚竖 Dock 也预留（固定列宽下再让用户撑宽就会平移所有已落位的颗）。
  */
-export function reservedGridColsOf(anchor: GridAnchor): number {
-  if (anchor.zone !== HudZone.READOUT || anchor.defaultCells.size === 0) {
+export function reservedGridColsOf(
+  anchor: GridAnchor, spanOf: (entry: HudEntry) => GridSpan
+): number {
+  if (anchor.defaultCells.size === 0) {
     return 0;
   }
-  let widest: number = 0;
-  anchor.defaultCells.forEach((cell: GridCell): void => {
-    const col: number = cell.col > 0 ? cell.col : 0;
-    if (col > widest) {
-      widest = col;
+  const byCell: Map<string, Array<HudEntry>> = new Map<string, Array<HudEntry>>();
+  anchor.defaultCells.forEach((cell: GridCell, id: string): void => {
+    const entry: HudEntry | undefined = HudEntry.fromId(id);
+    if (entry === undefined) {
+      return;
+    }
+    const cur: Array<HudEntry> | undefined = byCell.get(cell.token);
+    if (cur === undefined) {
+      byCell.set(cell.token, [entry]);
+    } else {
+      cur.push(entry);
     }
   });
-  return widest + 1;
+  let best: number = 0;
+  byCell.forEach((entries: Array<HudEntry>, token: string): void => {
+    const cell: GridCell = gridCellOfToken(token);
+    const spans: Array<GridSpan> = [];
+    for (const e of entries) {
+      spans.push(spanOf(e));
+    }
+    const end: number = (cell.col > 0 ? cell.col : 0) + combinedGridSpan(spans).cols;
+    if (end > best) {
+      best = end;
+    }
+  });
+  return best;
 }
 
 /**
@@ -2232,18 +2258,14 @@ export function gridPlacementOf(
   items: Array<HudGridItem>,
   childSizes: Array<HudSizePx>,
   gapPx: HudSizePx,
-  rowPitchPx: number,
-  anchor: GridAnchor
+  cellPitchPx: number,
+  anchor: GridAnchor,
+  spanOf: (entry: HudEntry) => GridSpan
 ): GridPlacement {
   if (items.length !== childSizes.length) {
     throw new Error(`格网测量：颗数与尺寸数不等 ${items.length} vs ${childSizes.length}`);
   }
-  const widthOf: Map<string, number> = new Map<string, number>();
-  const heightOf: Map<string, number> = new Map<string, number>();
-  for (let i = 0; i < items.length; i++) {
-    widthOf.set(items[i].entry.id, childSizes[i].width);
-    heightOf.set(items[i].entry.id, childSizes[i].height);
-  }
+  const pitch: HudSizePx = new HudSizePx(cellPitchPx > 1 ? cellPitchPx : 1, cellPitchPx > 1 ? cellPitchPx : 1);
   const cells: Map<string, Array<number>> = new Map<string, Array<number>>();
   for (let i = 0; i < items.length; i++) {
     const token: string = items[i].cell.token;
@@ -2254,55 +2276,32 @@ export function gridPlacementOf(
       cur.push(i);
     }
   }
-  const cellWidths: Array<number> = [];
-  cells.forEach((idx: Array<number>): void => {
-    const widths: Array<number> = [];
-    for (const i of idx) {
-      widths.push(childSizes[i].width);
-    }
-    cellWidths.push(cellContentWidthPx(widths, gapPx.width));
-  });
-  const defaultWidths: Array<number> = defaultCellWidthsPx(anchor.defaultCells, (entry: HudEntry): number => {
-    const w: number | undefined = widthOf.get(entry.id);
-    return w === undefined ? 0 : w;
-  }, gapPx.width);
-  const maxWidth: number = Math.max(maxOrNull(defaultWidths, 0), maxOrNull(cellWidths, 0));
-  const pitch: HudSizePx = gridPitchPx(maxWidth, rowPitchPx, gapPx.width);
-  // 每枚格子的行跨度：格内最高那颗 ÷ 格距
-  const spans: Map<string, number> = new Map<string, number>();
+  const cellSpans: Map<string, GridSpan> = new Map<string, GridSpan>();
   cells.forEach((idx: Array<number>, token: string): void => {
-    let tallest: number = 0;
+    const spans: Array<GridSpan> = [];
     for (const i of idx) {
-      const h: number = childSizes[i].height;
-      if (h > tallest) {
-        tallest = h;
-      }
+      spans.push(spanOf(items[i].entry));
     }
-    spans.set(token, cellRowSpan(tallest, pitch.height));
+    cellSpans.set(token, combinedGridSpan(spans));
   });
   let usedCols: number = 0;
-  for (const item of items) {
-    const col: number = item.cell.col > 0 ? item.cell.col : 0;
-    if (col + 1 > usedCols) {
-      usedCols = col + 1;
-    }
-  }
   let usedRows: number = 0;
   cells.forEach((idx: Array<number>, token: string): void => {
     const cell: GridCell = gridCellOfToken(token);
-    const span: number | undefined = spans.get(token);
-    const s: number = span === undefined ? 1 : span;
-    const end: number = (cell.row > 0 ? cell.row : 0) + (s - 1);
-    if (end + 1 > usedRows) {
-      usedRows = end + 1;
+    const s: GridSpan | undefined = cellSpans.get(token);
+    const span: GridSpan = s === undefined ? GridSpan.UNIT : s;
+    const endC: number = (cell.col > 0 ? cell.col : 0) + span.cols;
+    const endR: number = (cell.row > 0 ? cell.row : 0) + span.rows;
+    if (endC > usedCols) {
+      usedCols = endC;
+    }
+    if (endR > usedRows) {
+      usedRows = endR;
     }
   });
-  const cols: number = Math.max(usedCols, reservedGridColsOf(anchor));
-  const rows: number = Math.max(usedRows, reservedGridRowsOf(anchor, (entry: HudEntry): number => {
-    const h: number | undefined = heightOf.get(entry.id);
-    return h === undefined ? 0 : h;
-  }, pitch.height));
-  const size: HudSizePx = gridSizePx(cols, rows, pitch, gapPx);
+  const cols: number = Math.max(usedCols, reservedGridColsOf(anchor, spanOf));
+  const rows: number = Math.max(usedRows, reservedGridRowsOf(anchor, spanOf));
+  const size: HudSizePx = gridSizePx(cols > 0 ? cols : 1, rows > 0 ? rows : 1, pitch, gapPx);
   const colFromEnd: boolean = gridColFromEndOf(anchor.zone);
   const offsets: Array<HudPointPx> = [];
   for (let i = 0; i < items.length; i++) {
@@ -2310,17 +2309,26 @@ export function gridPlacementOf(
   }
   cells.forEach((idx: Array<number>, token: string): void => {
     const cell: GridCell = gridCellOfToken(token);
+    const s: GridSpan | undefined = cellSpans.get(token);
+    const span: GridSpan = s === undefined ? GridSpan.UNIT : s;
+    const blockLeft: number = cellSlotLeftSpanPx(
+      cell.col, span.cols, pitch, size.width, gapPx.width, colFromEnd
+    );
+    const blockTop: number = (cell.row > 0 ? cell.row : 0) * pitch.height;
+    const blockW: number = span.cols * pitch.width - gapPx.width;
+    const blockH: number = span.rows * pitch.height - gapPx.height;
     const widths: Array<number> = [];
     for (const i of idx) {
       widths.push(childSizes[i].width);
     }
-    const lefts: Array<number> = cellChildLeftsPx(cell, pitch, widths, gapPx.width, size.width, colFromEnd);
-    const spanValue: number | undefined = spans.get(token);
-    const s: number = spanValue === undefined ? 1 : spanValue;
+    const content: number = cellContentWidthPx(widths, gapPx.width);
+    let x: number = blockLeft + truncDiv(blockW - content, 2);
     for (let k = 0; k < idx.length; k++) {
       const childIndex: number = idx[k];
-      offsets[childIndex] = new HudPointPx(lefts[k],
-        cellPlaceOffsetPx(cell, pitch, childSizes[childIndex], s).y);
+      offsets[childIndex] = new HudPointPx(
+        x, blockTop + truncDiv(blockH - childSizes[childIndex].height, 2)
+      );
+      x += childSizes[childIndex].width + gapPx.width;
     }
   });
   return new GridPlacement(pitch, size, offsets);

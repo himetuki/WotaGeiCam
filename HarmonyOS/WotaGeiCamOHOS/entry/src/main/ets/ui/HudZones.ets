@@ -377,6 +377,8 @@ function hudDockSpecialEmpty(_kind: string, _id: string) {
 export struct HudDockZone {
   @Prop items: Array<HudChipModel> = [];
   @Prop boardId: string = '';
+  /** 格步进（vp）：胶囊高 + 一道格距，与安卓 `hudGridRowPitchPx` 同一档（100% 档 34vp） */
+  @Prop pitchVp: number = 34;
   onTap: (id: string) => void = (_id: string): void => {};
   onSize: (w: number, h: number) => void = (_w: number, _h: number): void => {};
   @BuilderParam special: (kind: string, id: string) => void = hudDockSpecialEmpty;
@@ -386,7 +388,8 @@ export struct HudDockZone {
     Row() {
       if (m.icon === 'level' || m.icon === 'volume' || m.icon === 'bt') {
         this.special(m.icon, m.id)
-      } else if (m.icon !== '') {
+      } else if (m.icon === 'refline' || m.icon === 'flashOff' || m.icon === 'flashOn'
+        || m.icon === 'flashAuto' || m.icon === 'flashTorch') {
         HudIconButton({
           kind: m.icon,
           selected: m.selected,
@@ -413,13 +416,46 @@ export struct HudDockZone {
     .id(m.id)
   }
 
+  /** 这一列共占几格（由占格坐标推出，空容器按 1 格兜底） */
+  private contentCols(): number {
+    let cols: number = 1;
+    for (const m of this.items) {
+      const end: number = m.cellCol + m.spanCols;
+      if (end > cols) {
+        cols = end;
+      }
+    }
+    return cols;
+  }
+
+  private contentRows(): number {
+    let rows: number = 1;
+    for (const m of this.items) {
+      const end: number = m.cellRow + m.spanRows;
+      if (end > rows) {
+        rows = end;
+      }
+    }
+    return rows;
+  }
+
   build() {
-    Column({ space: Hzt.DOCK_GAP }) {
+    // 2026-11-25 可变占格：条目按 (cellCol, cellRow) 落位，每块宽高 = span×格步进 − 一道格距。
+    // 不再用 Column 顺序挤排——那样"数值胶囊 3×1 / 姿态仪 2×3"这类占格根本表达不出来。
+    Stack({ alignContent: Alignment.TopStart }) {
       ForEach(this.items, (m: HudChipModel): void => {
-        this.item(m)
+        Row() {
+          this.item(m)
+        }
+        .width(m.spanCols * this.pitchVp - Hzt.DOCK_GAP)
+        .height(m.spanRows * this.pitchVp - Hzt.DOCK_GAP)
+        .justifyContent(FlexAlign.Center)
+        .alignItems(VerticalAlign.Center)
+        .position({ x: m.cellCol * this.pitchVp, y: m.cellRow * this.pitchVp })
       }, (m: HudChipModel): string => m.key())
     }
-    .alignItems(HorizontalAlign.Center)
+    .width(this.contentCols() * this.pitchVp - Hzt.DOCK_GAP + 2 * Hzt.BOARD_PAD)
+    .height(this.contentRows() * this.pitchVp - Hzt.DOCK_GAP + 2 * Hzt.BOARD_PAD)
     .padding(Hzt.BOARD_PAD)
     .borderRadius(Hzt.BOARD_RADIUS)
     .border({ width: 1, color: Hzt.BOARD_BORDER })
@@ -521,40 +557,61 @@ export struct HudTopZone {
 /** 读数块：若干行 `值 副名` 独立悬浮 chip，行/列间距 6dp、容器内边距 6dp（无整块底板） */
 @Component
 export struct HudReadoutZone {
-  @Prop rows: Array<Array<HudChipModel>> = [];
+  /** 已带占格坐标的条目（数值胶囊 3×1；2026-11-25 可变占格） */
+  @Prop items: Array<HudChipModel> = [];
   @Prop boardId: string = '';
+  /** 格步进（vp）：胶囊高 + 读数块那道 6dp 格距（100% 档 36vp） */
+  @Prop pitchVp: number = 36;
   onTap: (id: string) => void = (_id: string): void => {};
   onSize: (w: number, h: number) => void = (_w: number, _h: number): void => {};
 
-  build() {
-    Column({ space: Hzt.READOUT_GAP }) {
-      ForEach(this.rows, (row: Array<HudChipModel>): void => {
-        Row({ space: Hzt.READOUT_GAP }) {
-          ForEach(row, (m: HudChipModel): void => {
-            Row() {
-              HudChip({
-                main: m.main,
-                secondary: m.secondary,
-                selected: m.selected,
-                chipEnabled: m.enabled,
-                padH: Hzt.CHIP_PAD_H_STD,
-                onTap: (): void => {
-                  this.onTap(m.id);
-                }
-              })
-            }
-            .id(m.id)
-          }, (m: HudChipModel): string => m.key())
-        }
-      }, (row: Array<HudChipModel>): string => {
-        let key: string = '';
-        for (const m of row) {
-          key += (key === '' ? '' : ',') + m.key();
-        }
-        return key;
-      })
+  private contentCols(): number {
+    let cols: number = 1;
+    for (const m of this.items) {
+      const end: number = m.cellCol + m.spanCols;
+      if (end > cols) {
+        cols = end;
+      }
     }
-    .alignItems(HorizontalAlign.End)
+    return cols;
+  }
+
+  private contentRows(): number {
+    let rows: number = 1;
+    for (const m of this.items) {
+      const end: number = m.cellRow + m.spanRows;
+      if (end > rows) {
+        rows = end;
+      }
+    }
+    return rows;
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      ForEach(this.items, (m: HudChipModel): void => {
+        Row() {
+          HudChip({
+            main: m.main,
+            secondary: m.secondary,
+            selected: m.selected,
+            chipEnabled: m.enabled,
+            padH: Hzt.CHIP_PAD_H_STD,
+            onTap: (): void => {
+              this.onTap(m.id);
+            }
+          })
+        }
+        .width(m.spanCols * this.pitchVp - Hzt.READOUT_GAP)
+        .height(m.spanRows * this.pitchVp - Hzt.READOUT_GAP)
+        .justifyContent(FlexAlign.End)
+        .alignItems(VerticalAlign.Center)
+        .position({ x: m.cellCol * this.pitchVp, y: m.cellRow * this.pitchVp })
+        .id(m.id)
+      }, (m: HudChipModel): string => m.key())
+    }
+    .width(this.contentCols() * this.pitchVp - Hzt.READOUT_GAP + 2 * Hzt.READOUT_PAD)
+    .height(this.contentRows() * this.pitchVp - Hzt.READOUT_GAP + 2 * Hzt.READOUT_PAD)
     .padding(Hzt.READOUT_PAD)
     .id(this.boardId)
     .onAreaChange((_old: Area, area: Area): void => {

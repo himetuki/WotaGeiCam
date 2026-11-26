@@ -90,7 +90,7 @@ test('settings写入点统一走syncParamLabels', () => {
 test('五容器ForEach用内容键_值变即重建', () => {
   const zones: string = sourceText('entry/src/main/ets/ui/HudZones.ets');
   const keyed: number = (zones.match(/m\.key\(\)/g) ?? []).length;
-  assertTrue(keyed >= 4, '左/右 Dock、读数行、伴随带的条目键都必须含内容');
-  assertTrue(zones.indexOf('for (const m of row) {') >= 0 && zones.indexOf('key += (key === \'\' ? \'\' : \',\') + m.key();') >= 0,
-    '读数行的行键必须由条目内容键拼成');
+  assertTrue(keyed >= 2, '左/右 Dock 与读数块的条目键都必须含内容');
+  assertTrue(zones.indexOf('@Prop items: Array<HudChipModel>') >= 0,
+    '读数块与 Dock 都按 items（带占格坐标）渲染');
 });

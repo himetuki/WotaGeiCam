@@ -12,6 +12,7 @@
  * "页格与 Dock 同源"拿**两个独立算式**对撞（页格函数 vs 胶囊高+4dp 的手算式）；
  * "末格弃掉"拿 ceil 会给出的 23 列 / 11 行当反面对照；"整块判据"拿 1 档的对照支证明它在跑。
  */
+import { gridSpanOf } from '../../entry/src/main/ets/core/HudLayout';
 import {
   HudPageCell, gridCellToPageCell, pageCellAtPointer, pageCellOffsetPx, pageCellPx, pageCellsBlocked,
   pageCellToGridCell, pageGridBoxOf, pageGridColCap, pageGridRowCap
@@ -158,44 +159,27 @@ test('越界指针下界钳0_上界不钳', () => {
 
 // ------------------------------------------------------------------ 四、占用判据：整块不相交
 
-test('占用判据_整块压住后续档_搭档只占起始档', () => {
-  // 实测高（与上游同一批手算值）：姿态仪 144px ÷ 68px = 3 档
-  const heights: Map<string, number> = new Map<string, number>();
-  heights.set(e(CamPill.LEVEL).id, 144);
-  heights.set(e(CamPill.VOLUME).id, 142);
-  const heightOf = (entry: HudEntry): number => {
-    const v: number | undefined = heights.get(entry.id);
-    return v === undefined ? 0 : v;
-  };
+test('占用判据_整块压住后续格_搭档只占起始档', () => {
+  // 2026-11-25 占格模型：姿态仪 2×3（6 格）、蓝牙 2×1（2 格）
+  const heightOf = (entry: HudEntry): number => 0;
   const residents: Map<string, Array<HudEntry>> = new Map<string, Array<HudEntry>>();
   residents.set(new HudPageCell(0, 0).token, [e(CamPill.LEVEL)]);
   residents.set(new HudPageCell(0, 3).token, [e(CamPill.BT)]);
-
-  // ① self = null（旧口径"有人就算占"）：配对块的三档 (0,0)(0,1)(0,2) + 蓝牙 (0,3)
-  assertEq('0.0,0.1,0.2,0.3',
+  assertEq('0.0,0.1,0.2,0.3,1.0,1.1,1.2,1.3',
     Array.from(pageCellsBlocked(residents, null, new Set<string>(), heightOf, 68)).sort().join(','));
-  // ② 蓝牙眼里：别人的三档全算占，自己那一档 (0,3) 不算
-  assertEq('0.0,0.1,0.2',
+  assertEq('0.0,0.1,0.2,1.0,1.1,1.2',
     Array.from(pageCellsBlocked(residents, e(CamPill.BT), new Set<string>(), heightOf, 68)).sort().join(','));
-  // ③ 搭档（音量表）眼里：起始档 (0,0) 不挡（合回配对的入口），块的中间两档照旧挡
   const mates: Set<string> = new Set<string>();
   mates.add(e(CamPill.LEVEL).id);
-  assertEq('0.1,0.2,0.3',
+  assertEq('0.1,0.2,0.3,1.0,1.1,1.2,1.3',
     Array.from(pageCellsBlocked(residents, e(CamPill.VOLUME), mates, heightOf, 68)).sort().join(','));
-  // ④ 哨兵格不占任何档（没摆过的条目不挡路）
   const sentinelResidents: Map<string, Array<HudEntry>> = new Map<string, Array<HudEntry>>();
   sentinelResidents.set(HudPageCell.DEFAULT.token, [e(CamPill.LEVEL)]);
   assertEq(0, pageCellsBlocked(sentinelResidents, null, new Set<string>(), heightOf, 68).size);
 });
 
 test('占用判据_候选跨格块的尾巴压别人锚点也算挡', () => {
-  // 候选 (0,0) 是 144px ⇒ 3 档 (0,0)(0,1)(0,2)，其中 (0,1) 正是蓝牙的锚点 ⇒ 整块与占位集相交 ⇒ 挡
-  const heights: Map<string, number> = new Map<string, number>();
-  heights.set(e(CamPill.LEVEL).id, 144);
-  const heightOf = (entry: HudEntry): number => {
-    const v: number | undefined = heights.get(entry.id);
-    return v === undefined ? 0 : v;
-  };
+  const heightOf = (entry: HudEntry): number => 0;
   const residents: Map<string, Array<HudEntry>> = new Map<string, Array<HudEntry>>();
   residents.set(new HudPageCell(0, 1).token, [e(CamPill.BT)]);
   const blocked: Set<string> = pageCellsBlocked(residents, null, new Set<string>(), heightOf, 68);
@@ -207,28 +191,20 @@ test('占用判据_候选跨格块的尾巴压别人锚点也算挡', () => {
       hit = true;
     }
   }
-  assertTrue(hit, '候选三档里有一档被占（尾巴 (0,1) 压住蓝牙的锚点）');
-  // 成对对照：同一颗换成 1 档（量不到高）时占位集只剩蓝牙自己那一档，候选 (0,0) 不再压人
-  const flat: Set<string> = pageCellsBlocked(residents, null, new Set<string>(),
-    (entry: HudEntry): number => 0, 68);
-  assertEq(1, flat.size);
+  assertTrue(hit, '候选三格里有一格被占（(0,1) 是蓝牙的锚点）');
+  // 成对对照：换成 1 格 （GridSpan.UNIT）时占位集只剩蓝牙自己那一格
+  const flat: Set<string> = blockingCells(residents, null, new Set<string>(), gridSpanOf);
+  assertEq(2, flat.size, '蓝牙 2×1 占两格');
   assertTrue(flat.has(new HudPageCell(0, 1).token));
-  assertFalse(flat.has(new HudPageCell(0, 0).token));
+  assertTrue(flat.has(new HudPageCell(1, 1).token));
 });
 
 test('页格占用桥与Dock占用判据逐字同源', () => {
-  // 页格 token 与 Dock 格 token 是同一编码（`0.2` / `-`），所以桥两侧的集合可以直接对撞：
-  // 这条防"页格另写一份占用逻辑"——那份副本会在 mate 与跨度这两档与 Dock 分叉。
-  const heights: Map<string, number> = new Map<string, number>();
-  heights.set(e(CamPill.LEVEL).id, 144);
-  const heightOf = (entry: HudEntry): number => {
-    const v: number | undefined = heights.get(entry.id);
-    return v === undefined ? 0 : v;
-  };
+  const heightOf = (entry: HudEntry): number => 0;
   const residents: Map<string, Array<HudEntry>> = new Map<string, Array<HudEntry>>();
   residents.set('0.0', [e(CamPill.LEVEL)]);
   const asPage: Set<string> = pageCellsBlocked(residents, null, new Set<string>(), heightOf, 68);
-  const asGrid: Set<string> = blockingCells(residents, null, new Set<string>(), heightOf, 68);
+  const asGrid: Set<string> = blockingCells(residents, null, new Set<string>(), gridSpanOf);
   assertEq(Array.from(asGrid).sort().join(','), Array.from(asPage).sort().join(','));
 });
 

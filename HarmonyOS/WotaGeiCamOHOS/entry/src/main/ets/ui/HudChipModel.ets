@@ -23,9 +23,18 @@ export class HudChipModel {
    * 'level' / 'volume' / 'bt' = 页面 specialBuilder 渲染的特殊件。
    */
   readonly icon: string;
+  /** 所属容器的**格列**（2026-11-25 可变占格布局；非网格容器恒 0） */
+  readonly cellCol: number;
+  /** 所属容器的**格行** */
+  readonly cellRow: number;
+  /** 占格宽（格数）：数值胶囊 3、文字胶囊 2、图标 2、姿态仪 2、音量表 1 */
+  readonly spanCols: number;
+  /** 占格高（格数）：数值/文字胶囊 1、图标 2、姿态仪/音量表 3 */
+  readonly spanRows: number;
 
   constructor(id: string, main: string, secondary: string, selected: boolean, enabled: boolean,
-    standard: boolean = false, icon: string = '') {
+    standard: boolean = false, icon: string = '', cellCol: number = 0, cellRow: number = 0,
+    spanCols: number = 1, spanRows: number = 1) {
     this.id = id;
     this.main = main;
     this.secondary = secondary;
@@ -33,11 +42,21 @@ export class HudChipModel {
     this.enabled = enabled;
     this.standard = standard;
     this.icon = icon;
+    this.cellCol = cellCol;
+    this.cellRow = cellRow;
+    this.spanCols = spanCols;
+    this.spanRows = spanRows;
+  }
+
+  /** 套上占格坐标（渲染/编辑页共用；其余字段原样复制） */
+  withCell(cellCol: number, cellRow: number, spanCols: number, spanRows: number): HudChipModel {
+    return new HudChipModel(this.id, this.main, this.secondary, this.selected, this.enabled,
+      this.standard, this.icon, cellCol, cellRow, spanCols, spanRows);
   }
 
   /** ForEach 内容键：任一字段变化即换键 ⇒ 条目重建（同键不重渲染是 ForEach 的既定语义） */
   key(): string {
     return `${this.id}|${this.main}|${this.secondary}|${this.selected ? 1 : 0}|${this.enabled ? 1 : 0}` +
-      `|${this.standard ? 1 : 0}|${this.icon}`;
+      `|${this.standard ? 1 : 0}|${this.icon}|${this.cellCol}.${this.cellRow}.${this.spanCols}x${this.spanRows}`;
   }
 }

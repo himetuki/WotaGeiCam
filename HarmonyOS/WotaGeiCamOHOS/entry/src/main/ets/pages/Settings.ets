@@ -1113,7 +1113,7 @@ struct Settings {
           '可多选叠加在取景页顶栏的常驻读数条；默认上屏 快门/帧率/码率/感光度，其余点选追加，全部取消则不显示读数条。',
           `${this.hudItemCount()} 项`)
         Row() {
-          this.pill('调整顺序 →', false, (): void => {
+          this.pill('编辑布局 / 顺序 →', false, (): void => {
             this.getUIContext().getRouter().pushUrl({ url: 'pages/HudEditor' });
           })
         }

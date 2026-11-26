@@ -5,6 +5,7 @@
  * 没有渲染面（HUD 是 T31 取证后的固定结构，只有 READOUT 区是有序列表），故本批只落
  * 「同容器内拖拽换位」这半——跨容器拖拽仍是产品决策（重做取景 HUD）且必须真机验收。
  */
+import { gridSpanOf } from '../../entry/src/main/ets/core/HudLayout';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { HudDragOrder } from '../../entry/src/main/ets/core/HudDragOrder';
@@ -117,7 +118,7 @@ test('接线+行为：编辑器换区（⇄）走 moveEntryTo 表驱动，条目
   const entry = table.orderOf(HudZone.READOUT)[0];
   const next: HudZone = zones[(zones.indexOf(HudZone.READOUT) + 1) % zones.length];
   const PLAN_ALL: HudGridPlan = new HudGridPlan(new Set<string>(), 3,
-    (_z: HudZone): number => 56, (_e: HudEntry): number => 48);
+    (_z: HudZone): number => 56, (_e: HudEntry): number => 48, gridSpanOf);
   const moved = table.moveEntryTo(entry, next, table.orderOf(next).length, PLAN_ALL).normalize();
   assertEq(next, moved.sourceZoneOf(entry), '归属随换区走');
   let count: number = 0;

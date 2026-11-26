@@ -1,19 +1,19 @@
 /**
- * 取景读数编辑页（J3b）：读数条的**顺序**与**显隐**。
+ * 取景读数编辑页（J3b + 2026-11-25 布局拖拽）：读数条的**顺序/显隐** + 左/右 Dock 与读数块的**占格拖拽**。
  *
- * 与上游「编辑控件」页（HudLayoutEditor，自由拖拽换区/落格）的关系——**设计性偏离（登记）**：
- * 本侧取景 HUD 是 T31 真机取证后的固定结构（顶栏两行 + Dock 2×4 + 更多面板），没有上游
- * 五容器可自由布局的结构，自由拖拽没有对应落点；本页只做「READOUT 容器内的顺序 + 显隐」，
- * 顺序经 `HudLayoutTable.withZoneOrder` 落进 `hud_layout` 的**真实 v2 编码**（与上游逐字节
- * 同一份契约，将来若做完整编辑器，这份存量数据直接可用），显隐走 `hud_items` 掩码（J3a）。
- *
- * 纪律：编解码/顺序改写只经 core/HudLayout 与 core/Constants 的纯函数，本页不手写任何
+ * 2026-11-25 起与上游对齐：三枚网格容器（左 Dock / 右 Dock / 读数块）按 `HudLayoutTable.gridItems`
+ * 的格子摆放，控件按类型固定占格（数值胶囊 3×1、文字 2×1、图标 2×2、姿态仪 2×3、音量表 1×3）；
+ * 拖动只吸附容器格网，**取消控件间吸附**（目标被占就落最近空格，不交换/不推挤）。
+ * 顺序改写与落格仍只经 core/HudLayout 的纯函数（`placeEntryAt` / `withZoneOrder`），本页不手写
  * 位运算或串拼接；每次动作即存（SettingsStore.save 串行化）。
  */
 import { common } from '@kit.AbilityKit';
 import { CameraSettings, SettingsStore } from '../ui/SettingsStore';
-import { HudItem, HudItems } from '../core/Constants';
-import { HudEntry, HudGridPlan, HudLayoutTable, HudZone, editorVisibleEntries, hudZoneAll, hudZoneKey } from '../core/HudLayout';
+import { CamPill, CamPills, HudItem, HudItems } from '../core/Constants';
+import {
+  GridCell, HudEntry, HudGridItem, HudGridPlan, HudLayoutTable, HudZone,
+  editorVisibleEntries, gridSpanOf, hudZoneAll, hudZoneKey
+} from '../core/HudLayout';
 import { HudDragOrder } from '../core/HudDragOrder';
 import { HudColor, HudShape, HudSpace, HudTouch, HudType } from '../ui/HudTokens';
 import { WindowChrome } from '../ui/WindowChrome';
@@ -27,6 +27,13 @@ struct HudEditor {
   /** HDG 批：拖拽状态（-1 = 未拖）。按下记起下标，移动时按位移算目标下标，释放落位 */
   @State dragFrom: number = -1;
   @State dragTo: number = -1;
+  /** 2026-11-25 布局拖拽：被拖条目 id、来源容器、跟手位移（vp） */
+  @State dragEntryId: string = '';
+  @State dragZoneKey: string = '';
+  @State dragDx: number = 0;
+  @State dragDy: number = 0;
+  /** true = 布局编辑（按格拖拽）；false = 顺序编辑（原 READOUT 列表） */
+  @State layoutMode: boolean = true;
   private rowHeightVp: number = 0;
   @State loading: boolean = true;
   @State message: string = '';
@@ -102,14 +109,89 @@ struct HudEditor {
     this.persist();
   }
 
-  /** 换区用的最小格网计划（换区写表用：可见集 + 保守格距/条目高；真机视觉再调） */
+  /** 换区用的最小格网计划（换区写表用：可见集 + 固定占格；格距只影响渲染层，写表只读 span） */
   private zonePlan(): HudGridPlan {
     return new HudGridPlan(
       editorVisibleEntries(this.settings.levelEnabled),
       3,
       (_zone: HudZone): number => 56,
-      (_entry: HudEntry): number => 48
+      (_entry: HudEntry): number => 48,
+      gridSpanOf
     );
+  }
+
+  /** 某容器这一帧的格子清单（顺序已按格子解析，跨组撞格会就近让位） */
+  private gridItemsOf(zone: HudZone): Array<HudGridItem> {
+    return HudLayoutTable.decode(this.settings.hudLayout).gridItems(zone, this.zonePlan());
+  }
+
+  /** 格步进（vp）：100% 档 34vp（Dock）/ 36vp（读数块），与录制页 hudGridRowPitchPx 同一档 */
+  private pitchVpOf(zone: HudZone): number {
+    return zone === HudZone.READOUT ? 36 : 34;
+  }
+
+  private layoutCols(zone: HudZone): number {
+    let cols: number = 1;
+    for (const item of this.gridItemsOf(zone)) {
+      const end: number = item.cell.col + gridSpanOf(item.entry).cols;
+      if (end > cols) {
+        cols = end;
+      }
+    }
+    return cols;
+  }
+
+  private layoutRows(zone: HudZone): number {
+    let rows: number = 1;
+    for (const item of this.gridItemsOf(zone)) {
+      const end: number = item.cell.row + gridSpanOf(item.entry).rows;
+      if (end > rows) {
+        rows = end;
+      }
+    }
+    return rows;
+  }
+
+  private layoutLabel(entry: HudEntry): string {
+    const item: HudItem | undefined = entry.item;
+    if (item !== undefined) {
+      return HudItems.label(item);
+    }
+    const pill: CamPill | undefined = entry.pill;
+    return pill === undefined ? entry.id : CamPills.label(pill);
+  }
+
+  /** 松手：按跟手位移换算目标格，写表（取消控件间吸附：被占就就近落空格） */
+  private endLayoutDrag(zone: HudZone, entry: HudEntry): void {
+    const pitch: number = this.pitchVpOf(zone);
+    const items: Array<HudGridItem> = this.gridItemsOf(zone);
+    let current: GridCell | undefined = undefined;
+    for (const item of items) {
+      if (item.entry.id === entry.id) {
+        current = item.cell;
+        break;
+      }
+    }
+    const dx: number = this.dragDx;
+    const dy: number = this.dragDy;
+    this.dragEntryId = '';
+    this.dragZoneKey = '';
+    this.dragDx = 0;
+    this.dragDy = 0;
+    if (current === undefined) {
+      return;
+    }
+    const col: number = Math.max(0, Math.round((current.col * pitch + dx) / pitch));
+    const row: number = Math.max(0, Math.round((current.row * pitch + dy) / pitch));
+    const table: HudLayoutTable = HudLayoutTable.decode(this.settings.hudLayout);
+    const index: number = table.orderOf(zone).findIndex((e: HudEntry): boolean => e.id === entry.id);
+    const rewritten: HudLayoutTable = table.placeEntryAt(
+      entry, zone, index < 0 ? 0 : index, new GridCell(col, row), this.zonePlan()
+    );
+    this.settings.hudLayout = rewritten.encode();
+    this.order = rewritten.orderOf(HudZone.READOUT);
+    this.persist();
+    this.message = `已落 (${col},${row})`;
   }
 
   /**
@@ -211,6 +293,71 @@ struct HudEditor {
     return item === undefined ? entry.id : HudItems.label(item);
   }
 
+  /** 布局编辑卡片：按格子摆放的容器预览；拖动条目改格（只吸附容器格网） */
+  @Builder
+  layoutCard(zone: HudZone, title: string) {
+    Column({ space: 4 }) {
+      Text(title)
+        .fontSize(HudType.LABEL)
+        .fontColor(HudColor.TEXT_SECONDARY)
+        .width('100%')
+      Scroll() {
+        Stack({ alignContent: Alignment.TopStart }) {
+          ForEach(this.gridItemsOf(zone), (item: HudGridItem): void => {
+            Text(this.layoutLabel(item.entry))
+              .fontSize(HudType.LABEL)
+              .fontColor(this.dragEntryId === item.entry.id ? HudColor.ACCENT : HudColor.TEXT_PRIMARY)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .textAlign(TextAlign.Center)
+              .width(gridSpanOf(item.entry).cols * this.pitchVpOf(zone) - 4)
+              .height(gridSpanOf(item.entry).rows * this.pitchVpOf(zone) - 4)
+              .backgroundColor(HudColor.PILL_BG)
+              .borderRadius(8)
+              .border({
+                width: this.dragEntryId === item.entry.id ? 1 : 0,
+                color: HudColor.ACCENT
+              })
+              .position({
+                x: item.cell.col * this.pitchVpOf(zone) +
+                  (this.dragEntryId === item.entry.id ? this.dragDx : 0),
+                y: item.cell.row * this.pitchVpOf(zone) +
+                  (this.dragEntryId === item.entry.id ? this.dragDy : 0)
+              })
+              .gesture(
+                PanGesture({ fingers: 1, distance: 4 })
+                  .onActionStart((): void => {
+                    this.dragEntryId = item.entry.id;
+                    this.dragZoneKey = hudZoneKey(zone);
+                    this.dragDx = 0;
+                    this.dragDy = 0;
+                  })
+                  .onActionUpdate((e: GestureEvent): void => {
+                    if (this.dragEntryId === item.entry.id) {
+                      this.dragDx = e.offsetX;
+                      this.dragDy = e.offsetY;
+                    }
+                  })
+                  .onActionEnd((): void => {
+                    if (this.dragEntryId === item.entry.id) {
+                      this.endLayoutDrag(zone, item.entry);
+                    }
+                  })
+              )
+          }, (item: HudGridItem): string => `${item.entry.id}_${item.cell.token}_${gridSpanOf(item.entry).cols}x${gridSpanOf(item.entry).rows}`)
+        }
+        .width(this.layoutCols(zone) * this.pitchVpOf(zone) + 4)
+        .height(this.layoutRows(zone) * this.pitchVpOf(zone) + 4)
+      }
+      .scrollable(ScrollDirection.Vertical)
+      .scrollBar(BarState.Off)
+      .height(150)
+      .width('100%')
+      .align(Alignment.TopStart)
+    }
+    .width('100%')
+  }
+
   build() {
     Column({ space: HudSpace.XS }) {
       Row({ space: HudSpace.M }) {
@@ -253,6 +400,39 @@ struct HudEditor {
         .justifyContent(FlexAlign.Center)
       } else {
         Column({ space: HudSpace.S }) {
+          Row({ space: HudSpace.S }) {
+            Button(this.layoutMode ? '顺序编辑' : '布局编辑')
+              .fontSize(HudType.VALUE)
+              .fontColor(HudColor.TEXT_PRIMARY)
+              .height(HudTouch.BUTTON_HEIGHT)
+              .borderRadius(HudShape.PILL_RADIUS)
+              .backgroundColor(HudColor.PILL_BG)
+              .padding({ left: 14, right: 14 })
+              .onClick((): void => {
+                this.layoutMode = !this.layoutMode;
+              })
+            Text(this.layoutMode
+              ? '按住条目拖动：只吸附容器格网，控件之间不再互相吸附（目标被占就落最近空格）'
+              : '顺序自上而下对应取景页读数条从左到右、从上到下；长按 ≡ 拖动或点 ↑/↓ 调整。')
+              .fontSize(HudType.LABEL)
+              .fontColor(HudColor.TEXT_TERTIARY)
+              .layoutWeight(1)
+          }
+          .width('100%')
+          if (this.layoutMode) {
+            Scroll() {
+              Column({ space: HudSpace.S }) {
+                this.layoutCard(HudZone.LEFT, '左 Dock（参考线 2×2 / 闪光 2×2 / 文字胶囊 2×1）')
+                this.layoutCard(HudZone.RIGHT, '右 Dock（姿态仪 2×3 + 音量表 1×3 同格 / 其余 2×1）')
+                this.layoutCard(HudZone.READOUT, '读数块（数值胶囊统一 3×1）')
+              }
+              .width('100%')
+            }
+            .scrollable(ScrollDirection.Vertical)
+            .scrollBar(BarState.Off)
+            .layoutWeight(1)
+            .width('100%')
+          } else {
           Text('顺序自上而下对应取景页读数条从左到右、从上到下；长按 ≡ 拖动或点 ↑/↓ 调整。关掉显示的读数保留位置，重新打开回到原位。')
             .fontSize(HudType.LABEL)
             .fontColor(HudColor.TEXT_TERTIARY)
@@ -346,6 +526,7 @@ struct HudEditor {
           .layoutWeight(1)
           .width('100%')
           .scrollBar(BarState.Off)
+          }
 
           Button('恢复默认顺序')
             .fontSize(HudType.VALUE)

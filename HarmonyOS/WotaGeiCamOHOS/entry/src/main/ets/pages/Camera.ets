@@ -95,7 +95,10 @@ import { ClipFilter } from '../media/MediaTag';
 import { AbRange } from '../player/PlayerModel';
 import { RefLine, RefLineEntry, RefLineType } from '../core/RefLine';
 import { HUD_ROW_GAP_DP, hudPerRowFor, hudRoomDp } from '../core/HudMetrics';
-import { HudEntry, HudLayoutTable, HudZone, ReadoutRowPlan, hudRowGroups, planReadoutRow } from '../core/HudLayout';
+import {
+  GridSpan, HudEntry, HudGridItem, HudGridPlan, HudLayoutTable, HudZone, ReadoutRowPlan,
+  gridSpanOf, hudGridRowPitchPx, hudRowGroups, planReadoutRow
+} from '../core/HudLayout';
 import { capacityTierText, freeSpaceShort, recordRemainSecOf, recordRemainText, sizePillText, sizeTierShort, zoomPillText } from '../core/HudPillText';
 import { UserSettings } from '../core/UserSettings';
 import { FocusTapArbiter, FocusTapMath } from '../core/FocusTap';
@@ -3251,6 +3254,36 @@ struct CameraPage {
     return this.readoutTable().visibleOrderOf(zone, this.hudVisibleEntryIds());
   }
 
+  /**
+   * 一帧网格解析的输入（2026-11-25 占格模型）：可见集 + 读数分行档 + 格步进 + 固定占格。
+   * 格步进走 [hudGridRowPitchPx]（胶囊高 + 一道格距），与安卓渲染层同一个数。
+   */
+  private hudGridPlan(): HudGridPlan {
+    const density: number = vp2px(1);
+    return new HudGridPlan(
+      this.hudVisibleEntryIds(),
+      this.hudReadoutPlan().perRow,
+      (zone: HudZone): number => hudGridRowPitchPx(zone, this.hudFontScale, density),
+      (_entry: HudEntry): number => 0,
+      gridSpanOf
+    );
+  }
+
+  /** 某容器这一帧的格子清单（渲染按 cell/span 摆放，不再按顺序挤排） */
+  private hudZoneGridItems(zone: HudZone): Array<HudGridItem> {
+    return this.readoutTable().gridItems(zone, this.hudGridPlan());
+  }
+
+  /** 竖 Dock 的格步进（vp）：34vp（100% 档）/ 38vp（120% 档） */
+  private hudDockPitchVp(): number {
+    return px2vp(hudGridRowPitchPx(HudZone.LEFT, this.hudFontScale, vp2px(1)));
+  }
+
+  /** 读数块的格步进（vp）：36vp（100% 档，含 6dp 格距） */
+  private hudReadoutPitchVp(): number {
+    return px2vp(hudGridRowPitchPx(HudZone.READOUT, this.hudFontScale, vp2px(1)));
+  }
+
   private hudReadoutCount(): number {
     return this.hudZoneEntries(HudZone.READOUT).length;
   }
@@ -3407,10 +3440,11 @@ struct CameraPage {
 
   private hudLeftDockModels(): Array<HudChipModel> {
     const out: Array<HudChipModel> = [];
-    for (const entry of this.hudZoneEntries(HudZone.LEFT)) {
-      const pill: CamPill | undefined = entry.pill;
+    for (const item of this.hudZoneGridItems(HudZone.LEFT)) {
+      const pill: CamPill | undefined = item.entry.pill;
       if (pill !== undefined) {
-        out.push(this.hudPillModel(pill));
+        const span: GridSpan = gridSpanOf(item.entry);
+        out.push(this.hudPillModel(pill).withCell(item.cell.col, item.cell.row, span.cols, span.rows));
       }
     }
     return out;
@@ -3419,15 +3453,16 @@ struct CameraPage {
   /**
    * 右竖 Dock：水平仪与音量表**相邻时并成一格横排**（上游 S2-2B 规则，`rightDockPacksLevelAndVolume`）。
    * 并排时合成一枚 `levelvolume` 特殊件（id 用 LEVEL 的条目 id，两者都没有弹层锚点需求）。
+   * 2026-11-25：格子来自 `gridItems`，合并件用配对块的 3×3 占格。
    */
   private hudRightDockModels(): Array<HudChipModel> {
-    const entries: Array<HudEntry> = this.hudZoneEntries(HudZone.RIGHT);
+    const items: Array<HudGridItem> = this.hudZoneGridItems(HudZone.RIGHT);
     const levelId: string = this.pillIdOf(CamPill.LEVEL);
     const volumeId: string = this.pillIdOf(CamPill.VOLUME);
     let packed: boolean = false;
-    for (let i: number = 0; i + 1 < entries.length; i++) {
-      const a: string = entries[i].id;
-      const b: string = entries[i + 1].id;
+    for (let i: number = 0; i + 1 < items.length; i++) {
+      const a: string = items[i].entry.id;
+      const b: string = items[i + 1].entry.id;
       if ((a === levelId && b === volumeId) || (a === volumeId && b === levelId)) {
         packed = true;
         break;
@@ -3436,8 +3471,8 @@ struct CameraPage {
     const out: Array<HudChipModel> = [];
     let consumedLevel: boolean = false;
     let consumedVolume: boolean = false;
-    for (let i: number = 0; i < entries.length; i++) {
-      const entry: HudEntry = entries[i];
+    for (const item of items) {
+      const entry: HudEntry = item.entry;
       const id: string = entry.id;
       if (packed && (id === levelId || id === volumeId)) {
         if (consumedLevel || consumedVolume) {
@@ -3446,32 +3481,27 @@ struct CameraPage {
         consumedLevel = true;
         consumedVolume = true;
         out.push(new HudChipModel(levelId, '水平仪', '', false,
-          this.levelOn && this.levelAvailable, false, 'levelvolume'));
+          this.levelOn && this.levelAvailable, false, 'levelvolume')
+          .withCell(item.cell.col, item.cell.row, 3, 3));
         continue;
       }
       const pill: CamPill | undefined = entry.pill;
       if (pill !== undefined) {
-        out.push(this.hudPillModel(pill));
+        const span: GridSpan = gridSpanOf(entry);
+        out.push(this.hudPillModel(pill).withCell(item.cell.col, item.cell.row, span.cols, span.rows));
       }
     }
     return out;
   }
 
-  /** 读数块分行模型：条目顺序/换行档与 planReadoutRow 同源 */
-  private hudReadoutRows(): Array<Array<HudChipModel>> {
-    const groups: Array<Array<HudEntry>> = hudRowGroups(HudZone.READOUT,
-      this.hudZoneEntries(HudZone.READOUT), this.hudReadoutPlan().perRow);
-    const out: Array<Array<HudChipModel>> = [];
-    for (const group of groups) {
-      const row: Array<HudChipModel> = [];
-      for (const entry of group) {
-        const item: HudItem | undefined = entry.item;
-        if (item !== undefined) {
-          row.push(this.hudReadoutModel(item));
-        }
-      }
-      if (row.length > 0) {
-        out.push(row);
+  /** 读数块模型：条目顺序/换行档与 planReadoutRow 同源，格子来自 `gridItems`（数值胶囊 3×1） */
+  private hudReadoutModels(): Array<HudChipModel> {
+    const out: Array<HudChipModel> = [];
+    for (const item of this.hudZoneGridItems(HudZone.READOUT)) {
+      const hud: HudItem | undefined = item.entry.item;
+      if (hud !== undefined && hud !== HudItem.BITRATE) {
+        const span: GridSpan = gridSpanOf(item.entry);
+        out.push(this.hudReadoutModel(hud).withCell(item.cell.col, item.cell.row, span.cols, span.rows));
       }
     }
     return out;
@@ -4478,6 +4508,7 @@ struct CameraPage {
         HudDockZone({
           items: this.hudLeftDockModels(),
           boardId: 'hud_board_left',
+          pitchVp: this.hudDockPitchVp(),
           onTap: (id: string): void => {
             this.onHudEntryTap(id);
           },
@@ -4501,6 +4532,7 @@ struct CameraPage {
         HudDockZone({
           items: this.hudRightDockModels(),
           boardId: 'hud_board_right',
+          pitchVp: this.hudDockPitchVp(),
           onTap: (id: string): void => {
             this.onHudEntryTap(id);
           },
@@ -4523,8 +4555,9 @@ struct CameraPage {
       if (this.hudReadoutCount() > 0) {
       Row() {
         HudReadoutZone({
-          rows: this.hudReadoutRows(),
+          items: this.hudReadoutModels(),
           boardId: 'hud_board_readout',
+          pitchVp: this.hudReadoutPitchVp(),
           onTap: (id: string): void => {
             this.onHudEntryTap(id);
           },
