@@ -166,6 +166,7 @@ class PlayerEngine(private val context: Context) {
         get() = _loopModeState.value
         set(value) {
             _loopModeState.value = value
+            Diag.i(TAG, "loopMode stateWritten=true released=$released singleLoop=${_loopModeState.value == LoopMode.ONE} abA=${_ab.value.aMs} abB=${_ab.value.bMs} abLoop=${_ab.value.loopEnabled} abValid=${_ab.value.valid}")
             applyRepeat()
         }
 
@@ -202,6 +203,7 @@ class PlayerEngine(private val context: Context) {
 
     /** 幂等：同一 uri 只换源一次；播放器实例复用，不重建（避免离屏页反复 release） */
     fun attach(uri: Uri) {
+        Diag.d(TAG, "attach released=$released sameUri=${currentUri == uri} hasPlayer=${player != null} abA=${_ab.value.aMs} abB=${_ab.value.bMs} abLoop=${_ab.value.loopEnabled} abValid=${_ab.value.valid}")
         if (released) return
         val p = player ?: build().also { player = it }
         if (currentUri == uri) {
@@ -286,6 +288,7 @@ class PlayerEngine(private val context: Context) {
     fun releasePlayer() {
         if (released) return
         released = true
+        Diag.i(TAG, "release stateWritten=true released=true hasPlayer=${player != null} abA=${_ab.value.aMs} abB=${_ab.value.bMs} abLoop=${_ab.value.loopEnabled} abValid=${_ab.value.valid} singleLoop=${_loopModeState.value == LoopMode.ONE}")
         tick?.cancel()
         tick = null
         boundViews.toList().forEach { runCatching { it.player = null } }
@@ -305,18 +308,22 @@ class PlayerEngine(private val context: Context) {
     // region 播放控制
 
     fun seekTo(ms: Long) {
+        Diag.d(TAG, "position action=seekTo hasPlayer=${player != null} targetMs=${ms.coerceAtLeast(0L)} polledPositionMs=${_positionMs.value}")
         val p = player ?: return
         val target = ms.coerceAtLeast(0L)
         pendingStepMs = null
         p.seekTo(target)
         // 这里保留乐观覆写：拖进度条要即时反馈，回跳由拖动中本地值覆盖承担
         _positionMs.value = target
+        Diag.d(TAG, "position action=seekTo stateWritten=true targetMs=$target statePositionMs=${_positionMs.value}")
     }
 
     /** 同一时刻可读的真实位置（对比页算左右偏移用，避开 120ms 轮询的量化误差） */
     fun livePositionMs(): Long {
         val t = player?.currentPosition ?: -1L
-        return if (t >= 0L) t else _positionMs.value
+        val result = if (t >= 0L) t else _positionMs.value
+        Diag.d(TAG, "position action=livePositionMs hasPlayer=${player != null} rawValid=${t >= 0L} rawPositionMs=$t polledPositionMs=${_positionMs.value} resultMs=$result")
+        return result
     }
 
     /**
@@ -409,10 +416,12 @@ class PlayerEngine(private val context: Context) {
     // endregion
 
     private fun applyRepeat() {
+        Diag.d(TAG, "AB action=applyRepeat hasPlayer=${player != null} singleLoop=${_loopModeState.value == LoopMode.ONE} abA=${_ab.value.aMs} abB=${_ab.value.bMs} abLoop=${_ab.value.loopEnabled} abValid=${_ab.value.valid}")
         val p = player ?: return
         val ab = _ab.value
         // AB 段循环激活时交出循环控制权，避免与 REPEAT_MODE_ONE 打架
         p.repeatMode = if (_loopModeState.value == LoopMode.ONE && !ab.loopEnabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        Diag.d(TAG, "AB action=applyRepeat repeatModeOne=${_loopModeState.value == LoopMode.ONE && !ab.loopEnabled} singleLoop=${_loopModeState.value == LoopMode.ONE} abLoop=${ab.loopEnabled}")
     }
 
     // endregion
@@ -421,11 +430,17 @@ class PlayerEngine(private val context: Context) {
 
     /** 打点 A：若已有 B 且 B ≤ A，则清 B 并关循环 */
     fun markA(): Boolean {
-        if (released) return false
+        if (released) {
+            Diag.i(TAG, "AB action=markA accepted=false stateWritten=false released=true hasPlayer=${player != null} abA=${_ab.value.aMs} abB=${_ab.value.bMs} abLoop=${_ab.value.loopEnabled} abValid=${_ab.value.valid} singleLoop=${_loopModeState.value == LoopMode.ONE}")
+            return false
+        }
         val pos = currentPosition()
         val cur = _ab.value
         val b = if (cur.bMs > pos) cur.bMs else -1L
-        _ab.value = AbRange(pos, b, cur.loopEnabled && b > 0 && b > pos)
+        val next = AbRange(pos, b, cur.loopEnabled && b > 0 && b > pos)
+        _ab.value = next
+        val written = _ab.value
+        Diag.i(TAG, "AB action=markA accepted=true stateWritten=true released=$released hasPlayer=${player != null} polledPositionMs=${_positionMs.value} pendingStep=${pendingStepMs != null} pendingStepMs=${pendingStepMs ?: -1L} originalPositionMs=$pos durationMs=${_durationMs.value} beforeA=${cur.aMs} beforeB=${cur.bMs} beforeLoop=${cur.loopEnabled} stateA=${written.aMs} stateB=${written.bMs} stateLoop=${written.loopEnabled} stateValid=${written.valid} singleLoop=${_loopModeState.value == LoopMode.ONE}")
         persistAb()
         applyRepeat()
         return true
@@ -433,11 +448,20 @@ class PlayerEngine(private val context: Context) {
 
     /** 打点 B：需已有 A 且 B > A，成功即自动开循环 */
     fun markB(): Boolean {
-        if (released) return false
+        if (released) {
+            Diag.i(TAG, "AB action=markB accepted=false stateWritten=false released=true hasPlayer=${player != null} abA=${_ab.value.aMs} abB=${_ab.value.bMs} abLoop=${_ab.value.loopEnabled} abValid=${_ab.value.valid} singleLoop=${_loopModeState.value == LoopMode.ONE}")
+            return false
+        }
         val cur = _ab.value
         val pos = currentPosition()
-        if (cur.aMs < 0 || pos <= cur.aMs) return false
-        _ab.value = AbRange(cur.aMs, pos, true)
+        if (cur.aMs < 0 || pos <= cur.aMs) {
+            Diag.i(TAG, "AB action=markB accepted=false stateWritten=false released=$released hasPlayer=${player != null} validA=${cur.aMs >= 0} bAfterA=${pos > cur.aMs} polledPositionMs=${_positionMs.value} pendingStep=${pendingStepMs != null} pendingStepMs=${pendingStepMs ?: -1L} originalPositionMs=$pos durationMs=${_durationMs.value} beforeA=${cur.aMs} beforeB=${cur.bMs} beforeLoop=${cur.loopEnabled} stateA=${cur.aMs} stateB=${cur.bMs} stateLoop=${cur.loopEnabled} stateValid=${cur.valid} singleLoop=${_loopModeState.value == LoopMode.ONE}")
+            return false
+        }
+        val next = AbRange(cur.aMs, pos, true)
+        _ab.value = next
+        val written = _ab.value
+        Diag.i(TAG, "AB action=markB accepted=true stateWritten=true released=$released hasPlayer=${player != null} polledPositionMs=${_positionMs.value} pendingStep=${pendingStepMs != null} pendingStepMs=${pendingStepMs ?: -1L} originalPositionMs=$pos durationMs=${_durationMs.value} beforeA=${cur.aMs} beforeB=${cur.bMs} beforeLoop=${cur.loopEnabled} stateA=${written.aMs} stateB=${written.bMs} stateLoop=${written.loopEnabled} stateValid=${written.valid} singleLoop=${_loopModeState.value == LoopMode.ONE}")
         persistAb()
         applyRepeat()
         return true
@@ -446,15 +470,24 @@ class PlayerEngine(private val context: Context) {
     /** 循环开关：仅在 A/B 合法时能开启 */
     fun toggleAbLoop(): Boolean {
         val cur = _ab.value
-        if (!cur.valid) return false
-        _ab.value = cur.copy(loopEnabled = !cur.loopEnabled)
+        if (!cur.valid) {
+            Diag.i(TAG, "AB action=toggleLoop accepted=false stateWritten=false released=$released hasPlayer=${player != null} abValid=false abA=${cur.aMs} abB=${cur.bMs} abLoop=${cur.loopEnabled} singleLoop=${_loopModeState.value == LoopMode.ONE}")
+            return false
+        }
+        val next = cur.copy(loopEnabled = !cur.loopEnabled)
+        _ab.value = next
+        val written = _ab.value
+        Diag.i(TAG, "AB action=toggleLoop accepted=true stateWritten=true released=$released hasPlayer=${player != null} stateA=${written.aMs} stateB=${written.bMs} stateLoop=${written.loopEnabled} stateValid=${written.valid} singleLoop=${_loopModeState.value == LoopMode.ONE}")
         persistAb()
         applyRepeat()
         return true
     }
 
     fun clearAb() {
+        val cur = _ab.value
         _ab.value = AbRange()
+        val written = _ab.value
+        Diag.i(TAG, "AB action=clear accepted=true stateWritten=true released=$released hasPlayer=${player != null} polledPositionMs=${_positionMs.value} beforeA=${cur.aMs} beforeB=${cur.bMs} beforeLoop=${cur.loopEnabled} stateA=${written.aMs} stateB=${written.bMs} stateLoop=${written.loopEnabled} stateValid=${written.valid} singleLoop=${_loopModeState.value == LoopMode.ONE}")
         persistAb()
         applyRepeat()
     }
@@ -471,6 +504,8 @@ class PlayerEngine(private val context: Context) {
         if (a >= 0 && b >= 0 && b <= a) b = -1L
         val loop = sp.getBoolean(key(KEY_LOOP, uri), false)
         _ab.value = AbRange(a, b, loop && a >= 0 && b > a)
+        val written = _ab.value
+        Diag.i(TAG, "AB action=restore stateWritten=true released=$released hasPlayer=${player != null} stateA=${written.aMs} stateB=${written.bMs} stateLoop=${written.loopEnabled} stateValid=${written.valid} singleLoop=${_loopModeState.value == LoopMode.ONE}")
         applyRepeat()
     }
 
@@ -506,17 +541,20 @@ class PlayerEngine(private val context: Context) {
     private fun pollOnce() {
         val p = player ?: return
         if (released) return
-        val pos = p.currentPosition.coerceAtLeast(0L)
+        val rawPositionMs = p.currentPosition
+        val pos = rawPositionMs.coerceAtLeast(0L)
         resolvePendingStep(pos)
         _positionMs.value = pos
         val dur = p.duration.coerceAtLeast(0L)
         if (dur != _durationMs.value) _durationMs.value = dur
+        Diag.d(TAG, "position action=poll stateWritten=true hasPlayer=true rawPositionMs=$rawPositionMs polledPositionMs=${_positionMs.value} durationMs=${_durationMs.value} pendingStep=${pendingStepMs != null} pendingStepMs=${pendingStepMs ?: -1L} abA=${_ab.value.aMs} abB=${_ab.value.bMs} abLoop=${_ab.value.loopEnabled} abValid=${_ab.value.valid} singleLoop=${_loopModeState.value == LoopMode.ONE}")
 
         val ab = _ab.value
         // 步进未落地期间不做 AB 回绕，否则刚跨出去的一帧会被立刻拉回 A 点
         if (ab.loopEnabled && ab.valid && pendingStepMs == null && pos >= ab.bMs) {
             val handled = abWrapHook?.invoke(ab.aMs, pos) == true
             if (!handled) {
+                Diag.d(TAG, "AB action=wrap hookHandled=false stateA=${ab.aMs} stateB=${ab.bMs} stateLoop=${ab.loopEnabled} stateValid=${ab.valid} singleLoop=${_loopModeState.value == LoopMode.ONE} targetMs=${ab.aMs} positionMs=$pos")
                 p.seekTo(ab.aMs)
                 _positionMs.value = ab.aMs
             }

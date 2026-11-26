@@ -124,6 +124,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.wotagei.cam.R
+import com.wotagei.cam.diag.Diag
 import com.wotagei.cam.core.ArcMergeDeadband
 import com.wotagei.cam.core.WotaParams
 import com.wotagei.cam.core.WotaTiers
@@ -186,6 +187,8 @@ import kotlin.math.roundToInt
 /** 双击判定窗口：单击要等满这么久才落地显隐，否则「双击启停」会顺带闪一下控件栏。
  *  提成 internal：对比播放页的沉浸式控制层（10-01）复用同一套单击/双击仲裁，两处各抄一份迟早漂移。 */
 internal const val DOUBLE_TAP_WINDOW_MS = 280L
+
+private const val TAG_UI = "WotaUi"
 
 /**
  * 剪辑导出弹层最小宽（2026-10-05 紧凑化）：进度条与「导出」钮需要一段可用的行程/命中区，
@@ -451,6 +454,9 @@ fun PlayerScreen(
     var speedAnchor by remember { mutableStateOf(androidx.compose.ui.unit.IntRect.Zero) }
     val speed by engine.speed.collectState(PlayerSpeedTiers.DEFAULT)
     val loop by engine.loopModeState.collectState(LoopMode.OFF)
+    LaunchedEffect(ab, loop) {
+        Diag.i(TAG_UI, "AB uiPublished=true engineA=${engine.ab.value.aMs} engineB=${engine.ab.value.bMs} uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled} engineLoop=${engine.ab.value.loopEnabled} singleLoop=${loop == LoopMode.ONE} engineSingleLoop=${engine.loopModeState.value == LoopMode.ONE}")
+    }
     val fps by engine.fps.collectState(25f)
     val playError by engine.error.collectState(false)
 
@@ -792,17 +798,35 @@ fun PlayerScreen(
                             )
                             AbRow(
                                 ab = ab,
-                                onA = { engine.markA() },
-                                onB = { if (!engine.markB()) banner = R.string.player_ab_invalid },
-                                onLoop = { if (!engine.toggleAbLoop()) banner = R.string.player_ab_invalid },
-                                onClear = { engine.clearAb() }
+                                onA = {
+                                    Diag.i(TAG_UI, "AB callback=markA engineReleased=${engine.released} uiPositionMs=$pos uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled}")
+                                    engine.markA()
+                                    Diag.i(TAG_UI, "AB afterCall=markA uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled} engineA=${engine.ab.value.aMs} engineB=${engine.ab.value.bMs} engineLoop=${engine.ab.value.loopEnabled}")
+                                },
+                                onB = {
+                                    Diag.i(TAG_UI, "AB callback=markB engineReleased=${engine.released} uiPositionMs=$pos uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled}")
+                                    if (!engine.markB()) banner = R.string.player_ab_invalid
+                                    Diag.i(TAG_UI, "AB afterCall=markB uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled} engineA=${engine.ab.value.aMs} engineB=${engine.ab.value.bMs} engineLoop=${engine.ab.value.loopEnabled}")
+                                },
+                                onLoop = {
+                                    Diag.i(TAG_UI, "AB callback=toggleLoop engineReleased=${engine.released} uiPositionMs=$pos uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled}")
+                                    if (!engine.toggleAbLoop()) banner = R.string.player_ab_invalid
+                                    Diag.i(TAG_UI, "AB afterCall=toggleLoop uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled} engineA=${engine.ab.value.aMs} engineB=${engine.ab.value.bMs} engineLoop=${engine.ab.value.loopEnabled}")
+                                },
+                                onClear = {
+                                    Diag.i(TAG_UI, "AB callback=clear engineReleased=${engine.released} uiPositionMs=$pos uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled}")
+                                    engine.clearAb()
+                                    Diag.i(TAG_UI, "AB afterCall=clear uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled} engineA=${engine.ab.value.aMs} engineB=${engine.ab.value.bMs} engineLoop=${engine.ab.value.loopEnabled}")
+                                }
                             )
                             Spacer(Modifier.width(4.dp))
                             WotaChip(
                                 label = stringResource(R.string.player_loop_one),
                                 selected = loop == LoopMode.ONE,
                                 onClick = {
+                                    Diag.i(TAG_UI, "loop onClick singleLoop=${loop == LoopMode.ONE} engineSingleLoop=${engine.loopModeState.value == LoopMode.ONE} uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled}")
                                     engine.loopMode = if (loop == LoopMode.ONE) LoopMode.OFF else LoopMode.ONE
+                                    Diag.i(TAG_UI, "loop afterCall uiSingleLoop=${loop == LoopMode.ONE} engineSingleLoop=${engine.loopModeState.value == LoopMode.ONE} uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled} engineA=${engine.ab.value.aMs} engineB=${engine.ab.value.bMs} engineLoop=${engine.ab.value.loopEnabled}")
                                 }
                             )
                             // 环形箭头区分「整片循环 / 单曲循环」，chip 只有文案表达不了这个差别
@@ -1184,10 +1208,22 @@ internal fun AbRow(
             .wotaCard(WotaShape.medium)
             .padding(horizontal = 3.dp, vertical = 1.dp)
     ) {
-        AbPill(stringResource(R.string.player_ab_a), ab.aMs >= 0, onA)
-        AbPill(stringResource(R.string.player_ab_b), ab.bMs >= 0, onB)
-        AbPill(stringResource(R.string.player_ab_loop), ab.loopEnabled, onLoop)
-        AbPill(stringResource(R.string.player_ab_clear), false, onClear)
+        AbPill(stringResource(R.string.player_ab_a), ab.aMs >= 0) {
+            Diag.i(TAG_UI, "AB onClick=markA active=${ab.aMs >= 0}")
+            onA()
+        }
+        AbPill(stringResource(R.string.player_ab_b), ab.bMs >= 0) {
+            Diag.i(TAG_UI, "AB onClick=markB active=${ab.bMs >= 0}")
+            onB()
+        }
+        AbPill(stringResource(R.string.player_ab_loop), ab.loopEnabled) {
+            Diag.i(TAG_UI, "AB onClick=toggleLoop active=${ab.loopEnabled}")
+            onLoop()
+        }
+        AbPill(stringResource(R.string.player_ab_clear), false) {
+            Diag.i(TAG_UI, "AB onClick=clear active=false")
+            onClear()
+        }
     }
 }
 
