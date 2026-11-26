@@ -245,6 +245,8 @@ final class MediaLibrary {
     func restoreBackupTags(_ tags: [WotaUserBackup.Tag], completion: ((Int) -> Void)? = nil) {
         queue.async { [weak self] in
             guard let self = self else { return }
+            // 设置页可直接导入备份，未必先打开片库；先补录磁盘上的自有视频再按指纹匹配。
+            self.synchronizeWithDisk()
             let state = self.indexStore.currentState()
             let trashedIds = Set(state.trash.map { $0.mediaId })
             let trashedPaths = Set(state.trash.map { $0.relativePath })
@@ -591,8 +593,7 @@ final class MediaLibrary {
             state.tags.removeAll { $0.mediaId == mediaId }
             state.seriesParts.removeAll { $0.mediaId == mediaId || $0.path == relativePath }
             state.trash.removeAll { $0.mediaId == mediaId || $0.relativePath == relativePath }
-            let live = Set(state.seriesParts.map { $0.seriesId })
-            state.series.removeAll { !live.contains($0.seriesId) }
+            state.reconcileSeriesPartCounts()
         }
     }
 

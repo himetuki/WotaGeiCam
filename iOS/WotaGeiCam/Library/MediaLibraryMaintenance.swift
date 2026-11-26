@@ -283,8 +283,7 @@ final class MediaLibraryMaintenance {
                 s.tags.removeAll { droppedIds.contains($0.mediaId) }
                 s.seriesParts.removeAll { droppedIds.contains($0.mediaId) }
                 s.trash.removeAll { droppedIds.contains($0.mediaId) || droppedPaths.contains($0.relativePath) }
-                let live = Set(s.seriesParts.map { $0.seriesId })
-                s.series.removeAll { !live.contains($0.seriesId) }
+                s.reconcileSeriesPartCounts()
             }
         }
 

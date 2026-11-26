@@ -183,6 +183,18 @@ struct LibraryIndexState {
 
     static let empty = LibraryIndexState()
 
+    /// 系列头的 partCount 是派生值：成员删除后必须与 seriesParts 同步，旧脏索引也在加载时校正。
+    mutating func reconcileSeriesPartCounts() {
+        var counts: [Int64: Int] = [:]
+        for part in seriesParts {
+            counts[part.seriesId, default: 0] += 1
+        }
+        for index in series.indices {
+            series[index].partCount = counts[series[index].seriesId] ?? 0
+        }
+        series.removeAll { counts[$0.seriesId] == nil }
+    }
+
     func dictionary() -> [String: Any] {
         return [
             "version": NSNumber(value: 1),
@@ -225,6 +237,7 @@ struct LibraryIndexState {
            maxId < Int64.max, state.nextMediaId <= maxId {
             state.nextMediaId = maxId + 1
         }
+        state.reconcileSeriesPartCounts()
         return state
     }
 }
