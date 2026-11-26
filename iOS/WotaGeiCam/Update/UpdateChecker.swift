@@ -22,8 +22,12 @@ final class UpdateChecker {
 
     private init() {}
 
-    /// 本机版本名（Info.plist `CFBundleShortVersionString`，构建期注入）。
+    /// 本机版本名：优先用打包期注入的完整发布 tag（含 r 段），否则回退语义版本。
     var localVersionName: String {
+        if let tag = Bundle.main.object(forInfoDictionaryKey: "WOTAReleaseTag") as? String {
+            let trimmed = tag.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
         let value = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         return value ?? "0.0.0"
     }

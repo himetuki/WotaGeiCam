@@ -113,6 +113,12 @@ case "$PREBUILT_APP" in
 esac
 rm -rf "$PREBUILT_APP"
 
+RELEASE_TAG="${WOTA_RELEASE_TAG:-${GITHUB_REF_NAME:-}}"
+if [[ ! "${RELEASE_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$ ]]; then
+  # 分支/临时归档不伪造 r 号；UpdateChecker 回退 CFBundleShortVersionString。
+  RELEASE_TAG=""
+fi
+
 ARCHIVE_START="$(date +%s)"
 archive_rc=0
 xcodebuild \
@@ -123,6 +129,7 @@ xcodebuild \
   -destination "generic/platform=iOS" \
   -archivePath "$TMP_ARCHIVE" \
   -derivedDataPath "$APPLE_DERIVED_DATA" \
+  WOTA_RELEASE_TAG="$RELEASE_TAG" \
   CODE_SIGNING_ALLOWED=NO \
   CODE_SIGNING_REQUIRED=NO \
   CODE_SIGN_IDENTITY="" \

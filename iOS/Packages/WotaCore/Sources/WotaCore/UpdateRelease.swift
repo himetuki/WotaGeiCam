@@ -265,23 +265,32 @@ public enum WotaReleaseJson {
     public static func parse(_ json: String, extractSha256: Bool, flavor: String? = nil) -> WotaReleaseInfo? {
         guard let tag = parseTag(json) else { return nil }
         let body = stringValueAfterKey(json, "body")
+        let asset = pickIPAAsset(parseAssets(json), flavor: flavor)
         var sha: String? = nil
         if extractSha256, let body = body {
-            sha = parseSha256FromNotes(body, flavor: flavor)
+            sha = parseSha256FromNotes(body, flavor: flavor, assetName: asset?.name)
         }
-        return WotaReleaseInfo(tag: tag, asset: pickIPAAsset(parseAssets(json), flavor: flavor), sha256: sha, notes: body)
+        return WotaReleaseInfo(tag: tag, asset: asset, sha256: sha, notes: body)
     }
 
-    /// 从 Release 说明文本提取 SHA-256（纯函数）。
-    /// - `SHA256-lite:` lite 变体专用行（只认本行）；
-    /// - `SHA256-full:` full 变体专用行（只认本行；无则判无哈希，绝不回退通用行）；
-    /// - `SHA256:`      通用行（旧调用/未知变体）。
-    public static func parseSha256FromNotes(_ notes: String, flavor: String? = nil) -> String? {
-        if flavor == "lite" {
-            return firstHexMatch(notes, "SHA256-lite\\s*[:：]\\s*([0-9a-fA-F]{64})(?![0-9a-fA-F])")
+    /// 从 Release 说明提取 **IPA** SHA-256（纯函数）。
+    /// - `SHA256-asset: <与所选 IPA 完全同名> <hex>`：资产绑定，优先级最高；
+    /// - `SHA256-ipa-full:` / `SHA256-ipa-lite:`：iOS 专用变体行；
+    /// - Android 的 `SHA256-full/lite` 绝不接受，避免把 APK 哈希套到 IPA；
+    /// - 未指定变体的旧调用仍可读通用 `SHA256:`。
+    public static func parseSha256FromNotes(
+        _ notes: String, flavor: String? = nil, assetName: String? = nil
+    ) -> String? {
+        if let assetName = assetName, !assetName.isEmpty {
+            let escaped = NSRegularExpression.escapedPattern(for: assetName)
+            let pattern = "SHA256-asset\\s*[:：]\\s*\(escaped)\\s+([0-9a-fA-F]{64})(?![0-9a-fA-F])"
+            if let value = firstHexMatch(notes, pattern) { return value }
         }
-        if flavor == "full" {
-            return firstHexMatch(notes, "SHA256-full\\s*[:：]\\s*([0-9a-fA-F]{64})(?![0-9a-fA-F])")
+        if flavor == "lite" || flavor == "full" {
+            let variant = flavor == "lite" ? "lite" : "full"
+            return firstHexMatch(
+                notes, "SHA256-ipa-\(variant)\\s*[:：]\\s*([0-9a-fA-F]{64})(?![0-9a-fA-F])"
+            )
         }
         return firstHexMatch(notes, "SHA256\\s*[:：]\\s*([0-9a-fA-F]{64})(?![0-9a-fA-F])")
     }
@@ -410,7 +419,7 @@ public enum WotaReleaseNotes {
     /// 弹窗最多展示的字数。
     public static let maxDisplayChars = 4000
 
-    private static let hashLine = "SHA256(-full|-lite)?\\s*[:：]\\s*[0-9a-fA-F]{64}(?![0-9a-fA-F])"
+    private static let hashLine = "SHA256(?:-full|-lite|-ipa-full|-ipa-lite)?\\s*[:：]\\s*[0-9a-fA-F]{64}(?![0-9a-fA-F])|SHA256-asset\\s*[:：]\\s*\\S+\\s+[0-9a-fA-F]{64}(?![0-9a-fA-F])"
     private static let hashLabelOnly = "^.*SHA256\\s*[:：]\\s*$"
     private static let heading = "^\\s*#{1,6}\\s+"
     private static let bullet = "^(\\s*)[-*+]\\s+"
@@ -471,7 +480,7 @@ public enum WotaReleaseNotes {
     }
 }
 
-/// 段 3：releases/latest 页 302 → tag 解析与资产名推导。
+/// 302 tag 解析与历史资产命名工具。命名可推导不代表资产存在；更新结果只信 JSON 资产清单。
 public enum WotaRedirectProbe {
 
     /// `.../releases/tag/v0.0.8-r01`（尾斜杠容忍）→ `v0.0.8-r01`；不是 tag 路径返回 nil。
@@ -484,8 +493,7 @@ public enum WotaRedirectProbe {
         return tag
     }
 
-    /// 段 3 无 JSON 资产列表，IPA 名从 tag 推导。
-    /// 必须与 `.github/workflows/build-ipa.yml` 的实际产物一致：
+    /// 历史 IPA 命名规则（仅供外部打包/展示工具；探测链不得据此断言资产存在）。
     /// `<prefix>-unsigned-iOS-WotaGeiCam-<Full-Modern|Lite-Modern>.ipa`（prefix 即 tag）。
     public static func guessUniversalAssetName(tag: String, flavor: String? = nil) -> String {
         let label = flavor == "lite" ? "Lite-Modern" : "Full-Modern"
@@ -543,17 +551,12 @@ public enum WotaUpdateProbe {
             }
             chain.advance()
         }
-        // 段 3：302 → tag → 推导资产名（无 size）。
+        // 段 3 只有 tag，没有可信资产清单：可确认“相同/更新”，绝不能推导一个 IPA URL 冒充存在。
         if isCancelled() { return .cancelled }
         if let location = fetchRedirectLocation(WotaUpdateConfig.releasesLatestPage),
-           let tag = WotaRedirectProbe.tagFromLocation(location) {
-            let assetName = WotaRedirectProbe.guessUniversalAssetName(tag: tag, flavor: flavor)
-            let asset = WotaReleaseAsset(
-                name: assetName,
-                url: WotaUpdateConfig.directDownloadUrl(tag: tag, assetName: assetName),
-                sizeBytes: nil
-            )
-            return decide(WotaReleaseInfo(tag: tag, asset: asset), localVersionName: localVersionName)
+           let tag = WotaRedirectProbe.tagFromLocation(location),
+           let comparison = WotaVersionCompare.compare(localVersionName: localVersionName, remoteTag: tag) {
+            return comparison > 0 ? .failed : .upToDate
         }
         return .failed
     }
@@ -575,15 +578,4 @@ public enum WotaUpdateProbe {
         )
     }
 
-    private static func decide(_ info: WotaReleaseInfo, localVersionName: String) -> WotaProbeResult {
-        guard let asset = info.asset else { return .failed }
-        if !WotaVersionCompare.isNewerAvailable(localVersionName: localVersionName, remoteTag: info.tag) {
-            return .upToDate
-        }
-        return .updateAvailable(
-            latestTag: info.tag, assetName: asset.name,
-            downloadUrl: WotaUpdateConfig.directDownloadUrl(tag: info.tag, assetName: asset.name),
-            sizeBytes: asset.sizeBytes, sha256: nil, notes: nil
-        )
-    }
 }

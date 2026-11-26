@@ -83,6 +83,8 @@ jobs:
           echo "prefix=${PREFIX}" >> "$GITHUB_OUTPUT"
 
       - name: Archive (iphoneos, generic/platform=iOS, unsigned)
+        env:
+          WOTA_RELEASE_TAG: ${{ github.ref_name }}
         run: bash iOS/scripts/apple_archive.sh "${{ matrix.scheme }}" "${{ matrix.configuration }}"
 
       - name: Package unsigned IPA (Payload 回读校验后才落盘)

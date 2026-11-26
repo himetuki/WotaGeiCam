@@ -38,6 +38,8 @@
 	</array>
 	<key>UIUserInterfaceStyle</key>
 	<string>Dark</string>
+	<key>WOTAReleaseTag</key>
+	<string>$(WOTA_RELEASE_TAG)</string>
 	<key>WOTAAndroidBaseline</key>
 	<string>$(WOTA_ANDROID_BASELINE)</string>
 	<key>WOTAAppVariant</key>
