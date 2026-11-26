@@ -5,6 +5,11 @@
 外加经典 Xcode 工程、双工具链无签名构建/归档/打包入口与 GitHub Actions 无签名 IPA 工作流。
 **不含 AI 站位**（按约束全量排除，也不留占位接口）。
 
+**待移植（登记）**：HUD 布局编辑（可变占格 + 取消控件间吸附）。本工程目前只有 HUD 显隐开关与
+`hud_layout` 原样存储，没有拖拽编辑器，也没有按格子渲染的 HUD；Android 2026-11-25 定版的占格模型
+（格 = 数值胶囊高、数值胶囊 3×1、文字 2×1、图标 2×2、姿态仪 2×3、音量表 1×3）与
+「只吸附容器格网、控件之间不交换/推挤」的落点语义待后续批次移植。
+
 - Android 基线：`7394187`（只读参考，未修改）。
 - Android 参考模块：`Android/WotaGeiCamApp/`；未修改 `Android/`、`HarmonyOS/`。
 - 技术栈：`Swift 5.6 语言兼容 + UIKit + AVFoundation`；本地纯逻辑包 `WotaCore`；**无任何第三方依赖**。
@@ -75,7 +80,7 @@ concurrency/`@MainActor`/`UTType`/`PHPicker`/`UniformTypeIdentifiers`，因此�
 - xcconfig 分层：`Shared` + 变体（`Full`/`Lite`）+ 工具链（`ToolchainLegacy`/`ToolchainModern`）
   由 combo 文件（`FullLegacy` / `FullModern` / `LiteLegacy` / `LiteModern`）按顺序 `#include`。
 - 部署目标与架构**只写在 xcconfig**，不写进 `project.pbxproj`（已由检查脚本强制）。
-- full/lite 使用**相同 Bundle ID** `com.wotagei.cam`（对齐 Android 双 flavor），只影响编译条件
+- full/lite 使用**相同 Bundle ID** `com.wotagei.camios`（与 Android 的 `com.wotagei.cam` 区分），只影响编译条件
   `WOTA_FULL` / `WOTA_LITE` 与 Info.plist 的 `WOTAAppVariant`。当前无 AI 站位，故两变体无功能差异。
 
 ## 5. 经典工程与“新增源文件自动收录”

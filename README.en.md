@@ -99,7 +99,7 @@ Listed by category below, each with its **location**, **how to open it**, and **
 | AI stance hints | Top-bar right round button (left of the position-lines button) | Detects stance in preview and speaks a per-slot direction with a character voice (left / right / forward / backward); 1–5 people, auto / manual count, precision β, polling intervals (in-round / between rounds), night pre-brighten, GPU acceleration (auto / force / off) and model-pack import; settings persist immediately; pauses during recording and resumes after; **full variant only** — the lite build shows a guide on this button instead (see [Known Issues](#known-issues-and-limitations)) |
 | Level / pitch gauges | Right dock | Light vibration when level; toggle in Settings → Framing aids |
 | Readout block | Bottom-right readout block | Shutter / frame rate / bitrate / ISO / EV / white balance / zoom; per-item show/hide in Settings → Viewfinder persistent controls |
-| Custom control layout | Settings → Viewfinder persistent controls → Edit controls | Drag to place the docks and readout block; panels follow each control's anchor |
+| Custom control layout | Settings → Viewfinder persistent controls → Edit controls | Controls occupy fixed grid cells by type (value chips 3×1, text chips 2×1, icon buttons 2×2, attitude meter 2×3, volume meter 1×3); dragging snaps to the container grid only — controls no longer swap / push each other (an occupied target falls to the nearest free cell); panels follow each control's anchor |
 
 ### Interface and motion
 
