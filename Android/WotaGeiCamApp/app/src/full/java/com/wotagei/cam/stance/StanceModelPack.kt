@@ -435,7 +435,28 @@ object StanceModelPack {
         if (files.any { it.isDirectory && !Files.isSymbolicLink(it.toPath()) }) return false
         var removed = true
         for (file in files) if (!delete(file)) removed = false
-        if (removed) removed = delete(dir)
+        if (removed) {
+            // Windows 在大文件流关闭后偶见「子文件均已删，空目录第一次 delete=false」。
+            // 只对仍然可确认为空的目录做有界重试；null/非空/未知子目录绝不扩大删除范围。
+            var directoryRemoved = false
+            for (attempt in 0 until 3) {
+                if (delete(dir) || !dir.exists()) {
+                    directoryRemoved = true
+                    break
+                }
+                val remaining = dir.listFiles()
+                if (remaining == null || remaining.isNotEmpty()) break
+                if (attempt < 2) {
+                    try {
+                        Thread.sleep(10L)
+                    } catch (e: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        break
+                    }
+                }
+            }
+            removed = directoryRemoved
+        }
         if (!removed) Diag.w(TAG, "模型临时目录清理失败，后续导入将先回收：${dir.name}")
         return removed
     }

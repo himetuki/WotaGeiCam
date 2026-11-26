@@ -296,6 +296,27 @@ class StancePackImportTest {
     }
 
     @Test
+    fun emptyDirectoryTransientDeleteFailureIsRetriedWithoutTouchingOtherPaths() {
+        val root = temp.newFolder()
+        val staging = File(root, "model_pack_import_retry").apply { mkdir() }
+        val child = File(staging, "head.json").apply { writeText("payload") }
+        var directoryAttempts = 0
+        assertTrue(StanceModelPack.removeFlatDir(staging) { file ->
+            if (file == staging) {
+                directoryAttempts++
+                // 第一次模拟空目录暂时删不掉；第二次必须成功，子文件仍只删一次。
+                if (directoryAttempts == 1) false else file.delete()
+            } else {
+                file.delete()
+            }
+        })
+        assertEquals("空目录首次失败后必须有界重试", 2, directoryAttempts)
+        assertFalse(child.exists())
+        assertFalse(staging.exists())
+        assertTrue("清理后根目录不应留下其他路径", root.listFiles()!!.isEmpty())
+    }
+
+    @Test
     fun crashedStagingRegularFileIsReclaimedBeforeNextImport() {
         val root = temp.newFolder()
         // createTempFile 后、delete+mkdir 前进程退出会留下普通文件；它必须能被回收，
