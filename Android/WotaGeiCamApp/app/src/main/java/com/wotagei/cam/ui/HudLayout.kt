@@ -424,8 +424,8 @@ data class HudLayoutTable(val version: Int, val zones: Map<HudZone, ZoneState>) 
 
     /**
      * 这一枚容器**这一帧的住户表**：锚点格 → 住在那里的条目（可见的那份来自渲染解析结果，
-     * 隐藏的那份来自表里的显式格）。[occupiedCells] 的"挡路集"与 [placeEntryAt] 的"同格交换"
-     * **共读这一份**（不许各建一遍：两张表一旦分叉，就会出现"预览说这格有人、写表说没人"）。
+     * 隐藏的那份来自表里的显式格）。[occupiedCells] 的"挡路集"与 [placeEntryAt]/[cellDropOf]
+     * 的落点裁决**共读这一份**（不许各建一遍：两张表一旦分叉，就会出现"预览说这格有人、写表说没人"）。
      *
      * 声明成 `internal` 而不是 `private`，是因为编辑页预览（`HudLayoutEditor.snapOf`）也要把同一张表
      * 喂进 [cellDropOf] 才能与写表读同一条裁决——把住户表藏进表内而让预览自己造一份，正是要防的分叉。
@@ -482,19 +482,14 @@ data class HudLayoutTable(val version: Int, val zones: Map<HudZone, ZoneState>) 
      * 2. 再改顺序：从**所有**容器摘掉它，插进目标第 [index] 格（越界夹到 `[0, size]`）；
      *    先摘后插保证「一颗控件同时只属于一枚容器」；
      * 3. 格子落位：目标不是网格容器 ⇒ 抹成哨兵（不留脏数据）；是网格 ⇒ 先钳进容器硬上限，
-     *    再定落点（[cellDropOf]）：
-     *    · **同容器**（`target == source`）走交换语义——目标格住了"别人"就与它对调，被挤的那组去
-     *      "你的原格"（[pinnedTable] 里那颗当前的格子），原格承接不了才就近让位；交换会让被拖那颗的
-     *      跨度尾压到第三颗时**拒绝交换**（[cellDropOf] 判据 A，2026-10-02 真机取证那笔），
-     *      被拖那颗退回就近空格、别颗原地不动；
-     *    · **跨容器**仍走 [freeCellNear]（只落空格）：跨容器没有"你的原格"可退回，硬用交换语义会写出
-     *      一枚只在本容器带内有意义的越区格。
+     *    再定落点（[cellDropOf]）：目标块**整块空着就落**，被占就**只把被拖这颗**就近让到空格。
+     *    **同容器与跨容器同一条裁决**（2026-11-25 取消控件间吸附）：不存在交换、也不存在
+     *    "被挤开的一组"——别人已经由 [pinned] 钉死，落点规则动不了任何没被点名的条目。
      *    ⚠ 钳制与让位吃的都是**格子**这一层，不是条目那一层：同组两颗共用一格 ⇒ 越界钳回来仍是同一格，
      *    不会出现"配对格被钳进两格"这种顺手把配对拆开、连带撑出一列的写法（[clampCellToBox] 是格→格的函数）。
      *    ⚠ #75：这里的"空格"是**档**——[occupiedCells] / [cellDropOf] 已经把高格连它压住的几档一起算，
      *    [freeCellNear] 再拒掉"整块出带"的候选（吃 [droppedCellHeightPx] 与 `plan.rowPitchOf(target)`）。
-     *    注意这一步**只挑这一颗与"被它挤开的那一组"的落点**：别人的格子在第 1 步就钉死了，
-     *    交换也改动不了任何没被点名的条目。
+     *    注意这一步**只挑这一颗的落点**：别人的格子在第 1 步就钉死了，落点规则改动不了任何没被点名的条目。
      * 4. 其余三枚容器一行不碰 ⇒ 它们的顺序没变，哨兵条目继续推导出同一个格子。
      */
     fun placeEntryAt(
@@ -534,7 +529,8 @@ data class HudLayoutTable(val version: Int, val zones: Map<HudZone, ZoneState>) 
         val nextZones = HudZone.ALL.associateWith { z ->
             val state = pinnedTable.zones[z] ?: ZoneState(ZonePlacement.DEFAULT, defaultOrderOf(z), emptyMap())
             val cells = if (z == target) {
-                // 被拖那颗 → drop.dropped；被挤出的那组 → drop.moved，一并写进同一枚容器（都是显式格）
+                // 被拖那颗 → drop.dropped；drop.moved 恒空（2026-11-25 取消控件间吸附），
+                // 保留合并写法只为兼容字段语义，绝不移动任何住户。
                 if (drop.dropped.isDefault) state.cells - entry
                 else state.cells + (entry to drop.dropped) + drop.moved
             } else {
@@ -1144,60 +1140,16 @@ fun clampCellToBox(cell: GridCell, box: GridBox, contentHeightPx: Int, rowPitchP
     clampCellToBox(cell, box, GridSpan(1, cellRowSpan(contentHeightPx, rowPitchPx)))
 
 /**
- * 一次落点的裁决结果：被拖那颗落哪、被挤出的那些各自落哪（未发生交换/让位时 [moved] 为空）。
+ * 一次落点的裁决结果：被拖那颗落哪、以及（历史兼容字段）被挤出的那些各自落哪。
  *
- * [moved] 的键是**被挤出的住户**（它们本来就住在目标容器里，只是从被拖那颗抢来的那格挪开），
- * 值是它们的新锚点格。写表时与"被拖那颗 → [dropped]"一并写进同一枚容器的 cells。
+ * [moved] 恒为空：2026-11-25 用户定版取消控件间吸附后，落点只把被拖那颗挪到目标格或最近空格，
+ * 绝不会移动别人。字段保留是为了让「不再有交换」这条规则在类型上可见、后续若恢复交换也不必改签名；
+ * 写表时与"被拖那颗 → [dropped]"一并写进同一枚容器的 cells。
  */
 data class CellDrop(val dropped: GridCell, val moved: Map<HudEntry, GridCell>)
 
-/**
- * 同容器内一次落点的唯一裁决（本批：拖到已占格**交换**，而不是跳到最近空格）。
- *
- * ## 为什么改成交换
- * 旧写法（[freeCellNear]）只落空格，拖到已占格会跳到最近一格，用户觉得"不听话"；把"同格里的人和被拖的人
- * 对调"才是手指的预期。**交换 ≠ #74 那条独立性退化**：交换只动"目标格那位"这一颗（[moved] 里点名），
- * 其余条目（含高格压住的档）一个都不动——所以"移一项其他项也会同时移动"那条诉求仍然成立，
- * 只是把"同时移动"限定成用户亲手指定的那一颗。
- *
- * ## 步骤（每条都有对应的可证伪用例）
- * 1. `wanted` 夹进 `[0,cols) × [0,rows)`；`span = cellRowSpan(draggedHeightPx, rowPitchPx)`。
- * 2. **块尾出带**（`r > rows - span`）⇒ 退回 [freeCellNear]（不挤人，这就是今天的兜底）。
- * 3. `occupant` = `residents[wanted]` 里**锚点恰为 `wanted`** 且不属于 `{self} ∪ mates` 的那些。
- *    ⚠ 只认锚点：`residents` 的键就是锚点格，所以这里天然只取"格主"。若 `wanted` 落在另一颗高格的
- *    跨度尾巴上（`residents` 里没人锚在这，但 [blockingCells] 展开的 `blocked` 含它），那不算"一格"，
- *    第 4 步会把它当"不是空格"处理——否则会把两颗画在同一段像素上。
- * 4. `occupant` 为空：`wanted` 真是空格（含"拖回自己同组搭档那一格"这一支 ⇒ 合对语义保持不变）
- *    ⇒ 落 `wanted`；若 `wanted` 在 `blocked` 里（只是别颗高格的跨度尾巴）⇒ 退回 [freeCellNear]。
- *    ⚠ 第 4 步**也要查被拖那颗自己的整块**（span≥2 落到真空格上，跨度尾可能正压在下方某颗的锚点上，
- *    那仍是"渲染格 ≠ 存储格"的自相矛盾表——2026-10-02 审查方 Python 复刻实测：左 Dock 四颗默认表下
- *    监看先去 (1,2)，参考线再拖到真空格 (0,2)，跨度尾 (0,3) 正是曲线的锚点 ⇒ 渲染 `CURVE=(1,3)`
- *    而存储 `(0,3)`）。排除集**必须 mate 感知**：只由"非 self 非 mate"的住户的块组成。合对时
- *    selfBlock 必然覆盖搭档的块尾（T10 的 LEVEL (0,1)(0,2)），把第 5 步那个 `selfClear`
- *    （`restBlocked` = residents 扣掉 self 与 occupant，**mates 仍在内**）原样搬进第 4 步就会把
- *    合对误杀——第 4 步没有 occupant， mates 在这儿就是"可以合法共格的人"，必须整体排除。
- * 5. 【判据 A】`occupant` 非空时先查**被拖那颗自己的整块**：`selfBlock = spannedCells(target, span)`
- *    （含跨度尾）里没有一档落在 `restBlocked`（扣掉 self 与 occupant 之后的占位集）。
- *    为什么要有这一笔：2026-10-02 真机取证——左 Dock 可见 {参考线 76px/span2、监看 60px/span1、
- *    闪光 76px/span2}、行距 68px，把参考线拖到监看格 (0,2)，旧实现判"交换成立"写出
- *    参考线(0,2)+监看(0,0)+闪光(0,3)，而参考线的跨度尾 (0,3) 正是闪光的锚点 ⇒ 渲染层把闪光
- *    让位到 (1,3)（真机 x 123→223），存储串却仍 `P9:0.3`——一张"渲染格 ≠ 存储格"的自相矛盾表。
- *    原来只校验"被挤的那组能否落回原格"，漏的正是"被拖那颗的目标格其跨度尾会不会压到第三颗"。
- * 6. 【判据 B】原格承接：`origin != target`、在盒内、`origin + occupantSpan <= rows`、且 `origin`
- *    那一整块不与 `restBlocked ∪ selfBlock` 相交。把 `selfBlock` 并进排除集的原因：原格可能正落在
- *    self 新块的中间（把高的那颗往上拖一格就是这一步），不查的话占位者会被写进 self 的块里，
- *    渲染侧又得把它挪走 ⇒ 同样的自相矛盾。
- * 7. 判据 A、B 都过 ⇒ 交换：`occupant` 全部→`origin`，`self` 拿 `wanted`。
- * 8. 只剩"原格承接不了"（判据 B 假）⇒ `occupant` 全部就近让位到 [freeCellNear]，让位搜索的占位集
- *    **并进 `selfBlock`**（不许把占位者塞进 self 的新块），`self` 仍拿 `wanted`。
- * 9. 判据 A 不过 ⇒ **拒绝交换**（[moved] 为空，别颗一律不动）：被拖那颗退回与第 2/4 步同一条
- *    "不挤人"的 [freeCellNear] 就近空格。用户可见语义："拖到已占格＝对调"退化为
- *    "跳到最近不压人的空格、被占那格原地不动"；编辑页预览读同一个 [cellDropOf] ⇒ 松手前就看得见。
- *
- * 形参一律**没有默认值**：`residents` / `mates` / 实测高取器 / 格距缺一档，判据就静默退回旧行为，
- * 漏挂的调用点必须编译不过（#69 铁律）。本函数与 [HudLayoutTable.placeEntryAt] 是同一个裁决的两个入口，
- * 编辑页预览直接读它 ⇒"看着在哪一格 = 落在哪一格"。
- */
+// 历史：本函数曾是「拖到已占格=交换」的判据 A/B/让位模型（5fe2937 → 876ed85），
+// 2026-11-25 用户定版取消控件间吸附后，旧 KDoc 已删除（仅留此一行，避免后人按旧规则改回去）。
 /**
  * 同容器内一次落点的唯一裁决（2026-11-25 用户定版：**取消控件间吸附，只保留吸附到容器格网**）。
  *
@@ -1241,13 +1193,12 @@ fun cellDropOf(
 /**
  * 目标格被占了就在可放带里就近找**空格**（曼哈顿距离最小，同距离按「先上后下、先左后右」定序）。
  *
- * ⚠ 本批之前这里的 KDoc 有一条"为什么不交换"的论证（"交换等于动一颗动另一颗，与用户诉求冲突"），
- * **那条论证已被推翻**：用户要的正是"拖到哪一格就落到哪一格"，交换与独立性可以同时成立——
- * 交换只动被指到的那一颗，其余条目一颗不动（见 [cellDropOf] 的第 5 步）。于是本函数退回它本来的
- * 职责：**只负责"在给定占位集里找最近空格"这一条算术**，被三个地方复用——
- * ① [cellDropOf] 的"块尾出带 / 跨度尾巴 / 占位者让位 / 拒绝交换后的兜底"四支；
+ * ## 2026-11-25 起的职责
+ * 本条只负责"在给定占位集里找最近空格"这一条算术，三个调用面：
+ * ① [cellDropOf] 里目标块被占时的唯一兜底；
  * ② 跨容器落点（没有"你的原格"可退回）；
- * ③ 渲染解析 [resolveCells] 的就近让位。它**不再**是同容器落点的唯一裁决（那条在 [cellDropOf]）。
+ * ③ 渲染解析 [resolveCells] 的就近让位。
+ * 同容器落点的裁决唯一出口是 [cellDropOf]；本函数不再参与"交换/让位"的分支判断。
  *
  * 带内一个空格都没有时返回 [wanted] 自己（调用方已钳过，此时带被填满）。
  *
@@ -1261,8 +1212,8 @@ fun cellDropOf(
  * 上面只挡"块尾出带"，这里把"块尾压人"也挡掉：`spannedCells(候选, rowSpan)` 里任何一档落在
  * [occupied] 就拒。旧式只查锚点，span>1 的候选仍可能"锚点空着、尾巴压住别人的锚点"
  * （例：occupied={(0,3)}、span 2 ⇒ 旧式返回 (0,2)，其尾正是 (0,3)）。本函数是"在给定占位集里
- * 找最近空格"的唯一算术点（[cellDropOf] 的兜底/让位/拒绝三支、跨容器支、[resolveCells] 两趟都
- * 借道这里），升级一处全部收口；否则 [cellDropOf] 拦住交换之后，兜底/跨容器支仍可能写出
+ * 找最近空格"的唯一算术点（[cellDropOf] 的兜底、跨容器支、[resolveCells] 两趟都
+ * 借道这里），升级一处全部收口；否则兜底/跨容器支仍可能写出
  * "块尾压别人锚点"的表。`span=1` 时与旧式逐字同值 ⇒ 老用例一条不动。
  */
 fun freeCellNear(

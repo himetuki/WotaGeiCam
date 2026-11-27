@@ -364,6 +364,7 @@ class WotaBackupAgent : BackupAgent() {
             val output = try {
                 atomic.startWrite()
             } catch (e: Exception) {
+                Diag.w("WotaBackup", "导出指纹暂存打开失败，保留旧指纹", e)
                 return false
             }
             try {
@@ -371,11 +372,17 @@ class WotaBackupAgent : BackupAgent() {
                 atomic.finishWrite(output)
             } catch (e: Exception) {
                 atomic.failWrite(output)
+                Diag.w("WotaBackup", "导出指纹写入失败，保留旧指纹", e)
                 return false
             }
             return try {
-                atomic.openRead().use { it.readBytes().toString(Charsets.UTF_8) == text }
+                val published = atomic.openRead().use { it.readBytes().toString(Charsets.UTF_8) }
+                if (published == text) true else {
+                    Diag.w("WotaBackup", "导出指纹回读与本次提交不一致，视为未更新")
+                    false
+                }
             } catch (e: Exception) {
+                Diag.w("WotaBackup", "导出指纹发布后回读失败，视为未更新", e)
                 false
             }
         }
@@ -548,7 +555,12 @@ class WotaBackupAgent : BackupAgent() {
                     }
                 }
             }
-            writeLedger(context, next)
+            // 账本只是「上次已确认指纹」的派生缓存：本轮快照本身仍可发布，不因它失败而中止；
+            // 但下一轮若媒体部分不可读，这些标签没有历史指纹可沿用，会按 Y40 中止当轮备份。
+            // 写入失败必须留现场日志（磁盘满/目录不可写时原本完全静默，无法定位）。
+            if (!writeLedger(context, next)) {
+                Diag.w("WotaBackup", "导出账本未更新，下一轮部分授权时可能中止备份")
+            }
             if (unverifiedWithoutProof) {
                 Diag.w("WotaBackup", "部分标签无法核验且无历史指纹，保留上一份备份")
                 return null
@@ -578,6 +590,7 @@ class WotaBackupAgent : BackupAgent() {
             val output = try {
                 atomic.startWrite()
             } catch (e: Exception) {
+                Diag.w("WotaBackup", "导出账本暂存打开失败，保留旧账本", e)
                 return false
             }
             try {
@@ -590,8 +603,13 @@ class WotaBackupAgent : BackupAgent() {
             }
             return try {
                 val published = atomic.openRead().use { PortableUserData.readExportLedger(it) }
-                published == PortableUserData.normalizedLedger(entries)
+                val expected = PortableUserData.normalizedLedger(entries)
+                if (published == expected) true else {
+                    Diag.w("WotaBackup", "导出账本回读与本次提交不一致，视为未更新")
+                    false
+                }
             } catch (e: Exception) {
+                Diag.w("WotaBackup", "导出账本发布后回读失败，视为未更新", e)
                 false
             }
         }
