@@ -135,8 +135,8 @@ export function setDenoiseLevel(level: number): void {
 // ---------------------------------------------------------------- GL-4 GPU 录制（视频-only 最小切片）
 
 export function startGpuRecord(fd: number, width: number, height: number, fps: number, bitrate: number,
-  arcMode: number, arcDstFps: number, deadband: number): string {
-  return glLib.startGpuRecord(fd, width, height, fps, bitrate, arcMode, arcDstFps, deadband);
+  arcMode: number, arcDstFps: number, deadband: number, audioEnabled: number = 1): string {
+  return glLib.startGpuRecord(fd, width, height, fps, bitrate, arcMode, arcDstFps, deadband, audioEnabled);
 }
 
 export function stopGpuRecord(): string {
@@ -198,9 +198,10 @@ export function cancelClipExport(): void {
 
 // 后渲染与无损剪辑是两个独立 native 单例；三口必须在桥里真实导出，不能只靠调用方的类型强转。
 export function startSceneExport(inFd: number, inSize: number, outFd: number, startMs: number,
-  endMs: number, audioOrdinal: number, glowSpec: string, echoSpec: string, denoiseOn: number): string {
+  endMs: number, audioOrdinal: number, glowSpec: string, echoSpec: string, denoiseOn: number,
+  audioShiftUs: number = 0): string {
   return glLib.startSceneExport(inFd, inSize, outFd, startMs, endMs, audioOrdinal,
-    glowSpec, echoSpec, denoiseOn);
+    glowSpec, echoSpec, denoiseOn, audioShiftUs);
 }
 
 export function getSceneExportStatus(): string {

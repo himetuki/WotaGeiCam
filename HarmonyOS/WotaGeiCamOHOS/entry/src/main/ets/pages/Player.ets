@@ -846,7 +846,7 @@ struct Player {
       const echoSpec: string = encodeEcho(this.sceneEffects.echo !== undefined
         ? this.sceneEffects.echo : new EchoParams());
       ClipExporter.exportScene(ctx, clip, range, audioOrdinalOf(this.exportTrack), glowSpec,
-        echoSpec, this.sceneEffects.denoise,
+        echoSpec, this.sceneEffects.denoise, shiftUs,
         (percent: number): void => {
           if (!this.disposed) {
             this.exportProgress = percent;

@@ -87,6 +87,30 @@ test('接线_Gallery三条链都有入口且组级扇出', () => {
     '不得声明媒体库读写权限（沙箱 + 系统确认框路线零权限）');
 });
 
+// ------------------------------------------------------------------ ALB 回归（2026-11-28）
+
+test('接线_相册导入与保存_不得覆盖既有成片且 URI 合法', () => {
+  const saver: string = sourceText('entry/src/main/ets/media/AlbumSaver.ets');
+  assertTrue(saver.indexOf('fileUri.getUriFromPath(clip.path)') >= 0,
+    '沙箱路径 → URI 必须经 fileUri.getUriFromPath（空 authority 的 file:///data 会被系统拒绝）');
+  assertTrue(saver.indexOf('`file://${') < 0,
+    '禁止手拼 file:// URI（丢 bundle authority）');
+  assertTrue(saver.indexOf('saved.length !== srcUris.length') >= 0,
+    '部分保存必须如实回报，不得整体报成功');
+
+  const importer: string = sourceText('entry/src/main/ets/media/AlbumImport.ets');
+  assertTrue(importer.indexOf('OpenMode.TRUNC') < 0,
+    '导入绝不允许 TRUNC（同名会截断既有成片）');
+  assertTrue(importer.indexOf('await fileIo.access(target)') >= 0,
+    '目标存在性必须预检（OHOS OpenMode 无 O_EXCL），存在即失败');
+  assertTrue(importer.indexOf('await fileIo.listFile(VideoStore.videosDir(ctx))') >= 0,
+    '去重名集必须补视频目录真实文件（调用方列表可能只是当前页签）');
+  assertTrue(importer.indexOf('written !== n') >= 0,
+    '写入必须校验短写');
+  assertTrue(importer.indexOf('if (created)') >= 0,
+    '失败清理只许删本次新建的文件');
+});
+
 // ------------------------------------------------------------------ GX 批（分段展开 + 折叠开关 + 重命名决策）
 
 test('接线_折叠开关与会话态_长按组卡开分段清单', () => {

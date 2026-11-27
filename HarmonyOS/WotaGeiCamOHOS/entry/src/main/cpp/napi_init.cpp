@@ -444,8 +444,8 @@ static napi_value MakeString(napi_env env, const std::string& text)
 /** 起录：fd 归 ArkTS（native 不 close）；空串 = 成功，非空 = 机器码。arcMode 0=off/1=MEND/2=DROP */
 static napi_value StartGpuRecord(napi_env env, napi_callback_info info)
 {
-    size_t argc = 8;
-    napi_value argv[8] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+    size_t argc = 9;
+    napi_value argv[9] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
     napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
     if (argc < 8) {
         return MakeString(env, "bad-args");
@@ -458,6 +458,7 @@ static napi_value StartGpuRecord(napi_env env, napi_callback_info info)
     int32_t arcMode = 0;
     int32_t arcDstFps = 0;
     int32_t deadband = 12;
+    int32_t audioEnabled = 1;  // 第 9 参可选：缺省 1（旧调用保持“有音轨”语义）
     napi_get_value_int32(env, argv[0], &fd);
     napi_get_value_int32(env, argv[1], &width);
     napi_get_value_int32(env, argv[2], &height);
@@ -466,9 +467,12 @@ static napi_value StartGpuRecord(napi_env env, napi_callback_info info)
     napi_get_value_int32(env, argv[5], &arcMode);
     napi_get_value_int32(env, argv[6], &arcDstFps);
     napi_get_value_int32(env, argv[7], &deadband);
+    if (argc >= 9) {
+        napi_get_value_int32(env, argv[8], &audioEnabled);
+    }
     // 先 Start：busy 时不得改写 active 录制的弧状态（审查 P3）；成功后再配置弧档
     std::string error = CodecRecorder::Instance().Start(fd, width, height, fps, bitrate,
-        WotaGlEncoderRotation());
+        WotaGlEncoderRotation(), audioEnabled != 0);
     if (!error.empty()) {
         return MakeString(env, error);
     }
@@ -644,12 +648,13 @@ static napi_value CancelClipExport(napi_env env, napi_callback_info info)
     return nullptr;
 }
 
-/** 后渲染导出：inFd/inSize/outFd/startMs/endMs/audioOrdinal/glowSpec/denoiseOn；返回 ''=已起跑 */
+/** 后渲染导出：inFd/inSize/outFd/startMs/endMs/audioOrdinal/glowSpec/echoSpec/denoiseOn；
+ *  第 10 位 audioShiftUs 可选（尾参，缺省 0；旧 9 参调用不受影响）。返回 ''=已起跑 */
 static napi_value StartSceneExport(napi_env env, napi_callback_info info)
 {
-    size_t argc = 9;
-    napi_value argv[9] = {nullptr, nullptr, nullptr, nullptr, nullptr,
-        nullptr, nullptr, nullptr, nullptr};
+    size_t argc = 10;
+    napi_value argv[10] = {nullptr, nullptr, nullptr, nullptr, nullptr,
+        nullptr, nullptr, nullptr, nullptr, nullptr};
     napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
     if (argc < 6) {
         return MakeString(env, "args");
@@ -665,6 +670,7 @@ static napi_value StartSceneExport(napi_env env, napi_callback_info info)
     char echoBuf[512] = {0};
     size_t echoLen = 0;
     int32_t denoiseOn = 0;
+    int64_t audioShiftUs = 0;
     napi_get_value_int32(env, argv[0], &inFd);
     napi_get_value_int64(env, argv[1], &inSize);
     napi_get_value_int32(env, argv[2], &outFd);
@@ -680,8 +686,12 @@ static napi_value StartSceneExport(napi_env env, napi_callback_info info)
     if (argc >= 9) {
         napi_get_value_int32(env, argv[8], &denoiseOn);
     }
+    if (argc >= 10) {
+        napi_get_value_int64(env, argv[9], &audioShiftUs);
+    }
     return MakeString(env, wota::SceneExporter::Instance().Start(inFd, inSize, outFd,
-        startMs, endMs, audioOrdinal, std::string(glowBuf), std::string(echoBuf), denoiseOn));
+        startMs, endMs, audioOrdinal, std::string(glowBuf), std::string(echoBuf), denoiseOn,
+        audioShiftUs));
 }
 
 /** idle | running:<pct> | done:<id> | cancel:<detail> | failed:<reason>（cancel 是独立终态） */

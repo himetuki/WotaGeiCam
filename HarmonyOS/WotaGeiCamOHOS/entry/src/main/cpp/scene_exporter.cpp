@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -672,6 +673,7 @@ struct SceneJob {
     std::string glowSpec;
     std::string echoSpec;
     bool denoiseOn = false;
+    int64_t audioShiftUs = 0;
 };
 
 struct SceneImpl {
@@ -727,6 +729,12 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
         }
     });
     OH_AVFormat* sourceFormat = OH_AVSource_GetSourceFormat(source);
+    // SDK 头明确 Get*Format 的返回值由调用方释放；source 格式只用到这里，用 RAII 收口。
+    NativeHandle<OH_AVFormat> sourceFormatGuard(sourceFormat, [](OH_AVFormat* p) {
+        if (p != nullptr) {
+            OH_AVFormat_Destroy(p);
+        }
+    });
     int32_t sourceRotation = 0;
     bool sourceRotationPresent = false;
     if (sourceFormat != nullptr) {
@@ -762,6 +770,11 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
         if (fmt == nullptr) {
             continue;
         }
+        NativeHandle<OH_AVFormat> fmtGuard(fmt, [](OH_AVFormat* p) {
+            if (p != nullptr) {
+                OH_AVFormat_Destroy(p);
+            }
+        });
         const char* mime = nullptr;
         OH_AVFormat_GetStringValue(fmt, OH_MD_KEY_CODEC_MIME, &mime);
         const std::string mimeStr = mime != nullptr ? mime : "";
@@ -796,6 +809,15 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
         audioTrack = -1; // 音轨选轨失败逐轨降级（不连坐视频）
     }
 
+    // 2026-11-28：从出点前 2s 的关键帧开始解码，而不是从文件头全量解码+跑特效。
+    // 2s 余量覆盖 audioShiftUs（内录音轨平移）与关键帧间隔；区间外的帧只解码、不过特效。
+    // seek 失败不连坐：退回从头解码（旧行为），音轨仍按平移后 PTS 过滤。
+    const int64_t seekMs = job.startMs > 2000 ? job.startMs - 2000 : 0;
+    if (OH_AVDemuxer_SeekToTime(demuxer, seekMs, SEEK_MODE_PREVIOUS_SYNC) != AV_ERR_OK) {
+        OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
+            "scene seek %{public}lld failed, decode from start", static_cast<long long>(seekMs));
+    }
+
     // 决策口径（SceneExportPlan 镜像）：帧率/码率
     const int32_t srcFpsI = static_cast<int32_t>(srcFps);
     const double outFps = (srcFpsI >= 15 && srcFpsI <= 60) ? static_cast<double>(srcFpsI) : kDefaultFps;
@@ -823,7 +845,11 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
         }
     });
     OH_AVFormat* decFormat = OH_AVFormat_Create();
-    OH_AVFormat_Copy(decFormat, OH_AVSource_GetTrackFormat(source, videoTrack));
+    OH_AVFormat* videoTrackFormat = OH_AVSource_GetTrackFormat(source, videoTrack);
+    if (videoTrackFormat != nullptr) {
+        OH_AVFormat_Copy(decFormat, videoTrackFormat);
+        OH_AVFormat_Destroy(videoTrackFormat);  // GetTrackFormat 的返回值归调用方
+    }
     OH_AVFormat_SetIntValue(decFormat, OH_MD_KEY_ROTATION, 0);
     if (OH_VideoDecoder_Configure(decoder, decFormat) != AV_ERR_OK ||
         OH_VideoDecoder_Prepare(decoder) != AV_ERR_OK || OH_VideoDecoder_Start(decoder) != AV_ERR_OK) {
@@ -901,6 +927,12 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
     int32_t dstVideoTrack = -1;
     int32_t dstAudioTrack = -1;
     int64_t basePts = -1;
+    // 音频车道（2026-11-28）：与视频同步基准/平移后 PTS 写出；lastSubmittedPts 驱动每帧排空。
+    int64_t lastSubmittedPts = -1;
+    int64_t lastAudioOutPts = -1;
+    int32_t audioTail = 0;
+    bool audioClosed = false;
+    int32_t audioWritten = 0;
     const int64_t startUs = job.startMs * 1000;
     const int64_t endUs = job.endMs * 1000;
     const int64_t totalUs = std::max<int64_t>(1, endUs - startUs);
@@ -945,6 +977,7 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
             OH_VideoEncoder_PushInputBuffer(encoder, index) != AV_ERR_OK) {
             return "encoder";
         }
+        lastSubmittedPts = pts;
         return nullptr;
     };
 
@@ -1022,6 +1055,9 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
                                 dstAudioTrack = -1; // 音轨逐轨降级
                             }
                         }
+                        if (audioFormat != nullptr) {
+                            OH_AVFormat_Destroy(audioFormat);  // GetTrackFormat 的返回值归调用方
+                        }
                         OH_AVFormat_Destroy(audioCopy);
                     }
                     if (OH_AVMuxer_SetRotation(muxer, rotation) != AV_ERR_OK ||
@@ -1051,7 +1087,72 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
         return nullptr;
     };
 
-    // 主循环：demuxer 交替读视频/音轨；视频解码→特效趟→编码，音轨区间内直拷
+    /**
+     * 音频车道（2026-11-28，对齐 Android SceneAudioLane）：
+     * - 平移后时刻 outRel = 源PTS − basePts + audioShiftUs；负值丢弃、不 clip 到 0；
+     * - 只写 outRel ∈ [0, endRel) 的样本；连续 8 枚越出点才封口（AAC 帧间无重排）；
+     * - 每枚过同轨单调桥（同轨倒退会让 MPEG4Writer 抛异常）；
+     * - [limitUs] = 视频当前 PTS + 500ms：视频每帧驱动一次，到窗口边界即停手；
+     *   drainAll=true 时一次排空到出点（视频 EOS 后）。
+     * 旧实现每个视频帧只读一枚音频包（33ms 视频 / 21ms 音频 ≈ 只覆盖 64%），
+     * 且音频写原始绝对 PTS、无尾部排空——A/V 必然错位或截断。
+     */
+    auto drainAudio = [&](int64_t limitUs, bool drainAll) -> const char* {
+        if (audioTrack < 0 || dstAudioTrack < 0 || !muxStarted || audioClosed || basePts < 0 ||
+            audioBuf == nullptr || muxer == nullptr) {
+            return nullptr;
+        }
+        const int64_t endRelUs = endUs - basePts;
+        int32_t guard = 0;
+        while (guard++ < 512) {
+            if (cancelled()) {
+                return "cancel";
+            }
+            OH_AVCodecBufferAttr aAttr;
+            if (OH_AVDemuxer_ReadSampleBuffer(demuxer, static_cast<uint32_t>(audioTrack),
+                audioBuf) != AV_ERR_OK || !OH_AVBuffer_GetBufferAttr(audioBuf, &aAttr)) {
+                audioClosed = true;
+                return nullptr;
+            }
+            if ((aAttr.flags & AVCODEC_BUFFER_FLAGS_EOS) != 0 || aAttr.size <= 0) {
+                audioClosed = true;
+                return nullptr;
+            }
+            const int64_t outRel = aAttr.pts - basePts + job.audioShiftUs;
+            if (outRel > endRelUs) {
+                if (++audioTail >= 8) {
+                    audioClosed = true;
+                    return nullptr;
+                }
+                continue;
+            }
+            audioTail = 0;
+            if (outRel < 0) {
+                continue; // 区间前样本丢弃（与 ClipRule.keepSample 同口径）
+            }
+            int64_t writePts = outRel;
+            if (lastAudioOutPts >= 0 && writePts <= lastAudioOutPts) {
+                writePts = lastAudioOutPts + 1; // 同轨单调桥（Android monotonicPts 同义）
+            }
+            lastAudioOutPts = writePts;
+            OH_AVCodecBufferAttr wa = aAttr;
+            wa.pts = writePts;
+            wa.offset = 0;
+            if (OH_AVBuffer_SetBufferAttr(audioBuf, &wa) != AV_ERR_OK ||
+                OH_AVMuxer_WriteSampleBuffer(muxer, static_cast<uint32_t>(dstAudioTrack),
+                    audioBuf) != AV_ERR_OK) {
+                return "muxer";
+            }
+            ++audioWritten;
+            if (!drainAll && outRel > limitUs) {
+                // 已写这枚（超前 ≤ limit + 一枚），本轮到达窗口边界即停。
+                return nullptr;
+            }
+        }
+        return nullptr;
+    };
+
+    // 主循环：视频解码→特效趟→编码；音轨按平移后 PTS 与视频交错写出
     while (error == nullptr) {
         if (cancelled()) {
             wasCancelled = true;
@@ -1061,6 +1162,13 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
         error = drainEncoder(false);
         if (error != nullptr) {
             break;
+        }
+        // 视频推进一帧 → 音频排到「该帧 PTS + 500ms」窗口（交错写出，不是每帧只读一枚）
+        if (lastSubmittedPts >= 0) {
+            error = drainAudio(lastSubmittedPts + 500'000, false);
+            if (error != nullptr) {
+                break;
+            }
         }
         if (inputEos) {
             if (!encoderEos) {
@@ -1083,18 +1191,8 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
             error = "decoder";
             break;
         }
-        // 音轨穿插直拷（09c19c9 同义：只拷用户选中的一条；区间内原样透传，不重编码）
-        if (audioTrack >= 0 && audioBuf != nullptr && muxStarted && dstAudioTrack >= 0) {
-            OH_AVCodecBufferAttr aAttr;
-            if (OH_AVDemuxer_ReadSampleBuffer(demuxer, static_cast<uint32_t>(audioTrack),
-                audioBuf) == AV_ERR_OK && OH_AVBuffer_GetBufferAttr(audioBuf, &aAttr)) {
-                if ((aAttr.flags & AVCODEC_BUFFER_FLAGS_EOS) == 0 && aAttr.size > 0 &&
-                    aAttr.pts >= startUs && (endUs <= startUs || aAttr.pts < endUs)) {
-                    OH_AVMuxer_WriteSampleBuffer(muxer, static_cast<uint32_t>(dstAudioTrack),
-                        audioBuf);
-                }
-            }
-        }
+        // 音轨由 drainAudio 按平移后 PTS 与视频交错写出（2026-11-28；
+        // 旧实现每视频帧只读一枚音频包、写原始绝对 PTS，A/V 会错位并截断）
         if (attr.size > 0 && (attr.flags & AVCODEC_BUFFER_FLAGS_EOS) == 0) {
             // demuxer buffer → decoder 输入 buffer（同步模式喂法，arc_repair 同款）
             uint32_t inIdx = 0;
@@ -1141,7 +1239,10 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
                 break;
             }
             const bool eos = (outAttr.flags & AVCODEC_BUFFER_FLAGS_EOS) != 0;
-            if (!eos && outAttr.size > 0) {
+            // 区间外帧只解码、不转换不过特效（seek 后到出点前的帧都走这一支）：
+            // 残影累积也从区间首帧才开始，不会带出起点前的残影。
+            const bool inRange = outAttr.pts >= startUs && (endUs <= startUs || outAttr.pts < endUs);
+            if (!eos && outAttr.size > 0 && inRange) {
                 // 布局每次取（STREAM_CHANGED 后跟随）
                 OH_AVFormat* outDesc = OH_VideoDecoder_GetOutputDescription(decoder);
                 int32_t stride = srcW;
@@ -1203,7 +1304,13 @@ void RunJob(SceneImpl& impl, const SceneJob& job, int64_t id)
         if (!inputEos) {
             notifyDecoderEos();
         }
-        error = drainEncoder(true);
+        // 视频 EOS 后音频尾部一次排空（窗口不再有意义；仍受出点与单调约束）。
+        if (error == nullptr) {
+            error = drainAudio(std::numeric_limits<int64_t>::max(), true);
+        }
+        if (error == nullptr) {
+            error = drainEncoder(true);
+        }
     }
 
     // 正常/取消/处理失败在这里 Stop；所有 Destroy 均由上方 NativeHandle 在任意 return/收尾时执行。
@@ -1249,7 +1356,8 @@ SceneExporter& SceneExporter::Instance()
 
 std::string SceneExporter::Start(int32_t inFd, int64_t inSize, int32_t outFd,
     int64_t startMs, int64_t endMs, int32_t audioOrdinal,
-    const std::string& glowSpec, const std::string& echoSpec, int32_t denoiseOn)
+    const std::string& glowSpec, const std::string& echoSpec, int32_t denoiseOn,
+    int64_t audioShiftUs)
 {
     if (impl_ == nullptr) {
         impl_ = new Impl();
@@ -1261,7 +1369,7 @@ std::string SceneExporter::Start(int32_t inFd, int64_t inSize, int32_t outFd,
         return "args";
     }
     const SceneJob job{inFd, inSize, outFd, startMs, endMs, audioOrdinal, glowSpec, echoSpec,
-        denoiseOn != 0};
+        denoiseOn != 0, audioShiftUs};
     const SceneGlow glow = ParseGlowSpec(glowSpec);
     const SceneEcho echo = ParseEchoSpec(echoSpec);
     if (!glow.enabled && !echo.enabled && denoiseOn == 0) {

@@ -36,10 +36,12 @@ public:
      * glowSpec = core/Glow.ets encodeGlow 的单串（缺键/坏串按出厂=关处理，C++ 侧镜像解析）。
      * echoSpec = core/Echo.ets encodeEcho 的单串（同一口径；残影是 scene layer，先累积后合成）。
      * audioOrdinal = 源文件里音频轨的序号（-1 = 不带音轨；≥N = clamp 到最后一条）。
+     * audioShiftUs = 音轨 PTS 平移（与 ClipExporter 的 audioShiftUs 同义；缺省 0）。
      */
     std::string Start(int32_t inFd, int64_t inSize, int32_t outFd,
         int64_t startMs, int64_t endMs, int32_t audioOrdinal,
-        const std::string& glowSpec, const std::string& echoSpec, int32_t denoiseOn);
+        const std::string& glowSpec, const std::string& echoSpec, int32_t denoiseOn,
+        int64_t audioShiftUs);
 
     /** idle | running:<pct> | done:<id>:<out> | cancel:<detail> | failed:<reason>:<detail> */
     std::string Status();

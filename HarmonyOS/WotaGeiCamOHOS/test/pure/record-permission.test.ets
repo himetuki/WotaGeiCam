@@ -47,13 +47,19 @@ test('权限等待后重验页面与相机_MIC拒绝明确提示且不启动采�
     '权限等待后必须重验相机');
   assertTrue(body.indexOf('ArcMergeDeadband.deadband, micGranted') >= 0,
     '授权结果必须传给 GlRecorder');
+  assertTrue(body.indexOf('this.recordMicGranted = micGranted') >= 0,
+    '会话授权必须留存：健康重录要沿用，否则零样本音轨会让 muxer Stop 失败');
   assertTrue(body.indexOf('无麦克风权限，本次仅录视频') >= 0,
     'MIC 拒绝不得只写日志静默丢音轨');
 
   const recorder: string = sourceText('entry/src/main/ets/camera/GlRecorder.ets');
-  assertTrue(recorder.indexOf('microphoneGranted: boolean = true') >= 0 &&
-    recorder.indexOf('if (microphoneGranted && AudioSourceStore.readEnabled(ctx))') >= 0,
+  assertTrue(recorder.indexOf('microphoneGranted: boolean = false') >= 0,
+    '缺省必须是视频-only（漏传授权也不得建零样本音轨）');
+  assertTrue(recorder.indexOf('this.audioEnabled = microphoneGranted && AudioSourceStore.readEnabled(ctx)') >= 0 &&
+    recorder.indexOf('if (this.audioEnabled) {') >= 0,
     '已知未授权时不得再 create/start AudioCapturer');
+  assertTrue(recorder.indexOf('this.audioEnabled ? 1 : 0') >= 0,
+    '音轨开关必须传给 native（零样本轨会让 muxer Stop 失败连坐整片）');
 });
 
 test('双权限helper逐项返回camera与mic_不能只汇总一个布尔值', () => {

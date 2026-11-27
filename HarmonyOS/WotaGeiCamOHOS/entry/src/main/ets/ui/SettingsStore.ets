@@ -421,7 +421,63 @@ export class SettingsStore {
     return s;
   }
 
-  static async save(ctx: common.Context, s: CameraSettings): Promise<boolean> {
+  /**
+   * 保存串行化（2026-11-28）：快速拖动滑杆/连点 HUD 时多个 save 会交错写同一组键，
+   * 最终盘上是不同快照的混合值；入队时先快照，await 期间用户继续改 s 也不会写撕裂状态。
+   * 链本身始终保持 resolved（单次失败不阻断后续保存）。
+   */
+  private static saveChain: Promise<boolean> = Promise.resolve(true);
+
+  static save(ctx: common.Context, s: CameraSettings): Promise<boolean> {
+    const snap: CameraSettings = SettingsStore.snapshotSettings(s);
+    const run: Promise<boolean> = SettingsStore.saveChain.then((): Promise<boolean> => {
+      return SettingsStore.write(ctx, snap);
+    });
+    SettingsStore.saveChain = run.then((): boolean => true, (): boolean => false);
+    return run;
+  }
+
+  /** 全字段深拷贝（CameraSettings 目前全为标量/枚举，不共享引用）。 */
+  private static snapshotSettings(s: CameraSettings): CameraSettings {
+    const c: CameraSettings = new CameraSettings();
+    c.sizeW = s.sizeW;
+    c.sizeH = s.sizeH;
+    c.fps = s.fps;
+    c.bitrate = s.bitrate;
+    c.arcMode = s.arcMode;
+    c.arcMergeDeadband = s.arcMergeDeadband;
+    c.grid = s.grid;
+    c.effect = s.effect;
+    c.sliderContinuous = s.sliderContinuous;
+    c.levelEnabled = s.levelEnabled;
+    c.levelBuzz = s.levelBuzz;
+    c.refLines = s.refLines;
+    c.hudItems = s.hudItems;
+    c.hudPills = s.hudPills;
+    c.hudPillsSchema = s.hudPillsSchema;
+    c.cameraBrightenDelaySec = s.cameraBrightenDelaySec;
+    c.playerBrightenRampTenths = s.playerBrightenRampTenths;
+    c.motionMode = s.motionMode;
+    c.recordAudioEnabled = s.recordAudioEnabled;
+    c.hudLayout = s.hudLayout;
+    c.uiOrientation = s.uiOrientation;
+    c.compareTickMs = s.compareTickMs;
+    c.textScaleCameraPct = s.textScaleCameraPct;
+    c.diagEnabled = s.diagEnabled;
+    c.diagVerbose = s.diagVerbose;
+    c.curveStackRaw = s.curveStackRaw;
+    c.lensUserPicked = s.lensUserPicked;
+    c.lensKey = s.lensKey;
+    c.videoDenoise = s.videoDenoise;
+    c.frostBlur = s.frostBlur;
+    c.zebraThresholdPct = s.zebraThresholdPct;
+    c.zebraDensity = s.zebraDensity;
+    c.peakingStrengthPct = s.peakingStrengthPct;
+    c.peakingColor = s.peakingColor;
+    return c;
+  }
+
+  private static async write(ctx: common.Context, s: CameraSettings): Promise<boolean> {
     try {
       const store: preferences.Preferences = await preferences.getPreferences(ctx, PARAMS_STORE_NAME);
       // 白名单重叠字段只写上游键名（旧键 sizeW/sizeH/fps/bitrate 不再更新，保留在盘上无害）

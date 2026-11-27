@@ -9,6 +9,7 @@
  * - 返回已授权的媒体库 uri 列表；用户取消按失败处理（返回提示「已取消」）。
  */
 import { common } from '@kit.AbilityKit';
+import { fileUri } from '@kit.CoreFileKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { Diag } from '../diag/Diag';
 import { VideoClip } from './MediaRepo';
@@ -30,7 +31,9 @@ export class AlbumSaver {
       const srcUris: Array<string> = [];
       const configs: Array<photoAccessHelper.PhotoCreationConfig> = [];
       for (const clip of clips) {
-        srcUris.push(`file://${clip.path}`);
+        // 沙箱路径必须经 fileUri 生成 `file://<bundleName>/data/...`；
+        // 手拼 `file://${path}` 会得到空 authority 的 file:///data/...，保存对话框按非法源 URI 拒绝。
+        srcUris.push(fileUri.getUriFromPath(clip.path));
         // 字段名以 SDK d.ts 为准：fileNameExtension（不是 extension）+ photoType 必填
         configs.push({
           title: titleOf(clip.name),
@@ -41,6 +44,10 @@ export class AlbumSaver {
       const saved: Array<string> = await helper.showAssetsCreationDialog(srcUris, configs);
       if (saved.length === 0) {
         return '已取消保存';
+      }
+      if (saved.length !== srcUris.length) {
+        Diag.w(TAG, `保存部分成功：requested=${srcUris.length} saved=${saved.length}`);
+        return `部分视频未能保存（${saved.length}/${srcUris.length}）`;
       }
       Diag.i(TAG, `saved ${saved.length} asset(s) to gallery`);
       return '';

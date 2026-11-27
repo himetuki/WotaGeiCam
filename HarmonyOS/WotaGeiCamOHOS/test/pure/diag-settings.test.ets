@@ -49,3 +49,15 @@ test('接线_清除与导出动作及留白登记', () => {
   assertTrue(st.indexOf("公共 Documents 与分享面板为登记留白") < 0,
     '旧留白注记必须移除');
 });
+
+test('接线_设置保存串行化_入队快照不写撕裂状态', () => {
+  const store: string = sourceText('entry/src/main/ets/ui/SettingsStore.ets');
+  assertTrue(store.indexOf('private static saveChain: Promise<boolean>') >= 0,
+    'save 必须有模块级串行链（快速改设置不得交错写同一组键）');
+  assertTrue(store.indexOf('SettingsStore.saveChain.then(') >= 0,
+    'save 必须排进链（后一版覆盖前一版，不并发）');
+  assertTrue(store.indexOf('SettingsStore.snapshotSettings(s)') >= 0,
+    '入队时必须快照（await 期间用户继续改 s 不得写撕裂状态）');
+  assertTrue(store.indexOf('private static async write(') >= 0,
+    '真正写盘拆到 write（链内单次执行）');
+});

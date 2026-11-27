@@ -67,7 +67,7 @@ CodecRecorder& CodecRecorder::Instance()
 }
 
 std::string CodecRecorder::Start(int32_t fd, int32_t width, int32_t height, int32_t fps, int32_t bitrate,
-    int32_t rotation)
+    int32_t rotation, bool audioEnabled)
 {
     std::unique_lock<std::mutex> lock(mtx_);
     if (state_ != State::IDLE) {
@@ -154,7 +154,10 @@ std::string CodecRecorder::Start(int32_t fd, int32_t width, int32_t height, int3
     }
     // ---------- 音轨（2026-11-02）：AAC 编码器 + muxer 音轨（须都在 muxer Start 前就绪） ----------
     // 同步模式（不注册回调）：PCM 经 PushAudioPcm 送入，查输入缓冲→写→推；再排输出写 muxer。
-    audioCodec_ = OH_AudioCodec_CreateByMime(OH_AVCODEC_MIMETYPE_AUDIO_AAC, true);
+    // 2026-11-28：audioEnabled=false（设置关录音 / 首次录制拒 MIC）时不得建轨——
+    // 零样本音轨会让 muxer Stop 失败并连坐整片；audioCodec_ 置空后下方整段自动跳过。
+    audioCodec_ = audioEnabled
+        ? OH_AudioCodec_CreateByMime(OH_AVCODEC_MIMETYPE_AUDIO_AAC, true) : nullptr;
     if (audioCodec_ != nullptr) {
         OH_AVFormat* audioFormat = OH_AVFormat_Create();
         bool audioOk = OH_AVFormat_SetIntValue(audioFormat, OH_MD_KEY_AUD_SAMPLE_RATE, kAudioSampleRate);
@@ -306,10 +309,11 @@ std::string CodecRecorder::Stop()
     }
     const bool eos = eosSeen_;
     const int32_t samples = samples_;
-    const std::string error = lastError_;
+    std::string error = lastError_;
 
     // 先摘走资源指针再解锁销毁：回调线程见 codec_ == nullptr 即安全返回，避免与 Stop/Destroy 互等锁
     const int32_t audioTrackSnapshot = audioTrack_;
+    const int64_t audioBytesSnapshot = audioSamples_;
     const bool muxStartedSnapshot = muxStarted_;
     OH_AVCodec* codec = codec_;
     OH_AVCodec* audioCodec = audioCodec_;
@@ -380,7 +384,17 @@ std::string CodecRecorder::Stop()
         OH_AudioCodec_Destroy(audioCodec);
     }
     if (muxer != nullptr) {
-        OH_AVMuxer_Stop(muxer);
+        // 2026-11-28：Stop 返回值必须进结果。零样本音轨（audioEnabled=true 但首块 PCM 未到）
+        // 或磁盘收尾失败都会让 muxer Stop 非 OK；旧实现忽略它并返回 ok，上层按 status=ok 报“已保存”。
+        const OH_AVErrCode muxStop = OH_AVMuxer_Stop(muxer);
+        if (muxStop != AV_ERR_OK && error.empty()) {
+            error = (audioTrackSnapshot >= 0 && audioBytesSnapshot == 0)
+                ? "audio-empty-track" : "muxer-stop";
+            OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_RECORD_TAG,
+                "muxer stop failed ret=%{public}d audioTrack=%{public}d audioBytes=%{public}d",
+                static_cast<int>(muxStop), audioTrackSnapshot,
+                static_cast<int>(audioBytesSnapshot));
+        }
         OH_AVMuxer_Destroy(muxer);
     }
     if (codec != nullptr) {
@@ -393,6 +407,7 @@ std::string CodecRecorder::Stop()
     std::lock_guard<std::mutex> guard(mtx_);
     state_ = State::IDLE;
     if (!error.empty()) {
+        lastError_ = error;  // getGpuRecordError 与返回值同源，页面诊断能读到同一个原因
         OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_RECORD_TAG,
             "gpu record stopped with error=%{public}s samples=%{public}d", error.c_str(), samples);
         return error + " samples=" + std::to_string(samples);
@@ -420,7 +435,12 @@ std::string CodecRecorder::PushAudioPcm(const uint8_t* data, int32_t size)
         enc = audioCodec_;
         muxer = muxer_;
         track = audioTrack_;
-        pts = audioPtsUs_;
+        // 2026-11-28：PTS 与视频同源墙钟（NowUs − startUs），不再用“被接受字节数累计”。
+        // 字节累计在起采晚于视频、编码器忙丢块时会让后续音频整体前移并持续漂移；
+        // 到达时间减去本块时长 ≈ 该块采集起点，丢块后下一块用新墙钟自然补偿。
+        const int64_t blockUs = static_cast<int64_t>(size) * 1'000'000 / kAudioBytesPerSec;
+        const int64_t elapsedUs = NowUs() - startUs_;
+        pts = elapsedUs > blockUs ? elapsedUs - blockUs : 0;
     }
     // 同步编码：查输入缓冲 → 拷 PCM → 推；再排输出写 muxer
     uint32_t inIndex = 0;
@@ -443,7 +463,9 @@ std::string CodecRecorder::PushAudioPcm(const uint8_t* data, int32_t size)
     }
     {
         std::lock_guard<std::mutex> lock(mtx_);
-        audioPtsUs_ += static_cast<int64_t>(size) * 1'000'000 / kAudioBytesPerSec;
+        const int64_t blockUs = static_cast<int64_t>(size) * 1'000'000 / kAudioBytesPerSec;
+        // 记录“下一枚预期 PTS”，只供 Stop 的 EOS 使用；正常同步以墙钟为准。
+        audioPtsUs_ = pts + blockUs;
         audioSamples_ += size;
     }
     // 排输出（非阻塞节拍；每拍最多排 8 枚）

@@ -179,10 +179,8 @@ struct Gallery {
       if (this.disposed || seq !== this.requestSeq) {
         return;
       }
-      const liked: Array<VideoClip> = await repo.load(ClipFilter.like());
-      if (this.disposed || seq !== this.requestSeq) {
-        return;
-      }
+      // 收藏从 all 内存过滤：VideoClip.liked 读同一标签集，省掉一次全目录扫描 + DB 联表 + probe。
+      const liked: Array<VideoClip> = all.filter((c: VideoClip): boolean => c.liked);
       const trashed: Array<VideoClip> = await repo.load(ClipFilter.trash());
       if (this.disposed || seq !== this.requestSeq) {
         return;

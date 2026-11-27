@@ -548,6 +548,8 @@ struct CameraPage {
 
   private engine: GlCameraEngine = new GlCameraEngine();
   private recorder: GlRecorder = new GlRecorder();
+  /** 本次录制会话的 MIC 授权结果：健康重录必须沿用，否则零样本音轨会让 muxer Stop 失败。 */
+  private recordMicGranted: boolean = false;
   private glLib: GlLibApi | undefined = undefined;
   /** 最近一次 native 净显示旋转（-1 = 尚未取到）：帧回调只在变化时重算画面矩形 */
   private fitDegCache: number = -1;
@@ -2711,6 +2713,7 @@ struct CameraPage {
     const fps: number = this.settings.fps;
     const bitrate: number = BitratePolicy.resolve(this.settings.bitrate, w, h, fps, false);
     const arcMode: number = fps < 30 ? this.settings.arcMode : 0;
+    this.recordMicGranted = micGranted;
     this.applyParamsBeforeRecord(); // T21：起录前把参数总线快照下发一遍（failed 项 Diag.w）
     const error: string = this.recorder.start(ctx, lib, w, h, fps, bitrate, arcMode, fps,
       ArcMergeDeadband.deadband, micGranted);
@@ -2856,7 +2859,7 @@ struct CameraPage {
     const arcMode: number = fps < 30 ? this.settings.arcMode : 0;
     this.applyParamsBeforeRecord(); // 自动重录也是起录：同一条下发兜底
     const error: string = this.recorder.start(ctx, lib, actual.width, actual.height, fps, bitrate,
-      arcMode, fps, ArcMergeDeadband.deadband);
+      arcMode, fps, ArcMergeDeadband.deadband, this.recordMicGranted);
     if (error !== '') {
       this.finishRecord();
       this.appendNotice(`自动重录失败: ${error}`);

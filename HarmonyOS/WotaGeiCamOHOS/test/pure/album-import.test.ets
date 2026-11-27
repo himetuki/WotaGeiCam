@@ -82,10 +82,13 @@ test('接线_零新增权限_选择器授权读', () => {
   assertTrue(imp.indexOf('photoAccessHelper.PhotoViewMIMETypes.VIDEO_TYPE') >= 0,
     '选择器必须过滤视频');
   assertTrue(imp.indexOf('maxSelectNumber = MAX_PICK') >= 0, '单次上限在册');
-  assertTrue(imp.indexOf('fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY)') >= 0,
-    '读走 fileIo 开 URI（d.ts：PhotoAsset.open 已废弃并指向 fileIo#open）');
-  assertTrue(imp.indexOf('fileIo.unlinkSync(target)') >= 0,
-    '失败必须清残留（0 字节幽灵条目防线）');
+  assertTrue(imp.indexOf('await fileIo.open(uri, fileIo.OpenMode.READ_ONLY)') >= 0,
+    '读走 fileIo 异步开 URI（d.ts：PhotoAsset.open 已废弃并指向 fileIo#open；同步 IO 会卡 UI）');
+  assertTrue(imp.indexOf('await fileIo.unlink(target)') >= 0,
+    '失败必须清残留（0 字节幽灵条目防线；只清本次新建）');
+  assertTrue(imp.indexOf('written !== n') >= 0, '写入必须校验短写');
+  assertTrue(imp.indexOf('fileIo.listFile(VideoStore.videosDir(ctx))') >= 0,
+    '去重名集必须补视频目录真实文件（跨页签/回收站同名不可覆盖）');
   assertTrue(imp.indexOf('ImportNaming.uniqueName(') >= 0, '命名去重走纯逻辑单一真源');
 });
 

@@ -61,6 +61,12 @@ export class AlbumImport {
       return new ImportResult(0, 0, true, '');
     }
     const used: Array<string> = taken.slice();
+    // 调用方列表可能只是当前页签（喜欢/回收站）：必须补上视频目录的真实文件，
+    // 否则同名导入会用 TRUNC 覆盖页签外的既有成片（ALB 批回归，2026-11-28）。
+    const onDisk: Array<string> = await AlbumImport.existingNames(ctx);
+    for (const name of onDisk) {
+      used.push(name);
+    }
     let imported: number = 0;
     let failed: number = 0;
     let detail: string = '';
@@ -75,7 +81,7 @@ export class AlbumImport {
         continue;
       }
       const target: string = VideoStore.pathFor(ctx, name);
-      const err: string = AlbumImport.copyOne(uri, target);
+      const err: string = await AlbumImport.copyOne(uri, target);
       if (err === '') {
         imported++;
         used.push(name);
@@ -91,41 +97,75 @@ export class AlbumImport {
     return new ImportResult(imported, failed, false, detail);
   }
 
-  /** 单个拷贝：选择器 URI 仅在本次会话内临时可读，用 fd 打开后同步读干写新文件 */
-  private static copyOne(uri: string, target: string): string {
+  /** 视频目录现有文件名（含回收站/未入当前页签的片）；扫描失败返回空，交由 copyOne 的存在性预检兜底。 */
+  private static async existingNames(ctx: common.Context): Promise<Array<string>> {
+    try {
+      return await fileIo.listFile(VideoStore.videosDir(ctx));
+    } catch (e) {
+      Diag.w(TAG, `扫描视频目录失败（仅按传入列表去重）: ${e}`);
+      return [];
+    }
+  }
+
+  /**
+   * 单个拷贝：选择器 URI 仅在本次会话内临时可读。
+   *
+   * 2026-11-28 修复两件事：
+   * 1. **绝不覆盖**：目标存在直接判失败（OHOS `OpenMode` 没有 O_EXCL，用 access 预检 + 单线程
+   *    actionBusy 串行兜底）；打开/创建失败时也不得删既有文件。
+   * 2. **异步读写**：旧实现同步 read/write 在 UI 线程拷最多 20 个大视频，会卡死页面；
+   *    现在用 Promise 版 fileIo，每块校验写入字节数，半成品只清本次创建的文件。
+   */
+  private static async copyOne(uri: string, target: string): Promise<string> {
+    try {
+      if (await fileIo.access(target)) {
+        return '同名文件已存在';
+      }
+    } catch (e) {
+      // access 查询异常按“无法确认”处理：继续走打开流程，但下面 created 标志仍只清理本次创建的文件。
+      Diag.w(TAG, `目标存在性预检失败 ${target}: ${e}`);
+    }
     let src: fileIo.File | undefined = undefined;
     let dst: fileIo.File | undefined = undefined;
+    let created: boolean = false;
     try {
-      src = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
-      dst = fileIo.openSync(target,
-        fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
+      src = await fileIo.open(uri, fileIo.OpenMode.READ_ONLY);
+      // 不带 TRUNC：CREATE 只允许在“预检不存在”时新建；万一同名竞态，后续写入也不截断既有文件。
+      dst = await fileIo.open(target, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE);
+      created = true;
       const buf: ArrayBuffer = new ArrayBuffer(256 * 1024);
       while (true) {
-        const n: number = fileIo.readSync(src.fd, buf);
+        const n: number = await fileIo.read(src.fd, buf);
         if (n <= 0) {
           break;
         }
-        fileIo.writeSync(dst.fd, buf.slice(0, n));
+        const written: number = await fileIo.write(dst.fd, buf.slice(0, n));
+        if (written !== n) {
+          throw new Error(`写入不完整 ${written}/${n}`);
+        }
       }
       return '';
     } catch (e) {
-      // 半成品必须清掉：残留文件会在下次刷新时以 0 字节幽灵条目出现
-      try {
-        fileIo.unlinkSync(target);
-      } catch (cleanup) {
-        Diag.w(TAG, `导入失败后清理残留失败 ${target}: ${cleanup}`);
+      // 半成品必须清掉：残留文件会在下次刷新时以 0 字节幽灵条目出现。
+      // 只清本次 open 新建的文件，绝不动预检时已存在的既有成片。
+      if (created) {
+        try {
+          await fileIo.unlink(target);
+        } catch (cleanup) {
+          Diag.w(TAG, `导入失败后清理残留失败 ${target}: ${cleanup}`);
+        }
       }
       return `拷贝失败：${e}`;
     } finally {
       if (src !== undefined) {
         try {
-          fileIo.closeSync(src);
+          await fileIo.close(src);
         } catch (e) {
         }
       }
       if (dst !== undefined) {
         try {
-          fileIo.closeSync(dst);
+          await fileIo.close(dst);
         } catch (e) {
         }
       }

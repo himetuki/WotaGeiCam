@@ -28,7 +28,7 @@ import { VideoStore } from '../record/VideoStore';
 /** libentry.so 录制出口（camera/GlLibBridge 的导出子集） */
 export interface GlRecordLib {
   startGpuRecord: (fd: number, width: number, height: number, fps: number, bitrate: number,
-    arcMode: number, arcDstFps: number, deadband: number) => string;
+    arcMode: number, arcDstFps: number, deadband: number, audioEnabled?: number) => string;
   stopGpuRecord: () => string;
   isGpuRecording: () => boolean;
   getGpuRecordError: () => string;
@@ -197,10 +197,12 @@ export class GlRecorder {
   private lastMeasuredSrcFps: number = 0;
   private lastFlushed: number = 0;
   private sessionError: string = '';
+  /** 本次起录是否真的建 AAC 音轨（设置开录音且已授权）；轮转各段沿用同一决定。 */
+  private audioEnabled: boolean = false;
 
   start(ctx: common.Context, lib: GlRecordLib, width: number, height: number, fps: number,
     bitrate: number, arcMode: number, arcDstFps: number, deadband: number,
-    microphoneGranted: boolean = true): string {
+    microphoneGranted: boolean = false): string {
     if (this.fd >= 0) {
       return 'busy';
     }
@@ -217,6 +219,9 @@ export class GlRecorder {
     this.lastFlushed = 0;
     this.startParams = new StartParams(width, height, fps, bitrate, arcMode, arcDstFps, deadband);
     this.lib = lib;
+    // 音轨决定必须在 openSegment 之前落值：native 起录时就按它决定建不建 AAC 轨。
+    // 关闭录音 / 拒 MIC 时若仍建轨，muxer 里会留下零样本音轨，Stop 失败并连坐整片（2026-11-28）。
+    this.audioEnabled = microphoneGranted && AudioSourceStore.readEnabled(ctx);
     this.sessionStartedAtMs = Date.now();
     Diag.clearFrameAccount();
     FrameLedger.beginRecordingEpoch();
@@ -229,7 +234,7 @@ export class GlRecorder {
     }
     // 音轨：设置开启且正式页已返回 MIC 授权才启动采集。拒绝时由页面明确提示视频-only，
     // 这里不再制造一次注定失败的 AudioCapturer create/start。
-    if (microphoneGranted && AudioSourceStore.readEnabled(ctx)) {
+    if (this.audioEnabled) {
       RecordAudioTap.start();
     }
     return '';
@@ -259,7 +264,7 @@ export class GlRecorder {
     let error: string = '';
     try {
       error = lib.startGpuRecord(file.fd, params.width, params.height, params.fps, params.bitrate,
-        params.arcMode, params.arcDstFps, params.deadband);
+        params.arcMode, params.arcDstFps, params.deadband, this.audioEnabled ? 1 : 0);
     } catch (e) {
       error = `napi-failed:${e} path=${path}`;
       Diag.e(WOTA_RECORD_TAG, `napi start failed, keep for triage: ${path}: ${e}`);

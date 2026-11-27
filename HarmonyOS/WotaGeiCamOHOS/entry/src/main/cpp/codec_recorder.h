@@ -50,9 +50,13 @@ class CodecRecorder {
 public:
     static CodecRecorder& Instance();
 
-    /** 起录：空串 = 成功；非空 = 机器码（失败已内部回收全部已建资源）。rotation 为容器 hint（0/90/180/270） */
+    /**
+     * 起录：空串 = 成功；非空 = 机器码（失败已内部回收全部已建资源）。rotation 为容器 hint（0/90/180/270）。
+     * audioEnabled=false 时不创建 AAC 编码器、不向 muxer AddTrack：零样本音轨会让 muxer Stop
+     * 失败并连坐整片（视频-only / 拒 MIC 场景必须走到这一支）。
+     */
     std::string Start(int32_t fd, int32_t width, int32_t height, int32_t fps, int32_t bitrate,
-        int32_t rotation);
+        int32_t rotation, bool audioEnabled);
 
     /** 停录：返回摘要（ok samples=N eos=0/1 或错误串）；native 不 close fd */
     std::string Stop();

@@ -67,7 +67,8 @@ export const setDenoiseLevel: (level: number) => void;
  * - getGpuRecordError：最近一次录制错误（空串 = 无）。
  *
  * GL-4 光弧链在线版（本批新增）：
- * - startGpuRecord 追加 arcMode（0=off/1=MEND/2=DROP）、arcDstFps、deadband（0..32）；
+ * - startGpuRecord 追加 arcMode（0=off/1=MEND/2=DROP）、arcDstFps、deadband（0..32）、
+ *   audioEnabled（0/1，可选，缺省 1）：0 时不建 AAC 轨，避免零样本轨让 muxer Stop 失败连坐整片；
  * - flushArcPending：停录前同步冲刷 MEND 滞留帧（1 = 发出末帧）；
  * - drainArcDrops：被抽帧位次紧凑串 "k,n;k,n"（取走即清）；
  * - measuredArcSrcFps：实测源帧率（0 = 样本不足）；
@@ -75,7 +76,7 @@ export const setDenoiseLevel: (level: number) => void;
  * - getArcEffectiveMode：实际运行档（MEND 失败降 DROP 后为 2）。
  */
 export const startGpuRecord: (fd: number, width: number, height: number, fps: number, bitrate: number,
-  arcMode: number, arcDstFps: number, deadband: number) => string;
+  arcMode: number, arcDstFps: number, deadband: number, audioEnabled?: number) => string;
 export const stopGpuRecord: () => string;
 export const isGpuRecording: () => boolean;
 export const getGpuRecordError: () => string;
@@ -102,9 +103,11 @@ export const getArcEffectiveMode: () => number;
 export const startClipExport: (inFd: number, inSize: number, outFd: number, startMs: number,
   endMs: number, audioOrdinal: number, audioShiftUs?: number) => string;
 export const getClipExportStatus: () => string;
-/** 后渲染导出（场景：glowSpec=encodeGlow、echoSpec=encodeEcho 单串；取消是独立终态 cancel:） */
+/** 后渲染导出（场景：glowSpec=encodeGlow、echoSpec=encodeEcho 单串；取消是独立终态 cancel:）。
+ *  第 10 位 audioShiftUs 可选（尾参，缺省 0）：音轨 PTS 平移，与 startClipExport 同义。 */
 export const startSceneExport: (inFd: number, inSize: number, outFd: number, startMs: number,
-  endMs: number, audioOrdinal: number, glowSpec: string, echoSpec: string, denoiseOn: number) => string;
+  endMs: number, audioOrdinal: number, glowSpec: string, echoSpec: string, denoiseOn: number,
+  audioShiftUs?: number) => string;
 export const getSceneExportStatus: () => string;
 export const cancelSceneExport: () => void;
 export const cancelClipExport: () => void;
