@@ -2,7 +2,7 @@
   "app": {
     "bundleName": "com.wotagei.camohos",
     "vendor": "example",
-    "versionCode": 1001217,
+    "versionCode": 1001218,
     "versionName": "0.0.12",
     "icon": "$media:layered_image",
     "label": "$string:app_name"
