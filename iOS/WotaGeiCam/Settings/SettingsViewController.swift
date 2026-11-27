@@ -406,6 +406,13 @@ final class SettingsViewController: UITableViewController, UIDocumentPickerDeleg
         case .failed:
             presentMessage(title: "检查失败", message: "无法连接更新服务。可在发布页手动查看。",
                            actionTitle: "打开\u{9875}\u{9762}") { [weak self] in self?.updater.openReleasePage() }
+        case .assetUnavailable(let tag, let notes):
+            var message = "发现新版本 \(tag)，但本次发布没有提供 iOS 安装包（unsigned IPA 只在 Actions 构建产物中）。"
+            if let display = WotaReleaseNotes.forDisplay(notes), !display.isEmpty {
+                message += "\n\n" + display
+            }
+            presentMessage(title: "有新版本（暂无安装包）", message: message,
+                           actionTitle: "打开发布页") { [weak self] in self?.updater.openTagPage(tag: tag) }
         case .updateAvailable(let tag, _, _, _, _, let notes):
             var message = "发现新版本 \(tag)。\n\n本 App 不会自动下载或安装：iOS 无 APK 式覆盖安装，unsigned IPA 须由外部工具重签后安装。"
             if let display = WotaReleaseNotes.forDisplay(notes), !display.isEmpty {

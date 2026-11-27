@@ -514,6 +514,10 @@ public enum WotaProbeResult {
     )
     /// 已是最新。
     case upToDate
+    /// 远端 tag 比本机新，但本次 Release 没有可下载的 `.ipa` 资产
+    /// （例如 IPA 只上传 Actions artifact、不写 Release）。
+    /// 与 [failed] 区分：这不是网络失败，不能提示"无法连接更新服务"。
+    case assetUnavailable(latestTag: String, notes: String?)
     /// 三段 fallback 全失败（或拿不到可下载的 IPA）。
     case failed
     /// 用户取消。
@@ -556,7 +560,9 @@ public enum WotaUpdateProbe {
         if let location = fetchRedirectLocation(WotaUpdateConfig.releasesLatestPage),
            let tag = WotaRedirectProbe.tagFromLocation(location),
            let comparison = WotaVersionCompare.compare(localVersionName: localVersionName, remoteTag: tag) {
-            return comparison > 0 ? .failed : .upToDate
+            // 段 3 只有 tag、没有资产清单：有更高 tag 就如实说"有新版本但没有 iOS 安装包"，
+            // 不能退回 .failed 让用户以为网络坏了。
+            return comparison > 0 ? .assetUnavailable(latestTag: tag, notes: nil) : .upToDate
         }
         return .failed
     }
@@ -569,7 +575,12 @@ public enum WotaUpdateProbe {
         if !WotaVersionCompare.isNewerAvailable(localVersionName: localVersionName, remoteTag: info.tag) {
             return .upToDate
         }
-        guard let asset = info.asset else { return nil }
+        guard let asset = info.asset else {
+            // 段 1 的官方 JSON 可信：确实有新版本但没有 .ipa 资产，必须如实告知，
+            // 不能继续 fallback 到 .failed 把"没有 iOS 安装包"误报成网络失败。
+            // 镜像段（extractSha256=false）的 JSON 可能被改写，仍返回 nil 让后续段继续。
+            return extractSha256 ? .assetUnavailable(latestTag: info.tag, notes: info.notes) : nil
+        }
         // 段 2 的 JSON 可能被镜像改写：URL 字段一律不信，用可信仓库常量 + 已校验资产名重建。
         let url = WotaUpdateConfig.directDownloadUrl(tag: info.tag, assetName: asset.name)
         return .updateAvailable(

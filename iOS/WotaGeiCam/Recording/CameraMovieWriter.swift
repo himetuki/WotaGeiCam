@@ -339,37 +339,55 @@ final class CameraMovieWriter: NSObject, AVCaptureVideoDataOutputSampleBufferDel
             writer.finishWriting { [weak self] in
                 guard let self = self else { return }
                 self.queue.async {
-                    guard self.finishReply != nil else { return }
-                    guard writer.status == .completed,
-                          let bytes = (try? self.url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize,
-                          bytes > 0 else {
-                        self.reply(.discarded(writer.error?.localizedDescription ?? "录像封装失败。"))
-                        return
-                    }
-                    let asset = AVURLAsset(url: self.url)
-                    let duration = CMTimeGetSeconds(asset.duration)
-                    guard duration.isFinite, duration >= 1, !asset.tracks(withMediaType: .video).isEmpty else {
-                        self.reply(.discarded("录像文件不完整或不足 1 秒，未保存。"))
-                        return
-                    }
-                    var resultNotes = Array(self.notes.dropFirst())
-                    if let audioFailure = self.audioFailure {
-                        resultNotes.append("音频写入失败（\(audioFailure)），已保存无声录像。")
-                    } else if self.audioInput != nil && (self.audioCount == 0 || asset.tracks(withMediaType: .audio).isEmpty) {
-                        resultNotes.append("未收到可用的麦克风音轨，已保存无声录像。")
-                    }
-                    if self.droppedVideo > 0 || self.droppedAudio > 0 {
-                        resultNotes.append("采集或编码来不及处理 \(self.droppedVideo) 个视频帧、\(self.droppedAudio) 个音频缓冲。")
-                    }
-                    self.reply(.completed(notes: resultNotes))
+                    self.completeLocked(writer)
                 }
             }
             self.queue.asyncAfter(deadline: .now() + 12) { [weak self] in
-                guard let self = self, self.finishReply != nil else { return }
-                self.cancelIfWriting()
-                self.reply(.discarded("录像封装超时，未保存。"))
+                guard let self = self, self.finishReply != nil, let writer = self.writer else { return }
+                switch writer.status {
+                case .completed:
+                    // finishWriting 已完成、只是完成回调还没轮到本队列：按完成路径收尾，
+                    // 不能因为定时块先到就把完整文件丢掉（旧实现这里 reply(.discarded)）。
+                    self.completeLocked(writer)
+                case .failed:
+                    self.reply(.discarded(writer.error?.localizedDescription ?? "录像封装失败。"))
+                default:
+                    // 慢盘 / 长片段：12 秒只说明"还没封装完"，不说明文件坏了。
+                    // 继续等完成回调；系统后台时间由 expire() 兜底，绝不在固定 12 秒 cancelWriting。
+                    MediaLibraryLog.error("录像封装超过 12 秒仍未完成，继续等待（不取消写入）")
+                }
             }
         }
+    }
+
+    /// 封装完成后的唯一收尾（必须在 writer.queue 上调用）。
+    ///
+    /// 完成回调与 12 秒检查共用：`reply` 会清空 `finishReply`，第二次进入直接返回，
+    /// 不会出现"完成后又被定时块判丢弃"的双回复。
+    private func completeLocked(_ writer: AVAssetWriter) {
+        guard finishReply != nil else { return }
+        guard writer.status == .completed,
+              let bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize,
+              bytes > 0 else {
+            reply(.discarded(writer.error?.localizedDescription ?? "录像封装失败。"))
+            return
+        }
+        let asset = AVURLAsset(url: url)
+        let duration = CMTimeGetSeconds(asset.duration)
+        guard duration.isFinite, duration >= 1, !asset.tracks(withMediaType: .video).isEmpty else {
+            reply(.discarded("录像文件不完整或不足 1 秒，未保存。"))
+            return
+        }
+        var resultNotes = Array(notes.dropFirst())
+        if let audioFailure = audioFailure {
+            resultNotes.append("音频写入失败（\(audioFailure)），已保存无声录像。")
+        } else if audioInput != nil && (audioCount == 0 || asset.tracks(withMediaType: .audio).isEmpty) {
+            resultNotes.append("未收到可用的麦克风音轨，已保存无声录像。")
+        }
+        if droppedVideo > 0 || droppedAudio > 0 {
+            resultNotes.append("采集或编码来不及处理 \(droppedVideo) 个视频帧、\(droppedAudio) 个音频缓冲。")
+        }
+        reply(.completed(notes: resultNotes))
     }
 
     func expire() {

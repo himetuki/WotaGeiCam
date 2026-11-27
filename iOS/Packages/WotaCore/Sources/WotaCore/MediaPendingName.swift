@@ -44,6 +44,20 @@ public enum MediaPendingName {
         return ".pending-\(pid)-" + displayName
     }
 
+    /// 从 pending 名里取 PID；无 pending 段、非纯数字或超出 Int32 时返回 nil。
+    ///
+    /// 冷启救援用它区分「上一个进程崩溃/发布失败留下的完整暂存」与「当前进程正在写的暂存」：
+    /// 前者不可能还在写，可立即救援；后者仍等年龄门槛，避免把正在录制的文件改名。
+    public static func processId(of displayName: String) -> Int32? {
+        guard let regex = try? NSRegularExpression(pattern: #"\.pending-(\d+)-"#) else { return nil }
+        let full = NSRange(displayName.startIndex..<displayName.endIndex, in: displayName)
+        guard let match = regex.firstMatch(in: displayName, range: full),
+              match.numberOfRanges == 2,
+              let range = Range(match.range(at: 1), in: displayName),
+              let value = Int32(displayName[range]) else { return nil }
+        return value
+    }
+
     /// sidecar 归位用的**成片路径**，与 Android `PendingName.sidecarConvergeTarget` 对齐。
     ///
     /// 入参与返回都是成片路径（不是 sidecar 路径）：真正的搬动交给调用方按成片路径拼扩展名。

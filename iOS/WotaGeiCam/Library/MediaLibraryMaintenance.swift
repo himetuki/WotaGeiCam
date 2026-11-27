@@ -226,6 +226,7 @@ final class MediaLibraryMaintenance {
 
     private func rescuePendingFiles(now: Int64) -> Int {
         var acted = 0
+        let currentPid = ProcessInfo.processInfo.processIdentifier
         for (directory, relative) in zip(fileStore.allMediaDirectoryURLs, MediaStorageLayout.allMediaRelativeDirectories) {
             if acted >= MediaSweepPlanner.maxIndexPerRun { break }
             let entries = fileStore.enumerateOwnedEntries(in: directory, relativeDirectory: relative)
@@ -234,7 +235,11 @@ final class MediaLibraryMaintenance {
                 guard MediaPendingName.isPendingMarked(entry.fileName) else { continue }
                 guard !MediaStorageLayout.isSidecarName(entry.fileName) else { continue }
                 let ageMs = now - entry.modifiedAtMs
-                guard ageMs >= MediaSweepPlanner.staleMilliseconds else { continue }
+                // 上一个进程（崩溃/发布失败）留下的 pending 不可能还在写：立即允许救援；
+                // 当前进程自己的暂存仍等 1h 年龄门，避免把正在录制的文件改名。
+                // 无论哪条路径，都必须通过 isExtractable：半截文件留原状不猜。
+                let deadProcess = MediaPendingName.processId(of: entry.fileName).map { $0 != currentPid } ?? false
+                guard deadProcess || ageMs >= MediaSweepPlanner.staleMilliseconds else { continue }
                 // 文件在盘且是完整合法容器才收录；打不开（半截文件）留原状不猜。
                 guard MediaItemAssembler.isExtractable(url: entry.url) else { continue }
                 let clean = MediaPendingName.stripPendingJunk(entry.fileName)

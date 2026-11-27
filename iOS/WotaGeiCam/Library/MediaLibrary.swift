@@ -601,13 +601,21 @@ final class MediaLibrary {
     private func synchronizeWithDisk() {
         try? fileStore.ensureDirectories()
         let state = indexStore.currentState()
+        // 一次建路径→身份字典：旧实现对每个磁盘条目做线性 first(where:)，大库是 O(N²)。
+        let identitiesByPath = Dictionary(
+            state.identities.map { ($0.relativePath, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
         var knownPaths = Set(state.identities.map { $0.relativePath })
         var missing: [MediaFileEntry] = []
+        var metadataUpdates: [(mediaId: Int64, entry: MediaFileEntry, probe: MediaItemAssembler.ProbedMetadata?)] = []
         for entry in fileStore.enumerateLibraryVideos() {
             let relativePath = entry.relativeDirectory + "/" + entry.fileName
-            if let identity = state.identities.first(where: { $0.relativePath == relativePath }) {
+            if let identity = identitiesByPath[relativePath] {
                 if identity.sizeBytes != entry.sizeBytes || identity.modifiedAtMs != entry.modifiedAtMs {
-                    refreshIdentityMetadata(mediaId: identity.mediaId, entry: entry)
+                    // 元数据有变的条目先攒起来，最后只做一次整表 apply；
+                    // 旧实现每个变更文件各写一次整表，大库会同步放大成 O(N²) 的序列化开销。
+                    metadataUpdates.append((mediaId: identity.mediaId, entry: entry, probe: MediaItemAssembler.probe(url: entry.url)))
                 }
                 continue
             }
@@ -616,8 +624,29 @@ final class MediaLibrary {
                 missing.append(entry)
             }
         }
+        if !metadataUpdates.isEmpty {
+            applyMetadataUpdates(metadataUpdates)
+        }
         if !missing.isEmpty {
             _ = maintenance.adopt(entries: missing)
+        }
+    }
+
+    /// 批量刷新已变更文件的元数据：一次 `apply` 覆盖本轮所有变更（见 [synchronizeWithDisk]）。
+    private func applyMetadataUpdates(
+        _ updates: [(mediaId: Int64, entry: MediaFileEntry, probe: MediaItemAssembler.ProbedMetadata?)]
+    ) {
+        try? indexStore.apply { state in
+            var indexById: [Int64: Int] = [:]
+            for (index, identity) in state.identities.enumerated() { indexById[identity.mediaId] = index }
+            for update in updates {
+                guard let index = indexById[update.mediaId] else { continue }
+                state.identities[index].sizeBytes = update.entry.sizeBytes
+                state.identities[index].modifiedAtMs = update.entry.modifiedAtMs
+                state.identities[index].durationMs = update.probe?.durationMs ?? state.identities[index].durationMs
+                state.identities[index].width = update.probe?.width ?? state.identities[index].width
+                state.identities[index].height = update.probe?.height ?? state.identities[index].height
+            }
         }
     }
 
