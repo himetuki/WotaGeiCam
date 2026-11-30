@@ -120,6 +120,12 @@ internal class SealedPublisher(
     private val submitted = HashSet<Int>()
 
     /**
+     * 段序 → 结论落地信号（[awaitQuiescent] 用）。与 [submitted] 在同一把锁里登记：否则
+     * 「已提交但信号还没登记」的窗口会让收尾等待漏掉一段（提前返回 = 结果清单缺段）。
+     */
+    private val latches = HashMap<Int, CountDownLatch>()
+
+    /**
      * 提交一段发布。
      *
      * @param waitMs 本次调用方愿意等多久拿同步结论。换段路径传 0（只提交、绝不吃下一腿预算）；
@@ -139,14 +145,16 @@ internal class SealedPublisher(
         close: (() -> Unit)? = null,
         block: () -> VideoSegment
     ): PublishedPart? {
+        val done = CountDownLatch(1)
         synchronized(lock) {
             // 幂等闸：同一段只许一枚发布线程。重入（迟到对账把同一段又交上来）直接早退——
             // 不另起线程、不重复关 fd、不重复清 IS_PENDING；结论由首次提交统一落账补发。
             if (!submitted.add(draft.partIndex)) return null
+            // 与 submitted 同锁登记：收尾等待若在此时进来，拿到的一定是这枚信号
+            latches[draft.partIndex] = done
         }
         // 预算为 0 也照样启动：R06 路径一修的就是"没预算就不发布"。此时直接按"已放弃等待"记。
         if (waitMs <= 0L) synchronized(lock) { givenUp.add(draft.partIndex) }
-        val done = CountDownLatch(1)
         var value: VideoSegment? = null
         var failure: Throwable? = null
         val worker = Thread({
@@ -215,6 +223,35 @@ internal class SealedPublisher(
     /** 已落地的全部结论（诊断/对账用，含废片与失败） */
     fun outcomes(): List<PublishedPart> = synchronized(lock) {
         results.values.sortedBy { it.draft.partIndex }
+    }
+
+    /**
+     * **有界**收尾等待：最多等 [timeoutMs]，返回此刻发布路是否已静默（0 段未落地）。
+     *
+     * 为什么不是无界 `awaitAll`：MR 路的封段发布已经搬离 MediaRecorder 回调线程，收尾若再
+     * 无界等 Provider，就等于把 30~45s 级的停顿原样搬回控制线程。这里只等一个有界窗；
+     * 超时后调用方按 `pendingPublications > 0` 交出**终态但未定稿**的结果，剩余段由
+     * [SealedPublisher.onLate] 带着"落账后还剩几段"继续交付（[RecorderDelivery.LatePart]），
+     * 会话所有者在 pending 归零时再定稿——等待窗是优化，迟到回调才是收据。
+     *
+     * 只许在收尾路径（stop/release）调用；换段腿调用会重新把 Provider 延迟压回控制线程。
+     */
+    fun awaitQuiescent(timeoutMs: Long): Boolean {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.coerceAtLeast(0L))
+        val pending = synchronized(lock) {
+            submitted.mapNotNull { index -> if (index in results) null else latches[index] }
+        }
+        for (latch in pending) {
+            val remain = deadline - System.nanoTime()
+            if (remain <= 0L) break
+            try {
+                if (!latch.await(remain, TimeUnit.NANOSECONDS)) break
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return pendingCount() == 0
+            }
+        }
+        return pendingCount() == 0
     }
 }
 

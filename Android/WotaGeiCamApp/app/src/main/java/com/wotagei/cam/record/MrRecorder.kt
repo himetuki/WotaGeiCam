@@ -10,6 +10,7 @@ import android.view.Surface
 import com.wotagei.cam.core.WotaTiers
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * MediaRecorder 引擎（04 文件 §3：fps ≤ 60 默认路径，DIRECT 与 GPU 共用）。
@@ -35,11 +36,14 @@ import java.io.IOException
 class MrRecorder(
     private val ctx: Context,
     private val store: VideoStore
-) : Recorder, MediaRecorder.OnInfoListener, MediaRecorder.OnErrorListener {
+) : Recorder, MediaRecorder.OnInfoListener, MediaRecorder.OnErrorListener, SessionDeliverySink {
 
     companion object {
         /** 段间隔：stop 与 re-prepare 之间留时间让文件系统落盘（restartRecord） */
         private const val SEGMENT_GAP_MS = 500L
+
+        /** 会话换代时保留几代迟到交付通道（正常 1 代；只为不丢仍可能有迟到结论的旧台账） */
+        private const val MAX_LATE_RELAYS = 8
     }
 
     private var mr: MediaRecorder? = null
@@ -98,6 +102,54 @@ class MrRecorder(
     private val segLostMs = ArrayList<Long>()
 
     /**
+     * 已封口段的**独立发布路**（Y19）：封段入库（关 fd + `store.seal` 查 SIZE/清 IS_PENDING/删行）
+     * 不再压在 MediaRecorder 的回调/控制线程上——换段回调返回后新段即可开始 prepare/start，
+     * 旧段的 commit 在发布线程上并行完成（与 CodecRecorder 的 R06 发布路同一实现）。
+     *
+     * 实例生命周期（stop/reset/release/prepare/start）**仍全部留在控制线程**：MediaRecorder 的
+     * 回调 Looper 由创建实例的线程决定（见 [ensureRecorder]），这条不能搬。能搬的只有"不再需要
+     * 实例参与"的 Provider 收尾，这也是本类对 Y19 的安全拆分边界。
+     *
+     * 换段腿等待窗为 0：绝不消耗下一段的建 pending/开 target 预算；停止/释放只做**有界**等待
+     * [SealedPublisher.awaitQuiescent]（[PUBLISH_WAIT_MS]），超时按 `pendingPublications > 0`
+     * 交出终态但未定稿的结果，剩余段经 [SessionRelay] → [RecorderDelivery.LatePart] 补交。
+     * 迟到回调才是收据，`awaitQuiescent` 只是把常见快路径收敛成一次结果。
+     */
+    private var sealedPublisher = freshSealedPublisher()
+
+    /** 每一代发布台账的窄通道：会话身份 + 交付函数（发布线程只许保留它，不许捕获本对象） */
+    private val lateRelays = CopyOnWriteArrayList<SessionRelay>()
+
+    /** 会话身份（与 CodecRecorder 同源）：[bindSession] 写入，发布线程经 relay 读取 */
+    @Volatile private var sessionSeriesId = 0L
+    @Volatile private var sessionStartedAtMs = 0L
+    @Volatile private var sessionAttempt = 0
+
+    @Volatile private var sessionDelivery: ((RecorderDelivery) -> Unit)? = null
+
+    /**
+     * 会话交付通道（R07）：发布线程的迟到结论回到进程级会话所有者。
+     * 与 CodecRecorder 同一契约；[MrRecorder] 的 stop/release 不再无界等 Provider。
+     */
+    override var onSessionDelivery: ((RecorderDelivery) -> Unit)?
+        get() = sessionDelivery
+        set(value) {
+            sessionDelivery = value
+            lateRelays.forEach { it.attach(value) }
+        }
+
+    private fun freshSealedPublisher(): SealedPublisher {
+        val relay = SessionRelay().also {
+            it.bind(sessionSeriesId, sessionStartedAtMs, sessionAttempt)
+            it.attach(sessionDelivery)
+        }
+        lateRelays += relay
+        // 只保留仍有在途段的旧通道；已静默的结论已经落账（结果清单/迟到回调都走完）
+        while (lateRelays.size > MAX_LATE_RELAYS) lateRelays.removeAt(0)
+        return SealedPublisher(PUBLISH_WAIT_MS, relay::onLate)
+    }
+
+    /**
      * GPU 模式的持久输入面（API 29 起可用）。**跨分段复用、换段销毁实例也不重建**：
      * 面的 producer 归本类所有，接线方（GPU 的 GL / DIRECT 的相机会话）持有的是同一个对象；
      * 只有会话级 [release] 会释放它。换段时新实例靠 `applyConfig` → [applyInputSurface]
@@ -132,6 +184,18 @@ class MrRecorder(
 
     // region 生命周期
 
+    /**
+     * 绑定本次会话身份（与 `CameraScreen` 的 `RecordSession.record` 同键）：迟到发布回到
+     * [RecordSession] 时靠它归组。必须在 [prepare] 前调用（[freshSealedPublisher] 在此复制身份）。
+     */
+    override fun bindSession(seriesId: Long, startedAtMs: Long, attempt: Int) {
+        sessionSeriesId = seriesId
+        sessionStartedAtMs = startedAtMs
+        sessionAttempt = attempt
+        // 当前台账尚未提交任何段时，让它的 relay 也拿到本次身份（生产在 prepare 前绑定）
+        lateRelays.lastOrNull()?.bind(seriesId, startedAtMs, attempt)
+    }
+
     override fun prepare(p: RecordProfile, sink: OutputSink): Boolean {
         if (state != EngineState.IDLE) {
             Log.e(TAG, "mr prepare ignored, state=$state")
@@ -144,6 +208,9 @@ class MrRecorder(
         reachedMaxFilesize = false
         exposedSurface = null
         parts.clear()
+        // 新会话换一份发布台账（身份用 bindSession 写入的本次键）：上一场若还有迟到 commit，
+        // 它拿的是上一代 relay 的身份，结论不会并进这一场的段清单。
+        sealedPublisher = freshSealedPublisher()
         partIndex = 0
         partStartMs = 0L
         resetRotateBooks()
