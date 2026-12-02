@@ -126,6 +126,12 @@ internal class SealedPublisher(
     private val submitted = HashSet<Int>()
 
     /**
+     * 段序 → 结论落地信号（[awaitQuiescent] 用）。必须与 [submitted] 在**同一把锁**里登记：
+     * 否则「已提交、信号还没挂上」那一霎进来的收尾等待会漏掉这一段、提前返回 = 结果清单缺段。
+     */
+    private val latches = HashMap<Int, CountDownLatch>()
+
+    /**
      * 提交一段发布。
      *
      * @param waitMs 本次调用方愿意等多久拿同步结论。换段路径传 0（只提交、绝不吃下一腿预算）；
@@ -145,14 +151,16 @@ internal class SealedPublisher(
         close: (() -> Unit)? = null,
         block: () -> VideoSegment
     ): PublishedPart? {
+        // 信号必须在幂等闸之前建好、在闸内登记：与 submitted 同锁 ⇒ 收尾等待不会漏段
+        val done = CountDownLatch(1)
         synchronized(lock) {
             // 幂等闸：同一段只许一枚发布线程。重入（迟到对账把同一段又交上来）直接早退——
             // 不另起线程、不重复关 fd、不重复清 IS_PENDING；结论由首次提交统一落账补发。
             if (!submitted.add(draft.partIndex)) return null
+            latches[draft.partIndex] = done
         }
         // 预算为 0 也照样启动：R06 路径一修的就是"没预算就不发布"。此时直接按"已放弃等待"记。
         if (waitMs <= 0L) synchronized(lock) { givenUp.add(draft.partIndex) }
-        val done = CountDownLatch(1)
         var value: VideoSegment? = null
         var failure: Throwable? = null
         val worker = Thread({
@@ -233,6 +241,38 @@ internal class SealedPublisher(
     /** 已落地的全部结论（诊断/对账用，含废片与失败） */
     fun outcomes(): List<PublishedPart> = synchronized(lock) {
         results.values.sortedBy { it.draft.partIndex }
+    }
+
+    /**
+     * **有界**收尾等待：最多等 [timeoutMs]，返回此刻发布路是否已静默（0 段未落地）。
+     *
+     * 为什么不是无界等待：换段腿提交时 `waitMs = 0`（绝不吃下一腿预算），收尾若无界等它们
+     * 落地，就等于把 30~45s 级的 Provider 停顿原样搬回控制线程。这里只等一个有界窗，而且只
+     * 等**已经在途**的段（空则立即返回，常见路径零成本）；超时同样不是失败：调用方按
+     * `pendingPublications > 0` 交出**终态但未定稿**的结果，剩余段由 [onLate] 带着"落账后
+     * 还剩几段"继续交付，会话所有者 pending 归零时再定稿——等待窗只是把常见快路径收敛成
+     * 一次结果，迟到回调才是收据。
+     *
+     * 只许在收尾路径（stop/release）调用：换段腿调用会重新把 Provider 延迟压回控制线程。
+     */
+    fun awaitQuiescent(timeoutMs: Long): Boolean {
+        val pending = synchronized(lock) {
+            submitted.mapNotNull { index -> if (index in results) null else latches[index] }
+        }
+        if (pending.isEmpty()) return true
+        val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.coerceAtLeast(0L))
+        for (latch in pending) {
+            val remainNs = deadlineNs - System.nanoTime()
+            if (remainNs <= 0L) break
+            try {
+                if (!latch.await(remainNs, TimeUnit.NANOSECONDS)) break
+            } catch (e: InterruptedException) {
+                // 中断不吞：恢复标志后按"此刻实际是否静默"如实回报（调用方仍按 pending 数判断）
+                Thread.currentThread().interrupt()
+                return pendingCount() == 0
+            }
+        }
+        return pendingCount() == 0
     }
 }
 

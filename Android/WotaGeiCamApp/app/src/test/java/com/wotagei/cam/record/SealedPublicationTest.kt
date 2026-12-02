@@ -414,4 +414,60 @@ class SealedPublicationTest {
         val again = mergeSessionResult(filled, listOf(seg(0, bytes = 5L)))
         assertSame(filled, again)
     }
+
+    // ------------------------------------------------------------ 有界收尾等待（awaitQuiescent）
+
+    @Test
+    fun `没有在途段时收尾等待立即静默不白等预算`() {
+        val p = SealedPublisher(50L) { _ -> }
+        val t0 = System.nanoTime()
+        assertTrue("空发布路必须立即静默", p.awaitQuiescent(3_000L))
+        val ms = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0)
+        assertTrue("不许把预算白等掉（实耗 ${ms}ms）", ms < 500L)
+    }
+
+    @Test
+    fun `收尾等待等在途段落地后返回静默`() {
+        val gate = CountDownLatch(1)
+        val lateFired = CountDownLatch(1)
+        val p = SealedPublisher(50L) { _, _ -> lateFired.countDown() }
+        // 换段腿的形态：预算 0，只提交、不等结论
+        assertNull(
+            "零预算提交不许同步交回结论",
+            p.publish(draft(0), waitMs = 0L) { gate.await(2, TimeUnit.SECONDS); seg(0) }
+        )
+        awaitUntil("段已进在途集合") { p.snapshot().pendingPartIds.contains(0) }
+        Thread {
+            Thread.sleep(30)
+            gate.countDown()
+        }.start()
+        assertTrue("在途段落地后收尾等待应收敛为静默", p.awaitQuiescent(2_000L))
+        assertEquals(0, p.pendingCount())
+        assertTrue("同步窗已放弃等待 ⇒ 迟到回调仍要发", lateFired.await(2, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `收尾等待到点如实回报未静默且不取消发布`() {
+        val gate = CountDownLatch(1)
+        val p = SealedPublisher(50L) { _ -> }
+        p.publish(draft(1), waitMs = 0L) { gate.await(2, TimeUnit.SECONDS); seg(1) }
+        awaitUntil("段在途") { p.pendingCount() == 1 }
+        assertFalse("超时如实回报未静默", p.awaitQuiescent(60L))
+        assertEquals("超时不许取消/回滚发布", 1, p.pendingCount())
+        gate.countDown()
+        awaitUntil("段最终落地") { p.pendingCount() == 0 }
+        assertTrue("落地之后再等一次必须静默", p.awaitQuiescent(500L))
+    }
+
+    @Test
+    fun `零预算段也进收尾等待_信号与提交同锁登记`() {
+        // 若信号没在幂等闸内登记，awaitQuiescent 会看到"无在途"提前返回 = 收尾漏段
+        val gate = CountDownLatch(1)
+        val p = SealedPublisher(50L) { _ -> }
+        p.publish(draft(2), waitMs = 0L) { gate.await(2, TimeUnit.SECONDS); seg(2) }
+        assertFalse("零预算的在途段必须被收尾等待看见", p.awaitQuiescent(60L))
+        gate.countDown()
+        awaitUntil("落地") { p.pendingCount() == 0 }
+        assertTrue(p.awaitQuiescent(500L))
+    }
 }

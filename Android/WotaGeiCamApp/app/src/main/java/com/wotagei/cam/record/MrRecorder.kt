@@ -369,6 +369,12 @@ internal class MrRecorder(
         val effective = err ?: sessionError
         // 无产物也要把换段丢帧账带上（与 CodecRecorder.finish 同口径：换段受阻时用户唯一能看到的
         // 解释就是"整段丢了 N 秒"，不能因为没成片就把账抹掉）。
+        // 收尾收敛（record-publication-final 分支并入的唯一净新增，2026-12-02）：换段腿提交的段
+        // 当时 waitMs=0，停止时给它们一枚**与当前段同一预算**的有界窗（不叠乘、不取消发布）。
+        // 在途为空 ⇒ 立即返回，正常路径零开销；超时不是失败——剩余段仍由 LatePart 补交。
+        if (!sealedPublisher.awaitQuiescent(PUBLISH_WAIT_MS)) {
+            Log.i(TAG, "mr stop: 发布路仍有段在途，按未定稿交出（剩余经迟到回调补交）")
+        }
         // 发布路仍在跑（快照 pending 非空）时不是失败：交 terminal=true + 确切待发布段序，
         // 迟到结论把集合消空后由会话所有者收敛为权威结论（R06/R07）。
         val snap = sealedPublisher.snapshot()
