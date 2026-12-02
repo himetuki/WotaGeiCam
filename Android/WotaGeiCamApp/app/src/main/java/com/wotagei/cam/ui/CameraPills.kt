@@ -660,7 +660,7 @@ private fun ShutterPill(
                 )
             }
             // 等号档曝光纠偏（2026-11-01 用户定版，docs/plan/31）：只在强制档 1/24、1/25 露出。
-            // 自动 = 预览态实测拉长量 Δ + 安全系数（默认开）；关 = 手动滑杆。微调只动发送侧
+            // 自动 = 实测 Δ 超过 5% 死区才按 Δ+安全系数纠偏，否则保持满窗（默认开）；关 = 手动滑杆。微调只动发送侧
             // SENSOR_EXPOSURE_TIME：AE 档（上方 AeModeRow）与帧周期都不受影响。
             if (WotaTiers.isRequiredShutterNs(shutter.value)) {
                 val corrAuto by params.exposureCorrectionAuto.observed()

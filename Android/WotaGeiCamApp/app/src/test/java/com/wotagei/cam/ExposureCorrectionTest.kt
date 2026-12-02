@@ -8,7 +8,8 @@ import org.junit.Test
 
 /**
  * 等号档曝光纠偏纯逻辑守卫（2026-11-01 用户定版，docs/plan/31）。
- * 地基口径：发送侧永不发等号值；AE 状态/帧周期/总线档位一律不动；探测只在预览态。
+ * 地基口径：发送侧不盲目发等号值、也不过度纠偏（实测 Δ 未超过 5% 死区时保持满窗）；
+ * AE 状态/帧周期/总线档位一律不动；探测只在预览态。
  */
 class ExposureCorrectionTest {
 
@@ -39,15 +40,26 @@ class ExposureCorrectionTest {
     // ---------------------------------------------------------- 自动余量：下限 / 上限 / 安全系数
 
     @Test
-    fun autoMarginFloorsCapsAndAddsSafety() {
-        assertEquals("守约机（Δ 缺失）走 5% 下限", 2_000_000L, ExposureCorrection.autoMarginNs(null, t25))
-        assertEquals("Δ=0（实测没拉长）同样走下限", 2_000_000L, ExposureCorrection.autoMarginNs(0L, t25))
+    fun autoMarginOnlyCorrectsPastDeadband() {
+        assertEquals("Δ 缺失（未知设备）仍走 5% 下限", 2_000_000L, ExposureCorrection.autoMarginNs(null, t25))
+        assertEquals("Δ=0（实测没拉长）是稳定本征节拍 ⇒ 不纠偏", 0L, ExposureCorrection.autoMarginNs(0L, t25))
+        assertEquals("负 Δ 归 0 ⇒ 不纠偏（没拉长不是负拉长）", 0L, ExposureCorrection.autoMarginNs(-3_000_000L, t25))
         assertEquals("Δ+1ms 安全系数", 7_000_000L, ExposureCorrection.autoMarginNs(6_000_000L, t25))
         assertEquals("Δ 顶到 20% 上限封顶", 8_000_000L, ExposureCorrection.autoMarginNs(30_000_000L, t25))
-        assertEquals("负 Δ 归 0 后走下限（没拉长不是负拉长）", 2_000_000L, ExposureCorrection.autoMarginNs(-3_000_000L, t25))
         // 24fps 帧周期 41_666_666：floor = 2_083_333、cap = 8_333_333
         assertEquals(2_083_333L, ExposureCorrection.autoMarginNs(null, t24))
         assertEquals(8_333_333L, ExposureCorrection.autoMarginNs(99_000_000L, t24))
+        assertEquals(
+            "Free 实测 Δ=453_334ns（0.45ms）≤ 死区 ⇒ 保持满窗，不被 5% 下限推入丢帧临界区",
+            0L,
+            ExposureCorrection.autoMarginNs(453_334L, t24)
+        )
+        assertEquals("正好落在死区边界 ⇒ 不纠偏", 0L, ExposureCorrection.autoMarginNs(2_083_333L, t24))
+        assertEquals(
+            "刚越过死区 ⇒ 按 Δ+1ms 纠偏（2_083_334+1_000_000）",
+            3_083_334L,
+            ExposureCorrection.autoMarginNs(2_083_334L, t24)
+        )
     }
 
     // ---------------------------------------------------------- 纠偏合成：永不越窗、永不归零

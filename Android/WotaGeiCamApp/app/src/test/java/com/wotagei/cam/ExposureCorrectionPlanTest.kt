@@ -18,8 +18,9 @@ import org.junit.Test
 /**
  * exposurePlan 消费纠偏字段的集成守卫（2026-11-01 用户定版，docs/plan/31）。
  *
- * 钉三件事：①手动等号档**永不发等号值**（探测量程除外）；②纠偏只动 SENSOR_EXPOSURE_TIME——
- * AE 状态、帧周期、ISO 全部原样；③总线档位值原样透传（发送侧纠偏不改用户快门）。
+ * 钉三件事：①手动等号档**不盲目发等号值、也不过度纠偏**（探测量程除外；实测 Δ 未超过
+ * 5% 死区时保持满窗）；②纠偏只动 SENSOR_EXPOSURE_TIME——AE 状态、帧周期、ISO 全部原样；
+ * ③总线档位值原样透传（发送侧纠偏不改用户快门）。
  */
 class ExposureCorrectionPlanTest {
 
@@ -70,6 +71,17 @@ class ExposureCorrectionPlanTest {
     fun equalTier24SendsFullWindowMinusFloor() {
         val plan = RequestApplier.exposurePlan(state(), snapshot(t24, fps = 24))
         assertEquals("1/24@24：41_666_666 − 2_083_333 = 39_583_333", 39_583_333L, plan.exposureNs)
+        assertEquals(t24, plan.frameDurationNs)
+    }
+
+    @Test
+    fun measuredTinyStretchKeepsFullWindowToPreserveCadence() {
+        val plan = RequestApplier.exposurePlan(state(), snapshot(t24, fps = 24, deltaNs = 453_334L))
+        assertEquals(
+            "实测 Δ=0.45ms ≤ 5% 死区：不纠偏，保持满窗；避免 HAL 为守 24fps 周期丢整帧",
+            t24,
+            plan.exposureNs
+        )
         assertEquals(t24, plan.frameDurationNs)
     }
 

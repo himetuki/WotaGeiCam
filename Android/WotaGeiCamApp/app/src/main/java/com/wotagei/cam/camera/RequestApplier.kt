@@ -158,7 +158,7 @@ object RequestApplier {
         val fpsTarget: Int = 0,
         // ---- 等号档曝光纠偏（2026-11-01 用户定版，docs/plan/31）：以下字段只作用于手动档的
         // ---- SENSOR_EXPOSURE_TIME，AE 状态与帧周期不受影响；全部带默认值，旧构造点/旧用例不破。
-        /** 自动微调曝光（默认 true）：开 = 实测 Δ+安全系数夹界取余量；关 = 手动滑杆值 */
+        /** 自动微调曝光（默认 true）：开 = 实测 Δ 超过 5% 死区才按 Δ+安全系数纠偏，否则保持满窗；关 = 手动滑杆值 */
         val correctionAuto: Boolean = true,
         /** 手动微调滑杆（ns，0..+8ms、0.5ms 步进；0 = 满窗直发） */
         val correctionManualNs: Long = 0L,
@@ -521,8 +521,10 @@ object RequestApplier {
                 forceDeviceRange = WotaTiers.isRequiredShutterNs(p.shutterNs)
             )
             // 等号档曝光纠偏（2026-11-01 用户定版，docs/plan/31）：满窗（曝光==帧周期）落在
-            // Camera2 合同的边界域，部分 HAL 会拉长帧周期 ⇒ 帧率掉档。发送侧永不发等号值——
-            // 纠偏只动 SENSOR_EXPOSURE_TIME 这一个键：AE 状态、帧周期（节奏真值）、总线档位全部不动。
+            // Camera2 合同的边界域，部分 HAL 会拉长帧周期 ⇒ 帧率掉档。纠偏只动
+            // SENSOR_EXPOSURE_TIME 这一个键：AE 状态、帧周期（节奏真值）、总线档位全部不动。
+            // 实测 Δ 未超过 5% 死区时保持满窗（本征节拍稳定，过度纠偏会让 HAL 为守名义 fps
+            // 周期丢整帧）；超过才缩曝光；未测到仍走 5% 下限。
             val perFrame = frameDurationNs(fps)
             val marginNs = if (ExposureCorrection.applicable(p.shutterNs, fps)) {
                 when {

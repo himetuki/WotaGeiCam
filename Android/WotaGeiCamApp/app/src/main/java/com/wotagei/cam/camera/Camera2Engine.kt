@@ -1322,7 +1322,8 @@ class Camera2Engine(
      * 条件齐了才采集——手动 AE + 自动纠偏开 + 强制等号档 + 预览态（无录制目标）+ 本配置没测过；
      * 条件一破立刻退出探测态（等号请求不能漏进任何别的状态）。前 [EXPOSURE_PROBE_WARMUP_FRAMES]
      * 拍是换挡热身（等号请求生效 + HAL 换 FD 需要几拍），不采；采满 [ExposureCorrection.PROBE_SAMPLES]
-     * 个间隔即折算中位数落闩锁，下一拍下发就带纠偏。
+     * 个间隔即折算中位数落闩锁，下一拍下发按实测 Δ 决定：超过 5% 死区才纠偏，否则保持满窗
+     * （轻微慢速是稳定本征节拍，过度纠偏会引发 HAL 周期丢帧）。
      *
      * 归属（Y01/R02）：回执必须来自**当前会话**，并且推进采样的每一拍都必须是**本探测自己
      * 提交出去的那一代请求**（[lastSubmittedRepeatingRequest]/[lastSubmittedHighSpeedRequests]）
