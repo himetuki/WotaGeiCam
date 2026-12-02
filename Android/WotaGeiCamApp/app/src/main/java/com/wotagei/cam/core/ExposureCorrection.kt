@@ -106,14 +106,9 @@ object ExposureCorrection {
      * 中位数抗突发抖动（编码器启停那一两拍的长间隔不该污染结论）；偶数个取中间两数平均；
      * Δ 为负（本机跑得比请求还快）归 0——「没拉长」不是「负拉长」。
      *
-     * 中位数只回答“典型拉长量”，看不到偶发整帧丢失；因此 [autoMarginNs] 对 ≤ 死区的 Δ
-     * 不纠偏——那点慢速是稳定本征节拍，纠偏反而会把 HAL 推进丢帧临界区。
+     * 中位数只回答“典型拉长量”，看不到偶发整帧丢失。整帧空洞由 [FrameCadence.summarize]
+     * 一并算出（`holes` 只进诊断日志、不参与纠偏），引擎侧一次采样同时落两者。
      */
-    fun probeDeltaNs(intervalsNs: List<Long>, periodNs: Long): Long {
-        if (intervalsNs.isEmpty()) return 0L
-        val sorted = intervalsNs.sorted()
-        val mid = if (sorted.size % 2 == 1) sorted[sorted.size / 2]
-        else (sorted[sorted.size / 2 - 1] + sorted[sorted.size / 2]) / 2L
-        return (mid - periodNs).coerceAtLeast(0L)
-    }
+    fun probeDeltaNs(intervalsNs: List<Long>, periodNs: Long): Long =
+        FrameCadence.summarize(intervalsNs, periodNs).deltaNs
 }

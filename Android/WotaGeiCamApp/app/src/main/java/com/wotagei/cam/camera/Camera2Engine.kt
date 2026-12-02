@@ -23,6 +23,7 @@ import com.wotagei.cam.core.ExposureCorrection
 import com.wotagei.cam.core.Flash
 import com.wotagei.cam.core.FpsDecision
 import com.wotagei.cam.core.FpsPick
+import com.wotagei.cam.core.FrameCadence
 import com.wotagei.cam.core.LensSlot
 import com.wotagei.cam.core.LensType
 import com.wotagei.cam.core.LowFpsHint
@@ -1323,7 +1324,9 @@ class Camera2Engine(
      * 条件一破立刻退出探测态（等号请求不能漏进任何别的状态）。前 [EXPOSURE_PROBE_WARMUP_FRAMES]
      * 拍是换挡热身（等号请求生效 + HAL 换 FD 需要几拍），不采；采满 [ExposureCorrection.PROBE_SAMPLES]
      * 个间隔即折算中位数落闩锁，下一拍下发按实测 Δ 决定：超过 5% 死区才纠偏，否则保持满窗
-     * （轻微慢速是稳定本征节拍，过度纠偏会引发 HAL 周期丢帧）。
+     * （轻微慢速是稳定本征节拍，过度纠偏会引发 HAL 周期丢帧）。同一次采样顺带记下**空洞拍数**
+     * 与最长间隔（探测请求此刻就是等号，窗口里出现 83.3ms 级间隔 ⇒ 该机满窗在丢整帧），
+     * 由 [FrameCadence] 折算、只进诊断日志，不参与纠偏决策。
      *
      * 归属（Y01/R02）：回执必须来自**当前会话**，并且推进采样的每一拍都必须是**本探测自己
      * 提交出去的那一代请求**（[lastSubmittedRepeatingRequest]/[lastSubmittedHighSpeedRequests]）
@@ -1381,15 +1384,14 @@ class Camera2Engine(
         }
         exposureProbeLastTsNs = tsNs
         if (exposureProbeIntervals.size >= ExposureCorrection.PROBE_SAMPLES) {
-            val delta = ExposureCorrection.probeDeltaNs(
+            // 一次采样同时落 Δ 与空洞观测量：探测请求此刻就是等号（满窗），窗口里的
+            // 83.3ms 级间隔即「该机满窗在丢整帧」的直接证据（中位数对此完全无感）。
+            val cadence = FrameCadence.summarize(
                 exposureProbeIntervals, ExposureCorrection.framePeriodNs(fpsValue())
             )
-            params.readoutLatch.value = com.wotagei.cam.core.WotaParams.ReadoutLatch(key, delta)
-            Log.i(
-                TAG,
-                "等号档读出探测完成 key=$key Δ=${delta}ns（${"%.2f".format(delta / 1_000_000.0)}ms）" +
-                    "samples=${exposureProbeIntervals.size}"
-            )
+            params.readoutLatch.value =
+                com.wotagei.cam.core.WotaParams.ReadoutLatch(key, cadence.deltaNs)
+            Log.i(TAG, "等号档读出探测完成 key=$key ${cadence.describe()}")
             cancelExposureProbe("探测完成")
         } else if (now - exposureProbeStartMs > ExposureCorrection.PROBE_TIMEOUT_MS) {
             exposureProbeCooldownUntilMs = now + ExposureCorrection.PROBE_COOLDOWN_MS
