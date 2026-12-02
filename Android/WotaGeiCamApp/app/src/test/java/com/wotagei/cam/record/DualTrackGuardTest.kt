@@ -203,13 +203,15 @@ class DualTrackGuardTest {
 
     @Test
     fun `useCodecEngine感知captureAudio且Mr路径恒不见内录`() {
-        val body = body("record/Recorder.kt", "useCodecEngine")
+        // 选型 2026-12-02 拆成「独有能力」与「期望引擎」两层：captureAudio 是独有能力，
+        // 钉在 requiresCodecEngine（回退规则不允许绕开它），不钉在只多一层的 useCodecEngine。
+        val body = body("record/Recorder.kt", "requiresCodecEngine")
         assertTrue(
-            "useCodecEngine 必须感知 captureAudio（MediaRecorder 无多音轨能力，内录会话漏进 MR = 双轨全废）",
+            "requiresCodecEngine 必须感知 captureAudio（MediaRecorder 无多音轨能力，内录会话漏进 MR = 双轨全废）",
             body.contains("p.captureAudio")
         )
         assertFalse(
-            "MrRecorder 不得感知 captureAudio（内录恒被 useCodecEngine 拦在 Codec 引擎，" +
+            "MrRecorder 不得感知 captureAudio（内录恒被选型闸拦在 Codec 引擎，" +
                 "MR 路径出现该字段 = 选型闸被绕过）",
             maskedMain("record/MrRecorder.kt").contains("captureAudio")
         )
@@ -218,7 +220,7 @@ class DualTrackGuardTest {
             bodyOf(
                 codeOnly(KotlinSourceScan.mainSourceText("record/Recorder.kt"))
                     .replace("p.fps > MR_MAX_FPS || p.arcConvert != null || p.captureAudio", "p.fps > MR_MAX_FPS || p.arcConvert != null"),
-                "useCodecEngine"
+                "requiresCodecEngine"
             )
         )
         assertFalse("拆掉 captureAudio 判据后守卫必须报红", mutated.contains("p.captureAudio"))

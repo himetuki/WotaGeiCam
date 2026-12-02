@@ -73,12 +73,15 @@ internal class RecorderPlatformFixture(classes: File, parent: ClassLoader) : Clo
             sampleRate = 48_000,
             audioEnabled = false, orientationHint = 0, mirrored = false, useGpu = gpu
         )
-        val ctor = klass.declaredConstructors.single { it.parameterCount == 17 }
+        // 18 = RecordProfile 现有参数字段数（2026-12-02 追加 fullWindowCadence 后 17→18）；
+        // 反射构造保持"属性值原样搬运"，不在这里复制任何决策逻辑。
+        val ctor = klass.declaredConstructors.single { it.parameterCount == 18 }
         return ctor.newInstance(
             original.width, original.height, original.fps, original.captureRate, original.bitrate,
             original.codec, original.sampleRate, original.channels, original.audioBitrate,
             original.audioEnabled, original.orientationHint, original.mirrored, original.useGpu,
-            original.fpsNtsc, original.arcConvert, original.captureAudio, original.audioDenoise
+            original.fpsNtsc, original.arcConvert, original.captureAudio, original.audioDenoise,
+            original.fullWindowCadence
         )
     }
 
@@ -201,6 +204,9 @@ internal class RecorderPlatformFixture(classes: File, parent: ClassLoader) : Clo
                 package android.media;
                 public class MediaCodecInfo {
                     public boolean isEncoder() { return true; }
+                    /** 2026-12-02 引擎选型按硬件档排序（API 29 真 API）；桩按硬件编码器回答 */
+                    public boolean isHardwareAccelerated() { return true; }
+                    public boolean isSoftwareOnly() { return false; }
                     public String[] getSupportedTypes() { return new String[] { "video/avc", "video/hevc" }; }
                     public String getName() { return "test-avc"; }
                     public CodecCapabilities getCapabilitiesForType(String type) { return new CodecCapabilities(); }

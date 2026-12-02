@@ -259,7 +259,7 @@ class DenoiseWiringGuardTest {
     @Test
     fun `录制引擎选型把音频降噪算进去`() {
         val rec = codeOnly(KotlinSourceScan.mainSourceText("record/Recorder.kt"))
-        val body = KotlinSourceScan.bodyOf(rec, "useCodecEngine")
+        val body = KotlinSourceScan.bodyOf(rec, "requiresCodecEngine")
         assertTrue(
             "音频降噪非关时必须切 Codec 引擎（MediaRecorder 没有 NoiseSuppressor 的挂载点）",
             body.contains("audioDenoiseNeedsCodec")

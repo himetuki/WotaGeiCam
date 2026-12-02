@@ -4441,7 +4441,15 @@ private class RecordRunner(
             // ※ 档（相机给不出该 fps 的固定档）按 NTSC 非整数网格落戳：链上 fps 仍是 Int，
             // 只有网格步长改查 ntscGridStepNs（见 record/RecordProfile.fpsNtsc）
             fpsNtsc = !params.fps.value.exact,
-            captureAudio = AudioTrack.CAPTURE in plan
+            captureAudio = AudioTrack.CAPTURE in plan,
+            // 满窗快门组（1/24@24、1/25@25）由自研管线承担（2026-12-02 架构升级）：
+            // MR 设不了编码器实时档、也没有帧账，成片是否逐帧均匀只能靠外部 ffprobe 反推。
+            // 判据复用等号档定义（强制快门档且快门 ≥ 帧周期），且必须真在手动曝光下——
+            // AE 自动时 1/24 只是读数、根本没下发，不该把引擎选型带走。不另写一份档位表。
+            fullWindowCadence = params.aeMode.value == AeMode.MANUAL &&
+                com.wotagei.cam.core.ExposureCorrection.applicable(
+                    params.shutter.value.value, fps
+                )
         )
         // 起录决议一行（2026-10-26 取证增强）：真机反馈"录出来不对"时，用户只需说一句"录了"，
         // 这一行就把该问的全答了——用哪个引擎、走自研还是 MediaRecorder、降噪档、渲染模式、
@@ -4450,7 +4458,7 @@ private class RecordRunner(
         //
         // 判读示例：`engine=CODEC` 但 `audioDenoise=OFF` 且 `ambient=false` ⇒ 是内录或高帧率带的，
         // 不是降噪强制切；`videoDenoise=GPU_BILATERAL` 但 `render=DIRECT` ⇒ 会退回 HAL 快速档。
-        val engine = if (com.wotagei.cam.record.Recorders.useCodecEngine(profile)) "CODEC" else "MR"
+        val engine = com.wotagei.cam.record.Recorders.engineLabel(profile)
         Log.i(
             TAG_UI,
             "起录决议 engine=$engine ${profile.width}x${profile.height}@${profile.fps}" +
@@ -4459,7 +4467,8 @@ private class RecordRunner(
                 " audio[ambient=${profile.audioEnabled} capture=${profile.captureAudio}" +
                 " denoise=${profile.audioDenoise}]" +
                 " videoDenoise=${params.videoDenoise.value}" +
-                " arc=${profile.arcConvert ?: "off"}"
+                " arc=${profile.arcConvert ?: "off"}" +
+                " fullWindow=${profile.fullWindowCadence}"
         )
         return profile
     }

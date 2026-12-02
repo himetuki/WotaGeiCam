@@ -856,33 +856,8 @@ internal class CodecRecorder(
         return MediaFormat.MIMETYPE_VIDEO_HEVC
     }
 
-    /** 能力一律运行时读（AGENTS.md：禁止硬编码机型数值） */
-    private fun findSurfaceEncoder(mime: String, w: Int, h: Int): String? {
-        val infos = try {
-            @Suppress("DEPRECATION")
-            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
-        } catch (e: Exception) {
-            Log.e(TAG, "codec list unavailable: ${e.message}")
-            return null
-        }
-        for (info in infos) {
-            if (!info.isEncoder) continue
-            if (!info.supportedTypes.any { it.equals(mime, ignoreCase = true) }) continue
-            val caps = try {
-                info.getCapabilitiesForType(mime)
-            } catch (e: IllegalArgumentException) {
-                continue
-            }
-            if (!caps.colorFormats.contains(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)) continue
-            val ok = try {
-                caps.isFormatSupported(MediaFormat.createVideoFormat(mime, w, h))
-            } catch (e: Exception) {
-                false
-            }
-            if (ok) return info.name
-        }
-        return null
-    }
+    /** 能力一律运行时读（AGENTS.md：禁止硬编码机型数值）；实现与 [surfaceEncoderName] 同一份 */
+    private fun findSurfaceEncoder(mime: String, w: Int, h: Int): String? = surfaceEncoderName(mime, w, h)
 
     /**
      * 找一枚"能吃 YUV420 ByteBuffer 输入"的编码器，顺带给出它接受的颜色格式。
@@ -1041,6 +1016,13 @@ internal class CodecRecorder(
             // 整数声明：NTSC 非整数档也照写整数，理由见本文件头「NTSC 帧率的容器声明取舍」
             setInteger(MediaFormat.KEY_FRAME_RATE, p.fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL_SEC)
+            // 硬件榨干（2026-12-02 架构升级）：声明实时编码流并按目标帧率预拉频。
+            // 反压一旦回传到编码面就是成片缺帧（WOTA 光弧会断），这两键是自研管线相对
+            // MediaRecorder 的第一道闸——MR 的 MediaFormat 由平台自己造，插不进去。
+            // YUV 修复路（[createYuvEncoder]）不设：那条路按显式 PTS 慢速喂帧，
+            // 实时档会把它当实时流调度，属误导（见该函数注释）。
+            setInteger(MediaFormat.KEY_PRIORITY, 0)
+            setInteger(MediaFormat.KEY_OPERATING_RATE, p.fps)
             if (p.timeLapse) setFloat(KEY_CAPTURE_RATE, p.captureRate)
         }
         return try {
@@ -3330,3 +3312,64 @@ internal fun audioEosAction(pending: Int, held: Boolean, drainExpired: Boolean):
     pending <= 0 && !held -> AudioEosAction.QUEUE_EOS
     else -> AudioEosAction.FEED_THEN_DEFER
 }
+
+/**
+ * 找一枚「吃 Surface 输入、且能装下该分辨率」的编码器（能力一律运行时读，不建机型表）。
+ *
+ * 从 [CodecRecorder] 的私有探测提成顶层函数（2026-12-02 架构升级）：引擎选型必须在**建实例
+ * 之前**回答"这台机器能不能走自研管线"，那份探测必须与真正建编码器时用同一份实现——两处各写
+ * 一遍就会出现「选型说支持、prepare 说没有」的分叉。
+ *
+ * 选型顺序 = **硬件加速 → 非纯软件 → 纯软件**（API 29 起可直接问，不猜机型）：
+ * 软件编码器在 4K24 上必然掉帧，WOTA 光弧会断；只有整条链都没有硬件可用时才退它，
+ * 且引擎选型侧（[supportsSurfaceEncode]）只认硬件档——否则宁可回退厂商 MR。
+ *
+ * @param requireHardware true = 只接受硬件/非纯软件编码器（选型探测用）；false = 允许退纯软件（真建用）
+ */
+internal fun surfaceEncoderName(mime: String, w: Int, h: Int, requireHardware: Boolean = false): String? {
+    val infos = try {
+        @Suppress("DEPRECATION")
+        MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+    } catch (e: Exception) {
+        Log.e(TAG, "codec list unavailable: ${e.message}")
+        return null
+    }
+    var vendorFallback: String? = null
+    var softwareFallback: String? = null
+    for (info in infos) {
+        if (!info.isEncoder) continue
+        if (!info.supportedTypes.any { it.equals(mime, ignoreCase = true) }) continue
+        val caps = try {
+            info.getCapabilitiesForType(mime)
+        } catch (e: IllegalArgumentException) {
+            continue
+        }
+        if (!caps.colorFormats.contains(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)) continue
+        val ok = try {
+            caps.isFormatSupported(MediaFormat.createVideoFormat(mime, w, h))
+        } catch (e: Exception) {
+            false
+        }
+        if (!ok) continue
+        when {
+            info.isHardwareAccelerated -> return info.name
+            info.isSoftwareOnly -> if (softwareFallback == null) softwareFallback = info.name
+            else -> if (vendorFallback == null) vendorFallback = info.name
+        }
+    }
+    if (requireHardware) return vendorFallback
+    return vendorFallback ?: softwareFallback
+}
+
+/**
+ * 该 profile 能否由自研管线承担（[com.wotagei.cam.record.Recorders.chooseEngine] 的能力输入）。
+ *
+ * AVC 能装下就算能：[CodecRecorder.prepareVideoEncoder] 对 HEVC 还有一次「配置被 ROM 拒收 ⇒
+ * 完整 AVC 重试」，所以这里不要求 HEVC 可用（声明了 HEVC 且 HEVC 是唯一可用编码器时也算能）。
+ * **只认硬件/非纯软件档**：满窗 24/25 组交给软件编码器等于把丢帧换成另一种丢帧，不如回退 MR。
+ * 只回答「能不能建」：不建实例、不占编码器；真建失败仍按 prepare 既有原因码收场。
+ */
+internal fun supportsSurfaceEncode(p: RecordProfile): Boolean =
+    surfaceEncoderName(MediaFormat.MIMETYPE_VIDEO_AVC, p.width, p.height, requireHardware = true) != null ||
+        (p.hevc &&
+            surfaceEncoderName(MediaFormat.MIMETYPE_VIDEO_HEVC, p.width, p.height, requireHardware = true) != null)

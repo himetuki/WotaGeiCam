@@ -56,7 +56,16 @@ data class RecordProfile(
      * 环境音降噪档（2026-10-26）：非 OFF 时环境音必须走 AudioFeeder 才能挂 NoiseSuppressor，
      * 因此该字段同时决定引擎选型（见 [Recorders.useCodecEngine]）。
      */
-    val audioDenoise: com.wotagei.cam.core.AudioDenoise = com.wotagei.cam.core.AudioDenoise.OFF
+    val audioDenoise: com.wotagei.cam.core.AudioDenoise = com.wotagei.cam.core.AudioDenoise.OFF,
+    /**
+     * 满窗快门组（1/24@24、1/25@25；25fps 选 1/24 被钳成 40ms 同命中）：
+     * 曝光占满整帧，成片节奏完全由交付侧与编码器是否丢帧决定。
+     *
+     * 置 true 时本档由自研管线承担（见 [Recorders.useCodecEngine]）——MediaRecorder 既设不了
+     * 编码器实时档（反压无处防），也没有帧账可自证"给了多少帧、丢在哪一格"。默认 false ⇒
+     * 其它档位的引擎选型与行为逐字不变。
+     */
+    val fullWindowCadence: Boolean = false
 ) {
     companion object {
         /** 参数表 `codec` 取值：与 MediaRecorder.VideoEncoder / MediaCodec mime 双向映射 */

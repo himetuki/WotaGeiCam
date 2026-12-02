@@ -465,6 +465,12 @@ interface Recorder {
 }
 
 /**
+ * 录制引擎的实际选型结果（[Recorders.chooseEngine] 的唯一产出类型）。
+ * 日志/UI 只许从它取值，禁止在别处再写一份「fps>60 或 …」的分支。
+ */
+enum class EngineKind { CODEC, MR }
+
+/**
  * 引擎选型入口（04 文件 §3，按「预览类型/帧率档」分流而非按录制类型）：
  * fps ≤ 60 → [MrRecorder]（DIRECT 与 GPU 都一样，GPU 时 GL 画进编码器面）；
  * fps > 60（120/240 高速会话）→ [CodecRecorder]。
@@ -472,17 +478,65 @@ interface Recorder {
  * MediaRecorder 的面输入来帧即编、没有拒帧能力，抽帧只在 GL 编码支路做得了（用户 2026-10-03 定版）；
  * 设备内录第二音轨（captureAudio）同理恒走 [CodecRecorder]——MediaRecorder 无多音轨能力
  * （内录体系批 3，与 arcConvert 同款强制先例）。
+ *
+ * **2026-12-02 架构升级**：满窗快门组（1/24@24、1/25@25，见 [RecordProfile.fullWindowCadence]）
+ * 也交给自研管线——MR 结构上设不了编码器实时档、也没有帧账可自证成片节奏；能力不足时按
+ * [chooseEngine] 回退 MR（此时如实记日志，不静默假装还是逐帧均匀）。
  */
 object Recorders {
 
     /** MediaRecorder 路径的最高帧率档，超过即必须自研管线 */
     const val MR_MAX_FPS = 60
 
-    fun useCodecEngine(p: RecordProfile): Boolean {
-        // 环境音降噪（2026-10-26）：NoiseSuppressor 只能挂在自采 AudioRecord 上，MediaRecorder 无挂载点
+    /**
+     * MR 结构上做不到的条件（**不允许回退**，回退等于功能直接失效）：
+     * - 高速档（>60fps）：MediaRecorder 面输入撑不住；
+     * - 抽帧/补弧：MR 来帧即编，没有拒帧能力（用户 2026-10-03 定版）；
+     * - 内录第二音轨：MR 只能一条音轨；
+     * - 环境音降噪（2026-10-26）：NoiseSuppressor 只能挂在自采 AudioRecord 上。
+     */
+    fun requiresCodecEngine(p: RecordProfile): Boolean {
         return p.fps > MR_MAX_FPS || p.arcConvert != null || p.captureAudio ||
             com.wotagei.cam.core.audioDenoiseNeedsCodec(p.audioDenoise)
     }
+
+    /**
+     * 期望引擎：Codec 独有能力，或本档必须由我们掌握节奏（[RecordProfile.fullWindowCadence]）。
+     * 与 [requiresCodecEngine] 的差别只有一处：满窗组允许在能力不足时回退 MR（见 [chooseEngine]）。
+     */
+    fun useCodecEngine(p: RecordProfile): Boolean = requiresCodecEngine(p) || p.fullWindowCadence
+
+    /**
+     * 实际选型（含能力回退，2026-12-02 架构升级）。
+     *
+     * 满窗 24/25 组本该走自研管线，但设备若连该分辨率/编码格式的 Surface 编码器都没有
+     * （[supportsSurfaceEncode] = false），宁可回退厂商 MR 也不能录不出来——
+     * 此时成片会退回 MR 的节奏（可能不是逐帧均匀），日志必须如实写明回退。
+     * Codec 独有能力（[requiresCodecEngine]）不回退：那几档回退后功能本身就不成立，
+     * 让 prepare 按既有原因码失败才是诚实的。
+     */
+    fun chooseEngine(p: RecordProfile, codecSupported: Boolean): EngineKind = when {
+        !useCodecEngine(p) -> EngineKind.MR
+        codecSupported -> EngineKind.CODEC
+        requiresCodecEngine(p) -> EngineKind.CODEC
+        else -> EngineKind.MR
+    }
+
+    /**
+     * 起录决议日志用的引擎名（与实际 [create] 同一判据，**不许另写一份 if**）。
+     * 能力探测按 (分辨率, 编码格式) 记忆化：同一会话内能力不会变，避免每次决议都扫一遍编解码器表。
+     */
+    fun engineLabel(p: RecordProfile): String {
+        if (!useCodecEngine(p)) return "MR"
+        if (codecSupportFor(p)) return "CODEC"
+        return if (requiresCodecEngine(p)) "CODEC" else "MR(回退)"
+    }
+
+    /** 能力探测的结果缓存：键 = 分辨率 + 编码格式（HEVC 探测本身也走运行时能力表） */
+    private val codecSupport = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    private fun codecSupportFor(p: RecordProfile): Boolean =
+        codecSupport.getOrPut("${p.width}x${p.height}|${p.codec}") { supportsSurfaceEncode(p) }
 
     /** 供 UI 灰显高速档时用：本机高速码率建议值 */
     fun recommendedTier(p: RecordProfile): Int =
@@ -490,7 +544,22 @@ object Recorders {
 
     fun create(ctx: Context, p: RecordProfile, store: VideoStore = VideoStore(ctx)): Recorder {
         if (p.fps !in WotaTiers.FPS) Log.i(TAG, "fps=${p.fps} not in product tiers (device-driven value), continue")
-        return if (useCodecEngine(p)) CodecRecorder(ctx, store) else MrRecorder(ctx, store)
+        val wantCodec = useCodecEngine(p)
+        val supported = !wantCodec || codecSupportFor(p)
+        return when (chooseEngine(p, supported)) {
+            EngineKind.CODEC -> CodecRecorder(ctx, store)
+            EngineKind.MR -> {
+                if (wantCodec) {
+                    Log.w(
+                        TAG,
+                        "本机没有可用的硬件 Surface 视频编码器，已从自研管线回退厂商 MR：" +
+                            "${p.width}x${p.height}@${p.fps} codec=${p.codec} " +
+                            "（满窗节奏只能尽力而为，帧账不可见）"
+                    )
+                }
+                MrRecorder(ctx, store)
+            }
+        }
     }
 }
 
