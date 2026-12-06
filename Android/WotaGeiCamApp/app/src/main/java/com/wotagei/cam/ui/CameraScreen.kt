@@ -3630,7 +3630,7 @@ private class RecordRunner(
             glProvider()?.setArcConvert(profile.arcConvert, profile.fps)
             glProvider()?.setOutputSurface(
                 surface, profile.width, profile.height, profile.fps, profile.fpsNtsc,
-                profile.cadenceRetime
+                profile.cadenceRetime, profile.cadenceRetimeStepNs
             )
             // 换段重挂：GPU 路 per-codec 输入面随分段轮转换代（引擎在泵线程建好新面后
             // 同步回调），这里与首段同一口径「下发 + 等挂好」，GL 挂好前新段不 start；
@@ -3647,7 +3647,7 @@ private class RecordRunner(
                     val bound = try {
                         gl?.setOutputSurface(
                             s, profile.width, profile.height, profile.fps, profile.fpsNtsc,
-                            profile.cadenceRetime
+                            profile.cadenceRetime, profile.cadenceRetimeStepNs
                         )
                         awaitEncoderSurface(s)
                     } finally {
@@ -4426,6 +4426,21 @@ private class RecordRunner(
             com.wotagei.cam.core.ExposureCorrection.applicable(
                 params.shutter.value.value, fps
             )
+        // CLCA-ASW L2 的步长来源：探测决策的**实际帧长**。无音轨走标称步长；
+        // 有音轨走实际步长（不压缩时间，音画同步）。键里带画幅与 fps，避免拿别的档位决策。
+        val nominalStepNs = com.wotagei.cam.core.ExposureCorrection.framePeriodNs(fps)
+        val cadence = params.cadenceLatch.value
+            ?.takeIf { it.key.contains("|${width}x${height}|$fps") }
+            ?.decision
+        val actualStepNs = cadence?.frameDurationNs ?: 0L
+        val hasAudio = plan.isNotEmpty()
+        // 有音轨只有“源实际帧长 ≥ 标称”才用实际步长；源更快/无决策时保持旧自适应口径。
+        val retimeChoice = com.wotagei.cam.core.CadenceRetime.choose(
+            fullWindow = fullWindow,
+            hasAudio = hasAudio,
+            nominalStepNs = nominalStepNs,
+            actualStepNs = actualStepNs
+        )
         val profile = RecordProfile(
             audioDenoise = params.audioDenoise.value,
             width = width,
@@ -4459,9 +4474,10 @@ private class RecordRunner(
             // 判据复用等号档定义（强制快门档且快门 ≥ 帧周期），且必须真在手动曝光下——
             // AE 自动时 1/24 只是读数、根本没下发，不该把引擎选型带走。不另写一份档位表。
             fullWindowCadence = fullWindow,
-            // CLCA-ASW L2：无任何音轨时把视频戳按标称帧长均匀写；有音轨（环境或内录）时
-            // 保持旧口径，避免未重采样的音频与变速视频失步。
-            cadenceRetime = fullWindow && plan.isEmpty()
+            // CLCA-ASW L2：无音轨按标称帧长均匀落戳；有音轨按探测到的实际帧长均匀落戳，
+            // 不压缩真实时长。两者都只在本档满窗时开启，其它档位逐字不变。
+            cadenceRetime = retimeChoice.enabled,
+            cadenceRetimeStepNs = retimeChoice.stepNs
         )
         // 起录决议一行（2026-10-26 取证增强）：真机反馈"录出来不对"时，用户只需说一句"录了"，
         // 这一行就把该问的全答了——用哪个引擎、走自研还是 MediaRecorder、降噪档、渲染模式、
@@ -4480,7 +4496,8 @@ private class RecordRunner(
                 " denoise=${profile.audioDenoise}]" +
                 " videoDenoise=${params.videoDenoise.value}" +
                 " arc=${profile.arcConvert ?: "off"}" +
-                " fullWindow=${profile.fullWindowCadence}"
+                " fullWindow=${profile.fullWindowCadence}" +
+                " retime=${if (!profile.cadenceRetime) "off" else if (profile.cadenceRetimeStepNs > 0L) "actual@${profile.cadenceRetimeStepNs}ns" else "nominal"}"
         )
         return profile
     }

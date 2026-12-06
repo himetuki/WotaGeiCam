@@ -73,15 +73,15 @@ internal class RecorderPlatformFixture(classes: File, parent: ClassLoader) : Clo
             sampleRate = 48_000,
             audioEnabled = false, orientationHint = 0, mirrored = false, useGpu = gpu
         )
-        // 19 = RecordProfile 现有参数字段数（2026-12-06 追加 cadenceRetime 后 18→19）；
+        // 20 = RecordProfile 现有参数字段数（2026-12-06 追加 cadenceRetimeStepNs 后 19→20）；
         // 反射构造保持"属性值原样搬运"，不在这里复制任何决策逻辑。
-        val ctor = klass.declaredConstructors.single { it.parameterCount == 19 }
+        val ctor = klass.declaredConstructors.single { it.parameterCount == 20 }
         return ctor.newInstance(
             original.width, original.height, original.fps, original.captureRate, original.bitrate,
             original.codec, original.sampleRate, original.channels, original.audioBitrate,
             original.audioEnabled, original.orientationHint, original.mirrored, original.useGpu,
             original.fpsNtsc, original.arcConvert, original.captureAudio, original.audioDenoise,
-            original.fullWindowCadence, original.cadenceRetime
+            original.fullWindowCadence, original.cadenceRetime, original.cadenceRetimeStepNs
         )
     }
 

@@ -67,13 +67,20 @@ data class RecordProfile(
      */
     val fullWindowCadence: Boolean = false,
     /**
-     * CLCA-ASW L2（2026-12-06）：满窗组 + **无音轨**时，视频 PTS 按标称帧长均匀写
-     * （24.000/25.000），不再跟随源本征节拍。
+     * CLCA-ASW L2（2026-12-06）：满窗组的视频 PTS 均匀落戳。
      *
-     * 代价是成片速度比真实时间快 `1 − r/T`（约 1.1%）；有音轨时关闭——音频未重采样，
-     * 强行变速会让音画失步。默认 false ⇒ 其它档位与有音轨的满窗档逐字不变。
+     * - 无音轨：按**标称**帧长（24.000/25.000），成片比真实时间快 `1 − r/T`（约 1.1%）；
+     * - 有音轨：按 [cadenceRetimeStepNs] 给的实际帧长均匀落戳，不压缩时间，音画同步；
+     * - false：保持旧的自适应墙钟口径。
      */
-    val cadenceRetime: Boolean = false
+    val cadenceRetime: Boolean = false,
+    /**
+     * 有音轨时的均匀步长（ns）。0 ⇒ 用标称步长（无音轨 L2 的既有口径）；
+     * >0 ⇒ 用探测得到的实际帧长（如 42.07ms/40.41ms），既均匀又不改真实时长。
+     *
+     * 只由满窗组 + 有音轨且探测决策有效时填入；其它档位保持 0，逐字不变。
+     */
+    val cadenceRetimeStepNs: Long = 0L
 ) {
     companion object {
         /** 参数表 `codec` 取值：与 MediaRecorder.VideoEncoder / MediaCodec mime 双向映射 */

@@ -331,11 +331,16 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
     private var encoderNtsc = false
 
     /**
-     * CLCA-ASW L2：true 时编码器戳按**帧号 × 标称步长**均匀写（不看墙钟），
-     * 用于满窗组无音轨的 24.000/25.000 交付。false ⇒ 既有自适应口径逐字不变。
+     * CLCA-ASW L2：true 时编码器戳按**帧号 × 步长**均匀写（不看墙钟）。
+     * 步长 0 ⇒ 标称帧长（无音轨 24.000/25.000）；>0 ⇒ 实际帧长（有音轨，保音画同步）。
+     * false ⇒ 既有自适应口径逐字不变。
      */
     @Volatile
     private var encoderRetime = false
+
+    /** L2 的实际步长（ns）；0 = 用 [encoderFps]/NTSC 算出的标称步长。 */
+    @Volatile
+    private var encoderRetimeStepNs = 0L
 
     /** 已交给编码器的帧序号，用于算**网格**时间戳与抽帧位次账 */
     private var encoderFrameIndex = 0
@@ -1043,13 +1048,15 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
         heightPx: Int,
         frameRate: Int = 0,
         ntsc: Boolean = false,
-        retime: Boolean = false
+        retime: Boolean = false,
+        retimeStepNs: Long = 0L
     ) {
         if (released.get()) return
         encoderFps = if (surface == null) 0 else frameRate.coerceAtLeast(0)
         // 解面必须连 NTSC/重定时一起清：残留 true 会让下一段落错网格
         encoderNtsc = if (surface == null) false else ntsc
         encoderRetime = if (surface == null) false else retime
+        encoderRetimeStepNs = if (surface == null) 0L else retimeStepNs.coerceAtLeast(0L)
         postGl { replaceEncoderSurface(surface, widthPx, heightPx) }
     }
 
@@ -2213,9 +2220,10 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
         val ntscStep = if (encoderNtsc) ntscGridStepNs(fps) else 0L
         val stepNs = if (ntscStep > 0L) ntscStep else 1_000_000_000L / fps
         val ptsNs = if (encoderRetime) {
-            // CLCA-ASW L2：满窗组无音轨时按帧号落标称网格（文件 24.000/25.000；
-            // 成片比真实时间快 r/T，约 1.1%）。有音轨时上面已把 retime 关掉。
-            encoderRetimedPtsNs(encoderBaseNs, stepNs, encoderLastPtsNs, encoderFrameIndex)
+            // CLCA-ASW L2：按帧号落均匀网格。步长由调用方给：无音轨标称（文件 24.000/25.000），
+            // 有音轨实际帧长（不压缩真实时长，音画同步）。
+            val retimeStep = if (encoderRetimeStepNs > 0L) encoderRetimeStepNs else stepNs
+            encoderRetimedPtsNs(encoderBaseNs, retimeStep, encoderLastPtsNs, encoderFrameIndex)
         } else {
             encoderAdaptivePtsNs(encoderBaseNs, nowNs, stepNs, encoderLastPtsNs, encoderFrameIndex)
         }
