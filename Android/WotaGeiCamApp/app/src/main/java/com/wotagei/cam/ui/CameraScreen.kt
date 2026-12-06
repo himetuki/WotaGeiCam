@@ -4459,9 +4459,9 @@ private class RecordRunner(
             // 判据复用等号档定义（强制快门档且快门 ≥ 帧周期），且必须真在手动曝光下——
             // AE 自动时 1/24 只是读数、根本没下发，不该把引擎选型带走。不另写一份档位表。
             fullWindowCadence = fullWindow,
-            // CLCA-ASW L2：无音轨时把视频戳按标称帧长均匀写；有音轨时保持旧口径，
-            // 避免未重采样的音频与变速视频失步。
-            cadenceRetime = fullWindow && AudioTrack.AMBIENT !in plan
+            // CLCA-ASW L2：无任何音轨时把视频戳按标称帧长均匀写；有音轨（环境或内录）时
+            // 保持旧口径，避免未重采样的音频与变速视频失步。
+            cadenceRetime = fullWindow && plan.isEmpty()
         )
         // 起录决议一行（2026-10-26 取证增强）：真机反馈"录出来不对"时，用户只需说一句"录了"，
         // 这一行就把该问的全答了——用哪个引擎、走自研还是 MediaRecorder、降噪档、渲染模式、

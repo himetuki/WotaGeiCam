@@ -269,8 +269,10 @@ class RecordHealthWiringGuardTest {
         assertTrue("会话体必须每段必发 setArcConvert", begin.contains("setArcConvert(profile.arcConvert, profile.fps)"))
         assertTrue(
             "会话体必须下发编码面并等挂好（首录与重录同一口径）",
-            // 锚串随 2026-10-11 #2 的 NTSC 参数迁移（setOutputSurface 新增 ntsc 形参）
-            begin.contains("setOutputSurface(surface, profile.width, profile.height, profile.fps, profile.fpsNtsc)") &&
+            // 2026-12-06：setOutputSurface 追加 cadenceRetime 后改为多行实参，锚点看调用 + 两个标志
+            begin.contains("setOutputSurface(") &&
+                begin.contains("profile.fpsNtsc") &&
+                begin.contains("profile.cadenceRetime") &&
                 begin.contains("awaitEncoderSurface(surface)")
         )
         assertTrue("会话体必须重建 pending（partIndex=0 起头）", begin.contains("createPending(0)"))

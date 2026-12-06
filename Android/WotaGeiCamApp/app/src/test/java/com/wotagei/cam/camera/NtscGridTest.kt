@@ -134,14 +134,15 @@ class NtscGridTest {
         val build = flatten(bodyOf(screen, "buildProfile"))
         assertTrue("建 profile 处必须按 !fps.exact 填 NTSC 标志", build.contains("fpsNtsc = !params.fps.value.exact"))
         val begin = flatten(bodyOf(screen, "beginSession"))
-        assertTrue(
-            "首段挂面必须带上 NTSC 标志",
-            begin.contains("setOutputSurface(surface, profile.width, profile.height, profile.fps, profile.fpsNtsc)")
-        )
-        assertTrue(
-            "换段重挂必须带上 NTSC 标志",
-            begin.contains("setOutputSurface(s, profile.width, profile.height, profile.fps, profile.fpsNtsc)")
-        )
+        // 2026-12-06：两处挂面都追加了 CLCA-ASW L2 的 cadenceRetime（多行实参），
+        // 断言改为"每个 setOutputSurface 调用块都同时带 fpsNtsc/cadenceRetime"，
+        // 不再锁单行字符串的排版。
+        val calls = begin.split("setOutputSurface(").drop(1).map { it.take(240) }
+        assertTrue("首段与换段都必须挂面", calls.size >= 2)
+        calls.forEach {
+            assertTrue("每次挂面必须带 NTSC 标志", it.contains("profile.fpsNtsc"))
+            assertTrue("每次挂面必须带 CLCA-ASW 重定时标志", it.contains("profile.cadenceRetime"))
+        }
         assertFalse(
             "置零/解面路径必须用默认 false，不许把上一段的 NTSC 标志带过去",
             flatten(screen).contains("setOutputSurface(null, 0, 0, ")
@@ -217,7 +218,7 @@ class NtscGridTest {
             Triple("打戳处不查表", gl.replace("if (encoderNtsc) ntscGridStepNs(fps) else 0L", "if (false) ntscGridStepNs(fps) else 0L"), true),
             Triple("查表落空不退整数档", gl.replace("if (ntscStep > 0L) ntscStep else", "if (ntscStep >= 0L) ntscStep else"), true),
             Triple("解面不清 NTSC", gl.replace("encoderNtsc = if (surface == null) false else ntsc", "encoderNtsc = ntsc"), true),
-            Triple("ntsc 形参丢了默认值", gl.replace("frameRate: Int = 0, ntsc: Boolean = false", "frameRate: Int = 0"), true),
+            Triple("ntsc 形参丢了默认值", gl.replace("ntsc: Boolean = false", "ntsc: Boolean"), true),
             Triple("打戳处写死档位常数", gl.replace("ntscGridStepNs(fps)", "ntscGridStepNs(24)"), true),
             // 对照组：只改注释/空白不许引发红（尺子不许对无害改动过敏）
             Triple("对照组：只改注释", gl.replace("private var encoderNtsc = false", "private var encoderNtsc = false // 注释"), false),

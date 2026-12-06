@@ -119,8 +119,10 @@ class RecorderGpuSurfaceGuardTest {
         assertTrue(
             "RecordRunner.beginSession 必须接 onInputSurfaceRecreated（下发 setOutputSurface + awaitEncoderSurface）",
             begin.contains("rec.onInputSurfaceRecreated = ") &&
-                // 锚串随 2026-10-11 #2 的 NTSC 参数迁移（setOutputSurface 新增 ntsc 形参）
-                begin.contains("setOutputSurface(s, profile.width, profile.height, profile.fps, profile.fpsNtsc)") &&
+                // 2026-12-06：setOutputSurface 追加 cadenceRetime 后改为多行实参，锚点看调用 + 两个标志
+                begin.contains("setOutputSurface(") &&
+                begin.contains("profile.fpsNtsc") &&
+                begin.contains("profile.cadenceRetime") &&
                 begin.contains("awaitEncoderSurface(s)")
         )
         val await = bodyOf(screen, "awaitEncoderSurface")
