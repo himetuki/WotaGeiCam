@@ -10,6 +10,8 @@ import android.util.Range
 import android.util.Rational
 import com.wotagei.cam.core.AeMode
 import com.wotagei.cam.core.AfMode
+import com.wotagei.cam.core.CadenceDecision
+import com.wotagei.cam.core.CadenceKind
 import com.wotagei.cam.core.CameraAbility
 import com.wotagei.cam.core.ExposureCorrection
 import com.wotagei.cam.core.Flash
@@ -165,7 +167,13 @@ object RequestApplier {
         /** 当前配置键下的实测拉长量 Δ（null = 没测到/键不匹配 ⇒ 自动档走 5% 下限） */
         val readoutDeltaNs: Long? = null,
         /** 预览态探测进行中：发等号请求量 Δ（录制目标在场时引擎已退出探测，等号不进录制） */
-        val probeActive: Boolean = false
+        val probeActive: Boolean = false,
+        /**
+         * CLCA-ASW L1 决策（2026-12-06，null = 没测到/不适用）。
+         * 目前只让 `DROPPED` 档改帧长：探测窗口见过整帧空洞 ⇒ 退回实际帧长，
+         * 不再请求名义周期；EXACT/STRETCHED 保持既有下发。
+         */
+        val cadenceDecision: CadenceDecision? = null
     )
 
     // ---------------------------------------------------------------- 能力快照
@@ -515,29 +523,40 @@ object RequestApplier {
         val frameDurationNs: Long?
         if (manual) {
             sensitivity = state.clampIso(p.iso)
-            val clamped = clampShutterNs(
-                p.shutterNs, fps, state.exposureMinNs, state.exposureMaxNs,
-                // 强制快门档（1/24、1/25）：设备曝光范围容不下也按该值下发
-                forceDeviceRange = WotaTiers.isRequiredShutterNs(p.shutterNs)
-            )
-            // 等号档曝光纠偏（2026-11-01 用户定版，docs/plan/31）：满窗（曝光==帧周期）落在
-            // Camera2 合同的边界域，部分 HAL 会拉长帧周期 ⇒ 帧率掉档。纠偏只动
-            // SENSOR_EXPOSURE_TIME 这一个键：AE 状态、帧周期（节奏真值）、总线档位全部不动。
-            // 实测 Δ 未超过 5% 死区时保持满窗（本征节拍稳定，过度纠偏会让 HAL 为守名义 fps
-            // 周期丢整帧）；超过才缩曝光；未测到仍走 5% 下限。
-            val perFrame = frameDurationNs(fps)
-            val marginNs = if (ExposureCorrection.applicable(p.shutterNs, fps)) {
-                when {
-                    // 探测中发等号：这是"测 Δ"的量程本身，等号请求只允许出现在预览态
-                    p.probeActive -> 0L
-                    p.correctionAuto -> ExposureCorrection.autoMarginNs(p.readoutDeltaNs, perFrame)
-                    else -> ExposureCorrection.manualMarginNs(p.correctionManualNs)
-                }
+            val cadence = p.cadenceDecision
+            if (cadence != null && cadence.kind == CadenceKind.DROPPED &&
+                ExposureCorrection.applicable(p.shutterNs, fps)
+            ) {
+                // CLCA-ASW L1（2026-12-06）：探测窗口见过整帧空洞 ⇒ 退回实际帧长，
+                // 不再请求名义周期；曝光取决策里的满窗值（帧长 − 读出）。
+                // 非丢帧档保持既有下发，稳定设备逐字不变。
+                exposureNs = cadence.exposureNs
+                frameDurationNs = cadence.frameDurationNs
             } else {
-                0L
+                val clamped = clampShutterNs(
+                    p.shutterNs, fps, state.exposureMinNs, state.exposureMaxNs,
+                    // 强制快门档（1/24、1/25）：设备曝光范围容不下也按该值下发
+                    forceDeviceRange = WotaTiers.isRequiredShutterNs(p.shutterNs)
+                )
+                // 等号档曝光纠偏（2026-11-01 用户定版，docs/plan/31）：满窗（曝光==帧周期）落在
+                // Camera2 合同的边界域，部分 HAL 会拉长帧周期 ⇒ 帧率掉档。纠偏只动
+                // SENSOR_EXPOSURE_TIME 这一个键：AE 状态、帧周期（节奏真值）、总线档位全部不动。
+                // 实测 Δ 未超过 5% 死区时保持满窗（本征节拍稳定，过度纠偏会让 HAL 为守名义 fps
+                // 周期丢整帧）；超过才缩曝光；未测到仍走 5% 下限。
+                val perFrame = frameDurationNs(fps)
+                val marginNs = if (ExposureCorrection.applicable(p.shutterNs, fps)) {
+                    when {
+                        // 探测中发等号：这是"测 Δ"的量程本身，等号请求只允许出现在预览态
+                        p.probeActive -> 0L
+                        p.correctionAuto -> ExposureCorrection.autoMarginNs(p.readoutDeltaNs, perFrame)
+                        else -> ExposureCorrection.manualMarginNs(p.correctionManualNs)
+                    }
+                } else {
+                    0L
+                }
+                exposureNs = ExposureCorrection.correctedExposureNs(clamped, marginNs, perFrame)
+                frameDurationNs = perFrame
             }
-            exposureNs = ExposureCorrection.correctedExposureNs(clamped, marginNs, perFrame)
-            frameDurationNs = perFrame
         } else {
             sensitivity = null
             exposureNs = null

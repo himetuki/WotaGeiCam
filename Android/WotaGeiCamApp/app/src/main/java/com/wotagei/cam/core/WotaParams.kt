@@ -187,6 +187,15 @@ class WotaParams(private val scope: CoroutineScope) {
 
     val readoutLatch = MutableStateFlow<ReadoutLatch?>(null)
 
+    /**
+     * CLCA-ASW 的 L1 决策闩锁（2026-12-06）：探测窗口结束后由 [com.wotagei.cam.core.CadenceServo]
+     * 算一次，键与 [ReadoutLatch] 同一口径（镜头|画幅|fps）。目前只让 [CadenceDecision.kind] =
+     * `DROPPED` 的档改帧长；EXACT/STRETCHED 保持既有下发，避免稳定设备被无谓改动。
+     */
+    data class CadenceLatch(val key: String, val decision: CadenceDecision)
+
+    val cadenceLatch = MutableStateFlow<CadenceLatch?>(null)
+
     /** 实际下发曝光（HUD 读数行；null = 自动档三键缺席/会话不在）；引擎回写，UI 只读 */
     val actualSentExposureNs = MutableStateFlow<Long?>(null)
 

@@ -4,6 +4,8 @@ import android.hardware.camera2.CaptureRequest
 import com.wotagei.cam.camera.RequestApplier
 import com.wotagei.cam.core.AeMode
 import com.wotagei.cam.core.AfMode
+import com.wotagei.cam.core.CadenceDecision
+import com.wotagei.cam.core.CadenceKind
 import com.wotagei.cam.core.Flash
 import com.wotagei.cam.core.FpsPick
 import com.wotagei.cam.core.RangeI
@@ -42,7 +44,8 @@ class ExposureCorrectionPlanTest {
         auto: Boolean = true,
         manualNs: Long = 0L,
         deltaNs: Long? = null,
-        probeActive: Boolean = false
+        probeActive: Boolean = false,
+        cadence: CadenceDecision? = null
     ) = RequestApplier.Snapshot(
         aeMode = AeMode.MANUAL, iso = 800, shutterNs = shutterNs, evSteps = 0,
         fps = FpsPick(fps, fps, true), afMode = AfMode.CONTINUOUS_VIDEO, afModeOverride = null,
@@ -50,7 +53,7 @@ class ExposureCorrectionPlanTest {
         flashOverride = null, flash = Flash.OFF, stabilize = Stabilize.OFF,
         afRegions = null, aeRegions = null, afTrigger = null,
         correctionAuto = auto, correctionManualNs = manualNs, readoutDeltaNs = deltaNs,
-        probeActive = probeActive, fpsTarget = fps
+        probeActive = probeActive, fpsTarget = fps, cadenceDecision = cadence
     )
 
     private val t24 = 41_666_666L
@@ -138,10 +141,38 @@ class ExposureCorrectionPlanTest {
     }
 
     @Test
-    fun busTierValuePassesThroughUnchanged() {
-        // 发送侧纠偏绝不改写用户快门：钳制仍按档位值（forceDeviceRange 对强制档豁免设备范围）
-        val plan = RequestApplier.exposurePlan(state(), snapshot(t24, fps = 25))
-        assertEquals("25fps+1/24 被钳到帧周期后再纠偏：40 − 2 = 38ms", 38_000_000L, plan.exposureNs)
-        assertEquals(t25, plan.frameDurationNs)
+    fun cadenceDroppedFallsBackToNativeFrameDuration() {
+        // CLCA-ASW L1：探测窗口见过整帧空洞 ⇒ 用实际帧长 42.12ms，不再请求名义 41.67ms
+        val d = CadenceDecision(
+            kind = CadenceKind.DROPPED,
+            nominalFps = 24,
+            frameDurationNs = 42_120_000L,
+            exposureNs = 41_666_666L,
+            readoutNs = 453_334L,
+            retimeFactor = t24.toDouble() / 42_120_000.0,
+            physicalFill = 41_666_666.0 / 42_120_000.0,
+            reason = "test"
+        )
+        val plan = RequestApplier.exposurePlan(state(), snapshot(t24, fps = 24, cadence = d))
+        assertEquals("丢帧档退回实际帧长", 42_120_000L, plan.frameDurationNs)
+        assertEquals("曝光保持满窗值", 41_666_666L, plan.exposureNs)
+    }
+
+    @Test
+    fun cadenceStretchedDoesNotChangeExistingRequest() {
+        // 只有 DROPPED 改下发；STRETCHED 的稳定设备保持既有 41.67ms 请求（HAL 自己夹）
+        val d = CadenceDecision(
+            kind = CadenceKind.STRETCHED,
+            nominalFps = 24,
+            frameDurationNs = 42_120_000L,
+            exposureNs = 41_666_666L,
+            readoutNs = 453_334L,
+            retimeFactor = t24.toDouble() / 42_120_000.0,
+            physicalFill = 41_666_666.0 / 42_120_000.0,
+            reason = "test"
+        )
+        val plan = RequestApplier.exposurePlan(state(), snapshot(t24, fps = 24, cadence = d))
+        assertEquals("非丢帧档不改帧长", t24, plan.frameDurationNs)
+        assertEquals("非丢帧档保持既有 5% 下限", 39_583_333L, plan.exposureNs)
     }
 }

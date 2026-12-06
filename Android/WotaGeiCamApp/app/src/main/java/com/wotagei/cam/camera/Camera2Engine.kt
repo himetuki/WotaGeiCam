@@ -3,6 +3,7 @@ package com.wotagei.cam.camera
 import android.content.Context
 import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraConstrainedHighSpeedCaptureSession
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
@@ -19,7 +20,12 @@ import android.os.SystemClock
 import com.wotagei.cam.diag.Diag as Log
 import android.view.Surface
 import com.wotagei.cam.core.CameraAbility
+import com.wotagei.cam.core.CadenceCaps
+import com.wotagei.cam.core.CadenceDecision
+import com.wotagei.cam.core.CadenceServo
+import com.wotagei.cam.core.CadenceSummary
 import com.wotagei.cam.core.ExposureCorrection
+import com.wotagei.cam.core.minFrameDurationNs
 import com.wotagei.cam.core.Flash
 import com.wotagei.cam.core.FpsDecision
 import com.wotagei.cam.core.FpsPick
@@ -1336,6 +1342,39 @@ class Camera2Engine(
      * 首拍例外：条件刚齐的那一拍只负责「开窗 + 排超时 + markDirty」，不采时间戳——它可能来自
      * 旧请求，但后续采样一律经 [isProbeRequestEcho] 身份门。录制窗口内（含 GPU）一律不探测。
      */
+    /**
+     * CLCA-ASW L1：探测摘要 → 决策（只在探测完成时算一次，不进逐帧路径）。
+     *
+     * 帧长下限取 `max(流最小帧长, 实测中位数, 标称)`：`getOutputMinFrameDuration` 给的是流的
+     * 吞吐下限（可能是 60fps 的 16.7ms），不能直接当满窗下限；实测中位数才是这台机器这个模式的
+     * 真实节拍。读出开销优先用实测 Δ（满窗下 Δ 就是读出缝）；没有正值时交给 [CadenceServo] 的
+     * 保守默认值。
+     */
+    private fun cadenceDecision(key: String, summary: CadenceSummary): CadenceDecision {
+        val fps = fpsValue().coerceAtLeast(1)
+        val nominal = ExposureCorrection.framePeriodNs(fps)
+        val cc = lens?.characteristics
+        val map = cc?.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+        val streamMin = if (map != null) {
+            runCatching { minFrameDurationNs(map, params.size.value) }.getOrDefault(0L)
+        } else {
+            0L
+        }
+        val observed = if (summary.samples > 0) summary.medianIntervalNs else nominal
+        val lo = maxOf(nominal, observed, streamMin.coerceAtLeast(0L))
+        val maxRaw = cc?.get(CameraCharacteristics.SENSOR_INFO_MAX_FRAME_DURATION) ?: 0L
+        val hi = maxOf(lo, maxRaw.coerceAtLeast(0L))
+        val readout = summary.deltaNs.takeIf { it > 0L }
+        val decision = CadenceServo.decide(
+            caps = CadenceCaps(minFrameDurationNs = lo, maxFrameDurationNs = hi, readoutNs = readout),
+            nominalFps = fps,
+            summary = summary,
+            requestedExposureNs = nominal
+        )
+        Log.i(TAG, "CLCA-ASW 节拍决策 key=$key ${decision.reason}")
+        return decision
+    }
+
     private fun feedExposureProbe(
         session: CameraCaptureSession,
         request: CaptureRequest,
@@ -1391,6 +1430,10 @@ class Camera2Engine(
             )
             params.readoutLatch.value =
                 com.wotagei.cam.core.WotaParams.ReadoutLatch(key, cadence.deltaNs)
+            params.cadenceLatch.value = com.wotagei.cam.core.WotaParams.CadenceLatch(
+                key,
+                cadenceDecision(key, cadence)
+            )
             Log.i(TAG, "等号档读出探测完成 key=$key ${cadence.describe()}")
             cancelExposureProbe("探测完成")
         } else if (now - exposureProbeStartMs > ExposureCorrection.PROBE_TIMEOUT_MS) {
@@ -1462,6 +1505,7 @@ class Camera2Engine(
             correctionAuto = exposureCorrectionAuto.value,
             correctionManualNs = exposureCorrectionManualNs.value,
             readoutDeltaNs = readoutLatch.value?.takeIf { it.key == readoutKeyNow() }?.deltaNs,
+            cadenceDecision = cadenceLatch.value?.takeIf { it.key == readoutKeyNow() }?.decision,
             probeActive = exposureProbeActive,
             fpsTarget = fpsValue()
         )
