@@ -330,6 +330,13 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
     @Volatile
     private var encoderNtsc = false
 
+    /**
+     * CLCA-ASW L2：true 时编码器戳按**帧号 × 标称步长**均匀写（不看墙钟），
+     * 用于满窗组无音轨的 24.000/25.000 交付。false ⇒ 既有自适应口径逐字不变。
+     */
+    @Volatile
+    private var encoderRetime = false
+
     /** 已交给编码器的帧序号，用于算**网格**时间戳与抽帧位次账 */
     private var encoderFrameIndex = 0
 
@@ -1030,11 +1037,19 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
      * @param ntsc 该档是否是真 NTSC 非整数帧率（23.976/29.97/59.94，即相机只能给※近似档）。
      *   true 时网格步长改查 [ntscGridStepNs]；默认 false ⇒ 整数档调用点零改动。
      */
-    fun setOutputSurface(surface: Surface?, widthPx: Int, heightPx: Int, frameRate: Int = 0, ntsc: Boolean = false) {
+    fun setOutputSurface(
+        surface: Surface?,
+        widthPx: Int,
+        heightPx: Int,
+        frameRate: Int = 0,
+        ntsc: Boolean = false,
+        retime: Boolean = false
+    ) {
         if (released.get()) return
         encoderFps = if (surface == null) 0 else frameRate.coerceAtLeast(0)
-        // 解面必须连 NTSC 一起清：残留 true 会让下一段的整数档落成非整数网格
+        // 解面必须连 NTSC/重定时一起清：残留 true 会让下一段落错网格
         encoderNtsc = if (surface == null) false else ntsc
+        encoderRetime = if (surface == null) false else retime
         postGl { replaceEncoderSurface(surface, widthPx, heightPx) }
     }
 
@@ -2197,7 +2212,13 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
         // 0 会让 encoderAdaptivePtsNs 把整段的戳并成同一枚，成片等于只有一帧。
         val ntscStep = if (encoderNtsc) ntscGridStepNs(fps) else 0L
         val stepNs = if (ntscStep > 0L) ntscStep else 1_000_000_000L / fps
-        val ptsNs = encoderAdaptivePtsNs(encoderBaseNs, nowNs, stepNs, encoderLastPtsNs, encoderFrameIndex)
+        val ptsNs = if (encoderRetime) {
+            // CLCA-ASW L2：满窗组无音轨时按帧号落标称网格（文件 24.000/25.000；
+            // 成片比真实时间快 r/T，约 1.1%）。有音轨时上面已把 retime 关掉。
+            encoderRetimedPtsNs(encoderBaseNs, stepNs, encoderLastPtsNs, encoderFrameIndex)
+        } else {
+            encoderAdaptivePtsNs(encoderBaseNs, nowNs, stepNs, encoderLastPtsNs, encoderFrameIndex)
+        }
         // 观测 S1-M2-02：帧龄 = 换帧墙钟 − 相机 SOF 戳。抽帧节奏吃相机戳、成片戳吃墙钟，
         // 中间那段不恒定的管线延迟此前全仓零读数，"源真慢 / 两时基速率差 / 延迟单调增长"
         // 三种成因分不开。相机戳还没到（0）不记——那会把墙钟全量算成帧龄。
@@ -3634,6 +3655,29 @@ internal fun encoderAdaptivePtsNs(
     if (elapsed <= 0L) return slotGridPtsNs(baseNs, nowNs, stepNs, lastPtsNs)
     val candidate = if (elapsed > frameIndex * stepNs) baseNs + elapsed else slotGridPtsNs(baseNs, nowNs, stepNs, lastPtsNs)
     return if (candidate > lastPtsNs) candidate else lastPtsNs
+}
+
+/**
+ * CLCA-ASW L2 的均匀重定时（纯函数）：第 `frameIndex` 帧固定落在 `base + frameIndex × step`，
+ * **不看墙钟、不跟随源本征节拍**。
+ *
+ * 用途：满窗组（24/25）在无音轨时把文件时间轴钉在标称帧率上；源实际 23.74fps 时，
+ * 每帧仍按 41.667ms 落戳 ⇒ 文件 24.000，成片比真实时间快 `1 − r/T`（约 1.1%）。
+ * 有音轨时调用方必须关掉重定时（音频未重采样，强行变速会失步）。
+ *
+ * 边界：`step <= 0` 原样返回最后一枚（与自适应口径的不可用分支同义）；构造上保证严格递增
+ * （同帧号重复调用时退到 `last + step`，容器同轨戳不倒退）。
+ */
+internal fun encoderRetimedPtsNs(
+    baseNs: Long,
+    stepNs: Long,
+    lastPtsNs: Long,
+    frameIndex: Int
+): Long {
+    if (stepNs <= 0L) return lastPtsNs
+    val slot = frameIndex.coerceAtLeast(0).toLong()
+    val candidate = baseNs + slot * stepNs
+    return if (candidate > lastPtsNs) candidate else lastPtsNs + stepNs
 }
 
 /**

@@ -447,8 +447,9 @@ class EncoderSlotClockTest {
             Triple(
                 "先推进位次再写戳（M2-06 缺陷形态）",
                 gl.replace(
-                    "val ptsNs = encoderAdaptivePtsNs(encoderBaseNs, nowNs, stepNs, encoderLastPtsNs, encoderFrameIndex)",
-                    "val ptsNs = encoderAdaptivePtsNs(encoderBaseNs, nowNs, stepNs, encoderLastPtsNs, encoderFrameIndex); encoderLastPtsNs = ptsNs; encoderFrameIndex++"
+                    "encoderAdaptivePtsNs(encoderBaseNs, nowNs, stepNs, encoderLastPtsNs, encoderFrameIndex)",
+                    "encoderAdaptivePtsNs(encoderBaseNs, nowNs, stepNs, encoderLastPtsNs, encoderFrameIndex)" +
+                        ".also { encoderLastPtsNs = it; encoderFrameIndex++ }"
                 ),
                 true
             ),

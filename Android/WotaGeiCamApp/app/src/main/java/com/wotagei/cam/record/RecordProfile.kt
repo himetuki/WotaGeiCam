@@ -65,7 +65,15 @@ data class RecordProfile(
      * 编码器实时档（反压无处防），也没有帧账可自证"给了多少帧、丢在哪一格"。默认 false ⇒
      * 其它档位的引擎选型与行为逐字不变。
      */
-    val fullWindowCadence: Boolean = false
+    val fullWindowCadence: Boolean = false,
+    /**
+     * CLCA-ASW L2（2026-12-06）：满窗组 + **无音轨**时，视频 PTS 按标称帧长均匀写
+     * （24.000/25.000），不再跟随源本征节拍。
+     *
+     * 代价是成片速度比真实时间快 `1 − r/T`（约 1.1%）；有音轨时关闭——音频未重采样，
+     * 强行变速会让音画失步。默认 false ⇒ 其它档位与有音轨的满窗档逐字不变。
+     */
+    val cadenceRetime: Boolean = false
 ) {
     companion object {
         /** 参数表 `codec` 取值：与 MediaRecorder.VideoEncoder / MediaCodec mime 双向映射 */

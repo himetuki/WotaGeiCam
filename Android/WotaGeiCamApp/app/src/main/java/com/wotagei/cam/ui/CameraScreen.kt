@@ -3628,7 +3628,10 @@ private class RecordRunner(
             // 按本段是否转换跳过下发的话，关掉转换后的录制仍被上段残留模式暗改
             //（无 sidecar 无前缀，用户无从察觉）。重录也是"新会话"，同样必发
             glProvider()?.setArcConvert(profile.arcConvert, profile.fps)
-            glProvider()?.setOutputSurface(surface, profile.width, profile.height, profile.fps, profile.fpsNtsc)
+            glProvider()?.setOutputSurface(
+                surface, profile.width, profile.height, profile.fps, profile.fpsNtsc,
+                profile.cadenceRetime
+            )
             // 换段重挂：GPU 路 per-codec 输入面随分段轮转换代（引擎在泵线程建好新面后
             // 同步回调），这里与首段同一口径「下发 + 等挂好」，GL 挂好前新段不 start；
             // MrRecorder 默认档（persistent 面被接受）面跨实例不变，引擎永不回调（空挂无害）；
@@ -3642,7 +3645,10 @@ private class RecordRunner(
                     val gl = glProvider()
                     gl?.markSegmentRotating()
                     val bound = try {
-                        gl?.setOutputSurface(s, profile.width, profile.height, profile.fps, profile.fpsNtsc)
+                        gl?.setOutputSurface(
+                            s, profile.width, profile.height, profile.fps, profile.fpsNtsc,
+                            profile.cadenceRetime
+                        )
                         awaitEncoderSurface(s)
                     } finally {
                         gl?.clearSegmentRotating()
@@ -4414,6 +4420,12 @@ private class RecordRunner(
         // audioTrackPlan 桥取——面板四组合（双开/仅内录/仅环境/全关）原样落两轨，
         // 旧「内录×静音=纯视频」的互斥掐死废除（它只对批 2 单源时代成立）
         val plan = audioTrackPlan(params.audioEnabled.value, captureAudio)
+        // 满窗组（1/24@24、1/25@25）判据只在这里算一次：引擎选型与 L2 变速共用同一枚事实，
+        // 不写第二份档位表（判据同 ExposureCorrection.applicable）。
+        val fullWindow = params.aeMode.value == AeMode.MANUAL &&
+            com.wotagei.cam.core.ExposureCorrection.applicable(
+                params.shutter.value.value, fps
+            )
         val profile = RecordProfile(
             audioDenoise = params.audioDenoise.value,
             width = width,
@@ -4446,10 +4458,10 @@ private class RecordRunner(
             // MR 设不了编码器实时档、也没有帧账，成片是否逐帧均匀只能靠外部 ffprobe 反推。
             // 判据复用等号档定义（强制快门档且快门 ≥ 帧周期），且必须真在手动曝光下——
             // AE 自动时 1/24 只是读数、根本没下发，不该把引擎选型带走。不另写一份档位表。
-            fullWindowCadence = params.aeMode.value == AeMode.MANUAL &&
-                com.wotagei.cam.core.ExposureCorrection.applicable(
-                    params.shutter.value.value, fps
-                )
+            fullWindowCadence = fullWindow,
+            // CLCA-ASW L2：无音轨时把视频戳按标称帧长均匀写；有音轨时保持旧口径，
+            // 避免未重采样的音频与变速视频失步。
+            cadenceRetime = fullWindow && AudioTrack.AMBIENT !in plan
         )
         // 起录决议一行（2026-10-26 取证增强）：真机反馈"录出来不对"时，用户只需说一句"录了"，
         // 这一行就把该问的全答了——用哪个引擎、走自研还是 MediaRecorder、降噪档、渲染模式、
