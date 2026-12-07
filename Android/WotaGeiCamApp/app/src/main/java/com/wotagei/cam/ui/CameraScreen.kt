@@ -452,6 +452,8 @@ fun CameraScreen(
     // 高级功能总开关（plan36 §11.3）：关闭时下列算法控件隐藏，且实际下发一律走“关”值。
     // 持久化值仍留在参数总线里，下次打开总开关恢复；关闭期间不初始化 GL 资源。
     val advancedOn = WotaSettings.advanced(settingsPrefs)
+    // 实验功能总门（plan36 §11.3）：分屏属于“会改变版面/画面内容”的实验项，关闭时不显示入口。
+    val experimentalOn = advancedOn && WotaSettings.experimental(settingsPrefs)
     val effectiveFrameEffect = if (advancedOn) frameEffect else FrameEffect.NONE
     val effectiveCurve = if (advancedOn) curveStack else com.wotagei.cam.core.CurveStack.IDENTITY
     val effectiveTone = if (advancedOn) toneParams else com.wotagei.cam.core.ToneParams.IDENTITY
@@ -526,13 +528,15 @@ fun CameraScreen(
     // DisposableEffect 释放（切出分屏 / 返回模式列表 / 离开录制页三条出口共用这一条收尾）。
     var compareOn by remember { mutableStateOf(false) }
     LaunchedEffect(splitOn) { if (!splitOn) compareOn = false }
+    // 关闭实验功能时立即收起分屏，避免入口消失后还留着一层压版面和右侧面板。
+    LaunchedEffect(experimentalOn) { if (!experimentalOn) splitOn = false }
 
     // 「对着左片练」动线（2026-10-04 增补）：对比页发起的这次压栈带着参考片 id——
     // 取到即自动切进分屏对比模式，右半屏循环播放左片，边看参考边跳。
     // remember 包住首取：重组不再重复读桥（那时恒为 null，读了也无意义）
     val practiceLeftId = remember { ComparePractice.takeLeftId() }
     LaunchedEffect(practiceLeftId) {
-        if (practiceLeftId != null) {
+        if (practiceLeftId != null && experimentalOn) {
             splitOn = true    // 先切分屏：compareOn 的复位 effect 以 splitOn 为闸，顺序不能反
             compareOn = true
         }
@@ -1412,7 +1416,7 @@ fun CameraScreen(
     // 量出来的 px 里），两边必须同为"真机上真实的 dp"，再除一次缩放就是双重折算。
     // 分屏入口与设置齿轮**同排**（都在顶栏右端）⇒ 录制页的右端固定件比 core 里那枚 66f 多一枚图标钮
     // 加一枚同排间距。增量只加在录制页这一侧：编辑页没有分屏入口，它继续用 core 的 66f（两页固定件不同）。
-    val splitChromeReserveDp = WotaHit.iconButton.value + TopRowGap.value
+    val splitChromeReserveDp = if (experimentalOn) WotaHit.iconButton.value + TopRowGap.value else 0f
     val topBarChromeReserveDp = TOP_BAR_CHROME_RESERVE_DP + splitChromeReserveDp
     val topBarRoomDp = (safeW - topBarChromeReserveDp).coerceAtLeast(0f)
     // 五枚卡片本体在窗口里的实测矩形：钳制要的容器尺寸与第 8 条要的"底栏现在在哪"都只读这一份。
@@ -2039,17 +2043,20 @@ fun CameraScreen(
                     // 分屏入口：与设置齿轮**同级**的固定件（同一排右端）。它是"开/关分屏"的开关，
                     // 不是可拖动/可隐藏的胶囊 ⇒ 不进 hud_pills 掩码、不进位置表、不进 pillAnchorWriters。
                     // 与齿轮同一道录制锁：录制中只给锁提示，不切分屏（会话与文件已经开写，不能中途改版面）。
-                    WotaIconButton(
-                        image = Icons.Outlined.Splitscreen,
-                        description = stringResource(R.string.cam_split),
-                        selected = splitOn,
-                        onClick = { if (recording) lockTip() else splitOn = !splitOn },
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            // 让到齿轮左侧：右缘按「设计留白 + 齿轮宽 + 同排间距」退，令牌全部来自同一套
-                            // （HudEdgePad/TopRowGap 是 HudTopChrome 那排自己的令牌，不新造间距数字）
-                            .padding(end = HudEdgePad + WotaHit.iconButton + TopRowGap, top = TopTopPad)
-                    )
+                    // 实验功能关闭时整颗不出现（分屏属于会改变版面的实验项）。
+                    if (experimentalOn) {
+                        WotaIconButton(
+                            image = Icons.Outlined.Splitscreen,
+                            description = stringResource(R.string.cam_split),
+                            selected = splitOn,
+                            onClick = { if (recording) lockTip() else splitOn = !splitOn },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                // 让到齿轮左侧：右缘按「设计留白 + 齿轮宽 + 同排间距」退，令牌全部来自同一套
+                                // （HudEdgePad/TopRowGap 是 HudTopChrome 那排自己的令牌，不新造间距数字）
+                                .padding(end = HudEdgePad + WotaHit.iconButton + TopRowGap, top = TopTopPad)
+                        )
+                    }
                     // 站位指示线圆钮（2026-10-27 二轮定版）：分屏钮**左侧**、同款圆形（同一
                     // size/glyph 令牌）。点按 = 开/关**透明浮层控件**（+/线数/- 与滑杆）；
                     // 长按 = 选色弹窗。线的显隐只由线数驱动（0 = 关）——浮层被误点关闭
