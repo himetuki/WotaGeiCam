@@ -331,14 +331,13 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
     private var encoderNtsc = false
 
     /**
-     * CLCA-ASW L2：true 时编码器戳按**帧号 × 步长**均匀写（不看墙钟）。
-     * 步长 0 ⇒ 标称帧长（无音轨 24.000/25.000）；>0 ⇒ 实际帧长（有音轨，保音画同步）。
-     * false ⇒ 既有自适应口径逐字不变。
+     * CLCA-ASW L2：true 且 [encoderRetimeStepNs] > 0 时，编码器戳按**帧号 × 实际步长**
+     * 均匀写（不看墙钟）；步长 <=0 时保持旧自适应口径，绝不回退到标称步长（避免变速）。
      */
     @Volatile
     private var encoderRetime = false
 
-    /** L2 的实际步长（ns）；0 = 用 [encoderFps]/NTSC 算出的标称步长。 */
+    /** L2 的实际步长（ns）；<=0 = 不启用均匀落戳。 */
     @Volatile
     private var encoderRetimeStepNs = 0L
 
@@ -2219,11 +2218,11 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
         // 0 会让 encoderAdaptivePtsNs 把整段的戳并成同一枚，成片等于只有一帧。
         val ntscStep = if (encoderNtsc) ntscGridStepNs(fps) else 0L
         val stepNs = if (ntscStep > 0L) ntscStep else 1_000_000_000L / fps
-        val ptsNs = if (encoderRetime) {
-            // CLCA-ASW L2：按帧号落均匀网格。步长由调用方给：无音轨标称（文件 24.000/25.000），
-            // 有音轨实际帧长（不压缩真实时长，音画同步）。
-            val retimeStep = if (encoderRetimeStepNs > 0L) encoderRetimeStepNs else stepNs
-            encoderRetimedPtsNs(encoderBaseNs, retimeStep, encoderLastPtsNs, encoderFrameIndex)
+        val ptsNs = if (encoderRetime && encoderRetimeStepNs > 0L) {
+            // CLCA-ASW L2：按帧号落实测步长。有音轨/无音轨同一口径，不压缩真实时长。
+            encoderRetimedPtsNs(
+                encoderBaseNs, encoderRetimeStepNs, encoderLastPtsNs, encoderFrameIndex
+            )
         } else {
             encoderAdaptivePtsNs(encoderBaseNs, nowNs, stepNs, encoderLastPtsNs, encoderFrameIndex)
         }

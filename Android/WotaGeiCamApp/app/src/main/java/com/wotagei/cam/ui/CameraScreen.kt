@@ -4426,19 +4426,14 @@ private class RecordRunner(
             com.wotagei.cam.core.ExposureCorrection.applicable(
                 params.shutter.value.value, fps
             )
-        // CLCA-ASW L2 的步长来源：探测决策的**实际帧长**。无音轨走标称步长；
-        // 有音轨走实际步长（不压缩时间，音画同步）。键里带画幅与 fps，避免拿别的档位决策。
-        val nominalStepNs = com.wotagei.cam.core.ExposureCorrection.framePeriodNs(fps)
+        // CLCA-ASW L2 的步长来源：探测决策的**实际帧长**。有音轨/无音轨同一口径，
+        // 都按实际帧长均匀落戳、不压缩真实时长；键里带画幅与 fps，避免拿别的档位决策。
         val cadence = params.cadenceLatch.value
             ?.takeIf { it.key.contains("|${width}x${height}|$fps") }
             ?.decision
         val actualStepNs = cadence?.frameDurationNs ?: 0L
-        val hasAudio = plan.isNotEmpty()
-        // 有音轨只有“源实际帧长 ≥ 标称”才用实际步长；源更快/无决策时保持旧自适应口径。
         val retimeChoice = com.wotagei.cam.core.CadenceRetime.choose(
             fullWindow = fullWindow,
-            hasAudio = hasAudio,
-            nominalStepNs = nominalStepNs,
             actualStepNs = actualStepNs
         )
         val profile = RecordProfile(
@@ -4497,7 +4492,7 @@ private class RecordRunner(
                 " videoDenoise=${params.videoDenoise.value}" +
                 " arc=${profile.arcConvert ?: "off"}" +
                 " fullWindow=${profile.fullWindowCadence}" +
-                " retime=${if (!profile.cadenceRetime) "off" else if (profile.cadenceRetimeStepNs > 0L) "actual@${profile.cadenceRetimeStepNs}ns" else "nominal"}"
+                " retime=${if (!profile.cadenceRetime) "off" else "actual@${profile.cadenceRetimeStepNs}ns"}"
         )
         return profile
     }

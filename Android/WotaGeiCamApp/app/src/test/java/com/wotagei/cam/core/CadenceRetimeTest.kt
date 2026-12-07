@@ -6,13 +6,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * CLCA-ASW L2 交付侧选择（2026-12-06）。
+ * CLCA-ASW L2 交付侧选择（2026-12-07 真实速度定版）。
  *
- * 钉住四件事：
+ * 钉住三件事：
  * 1. 非满窗一律关闭（不动其它档位）；
- * 2. 无音轨用标称步长（step=0 是"交给 GL 算 1e9/fps"的既有约定）；
- * 3. 有音轨用实际帧长且不压缩时间；
- * 4. 有音轨但实际帧长缺失/小于标称时退回旧口径，绝不把音频拉快。
+ * 2. 满窗有实际帧长就按实际帧长均匀落戳，**不写标称、不加减速**；
+ * 3. 无有效实际帧长时退回旧自适应，绝不拿标称步长把音频/画面拉快。
  */
 class CadenceRetimeTest {
 
@@ -21,67 +20,40 @@ class CadenceRetimeTest {
 
     @Test
     fun `非满窗一律关闭`() {
-        val c = CadenceRetime.choose(
-            fullWindow = false, hasAudio = true,
-            nominalStepNs = nominal24, actualStepNs = actual24
-        )
+        val c = CadenceRetime.choose(fullWindow = false, actualStepNs = actual24)
         assertFalse(c.enabled)
         assertEquals(0L, c.stepNs)
     }
 
     @Test
-    fun `无音轨用标称步长`() {
-        val c = CadenceRetime.choose(
-            fullWindow = true, hasAudio = false,
-            nominalStepNs = nominal24, actualStepNs = actual24
-        )
-        assertTrue(c.enabled)
-        assertEquals("0 表示 GL 用 1e9/fps 的标称步长", 0L, c.stepNs)
-    }
-
-    @Test
-    fun `有音轨用实际帧长_不压缩时间`() {
-        val c = CadenceRetime.choose(
-            fullWindow = true, hasAudio = true,
-            nominalStepNs = nominal24, actualStepNs = actual24
-        )
+    fun `满窗按实际帧长均匀_不压缩时间`() {
+        val c = CadenceRetime.choose(fullWindow = true, actualStepNs = actual24)
         assertTrue(c.enabled)
         assertEquals(actual24, c.stepNs)
     }
 
     @Test
-    fun `有音轨实际帧长等于标称时也均匀化`() {
-        val c = CadenceRetime.choose(
-            fullWindow = true, hasAudio = true,
-            nominalStepNs = nominal24, actualStepNs = nominal24
-        )
+    fun `实际帧长等于标称时也均匀化`() {
+        val c = CadenceRetime.choose(fullWindow = true, actualStepNs = nominal24)
         assertTrue(c.enabled)
         assertEquals(nominal24, c.stepNs)
     }
 
     @Test
-    fun `有音轨实际帧长缺失或更快时退回旧口径`() {
-        val missing = CadenceRetime.choose(
-            fullWindow = true, hasAudio = true,
-            nominalStepNs = nominal24, actualStepNs = 0L
-        )
-        assertFalse(missing.enabled)
-        assertEquals(0L, missing.stepNs)
-
-        val faster = CadenceRetime.choose(
-            fullWindow = true, hasAudio = true,
-            nominalStepNs = nominal24, actualStepNs = nominal24 - 100_000L
-        )
-        assertFalse(faster.enabled)
-        assertEquals(0L, faster.stepNs)
+    fun `实际帧长小于标称也按实际_不拉慢`() {
+        val faster = nominal24 - 100_000L
+        val c = CadenceRetime.choose(fullWindow = true, actualStepNs = faster)
+        assertTrue(c.enabled)
+        assertEquals("真实速度优先：源更快就按快的步长，不用标称拉慢", faster, c.stepNs)
     }
 
     @Test
-    fun `标称步长不可用时关闭`() {
-        val c = CadenceRetime.choose(
-            fullWindow = true, hasAudio = false,
-            nominalStepNs = 0L, actualStepNs = actual24
-        )
+    fun `无有效实际帧长时关闭_退回旧口径`() {
+        val c = CadenceRetime.choose(fullWindow = true, actualStepNs = 0L)
         assertFalse(c.enabled)
+        assertEquals(0L, c.stepNs)
+
+        val negative = CadenceRetime.choose(fullWindow = true, actualStepNs = -1L)
+        assertFalse(negative.enabled)
     }
 }
