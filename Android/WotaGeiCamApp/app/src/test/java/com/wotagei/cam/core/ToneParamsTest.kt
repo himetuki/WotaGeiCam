@@ -225,6 +225,9 @@ class ToneParamsTest {
         val params = mainSource("core/WotaParams.kt")
         assertTrue(params.contains("val tone = MutableStateFlow(ToneParams.IDENTITY)"))
         val screen = mainSource("ui/CameraScreen.kt")
-        assertTrue("录制页必须把 tone 传给 setCurve", screen.contains("gl.setCurve(curveStack, toneParams)"))
+        assertTrue(
+            "录制页必须把 tone 传给 setCurve（高级总开关关闭时发恒等）",
+            screen.contains("gl.setCurve(effectiveCurve, effectiveTone)")
+        )
     }
 }

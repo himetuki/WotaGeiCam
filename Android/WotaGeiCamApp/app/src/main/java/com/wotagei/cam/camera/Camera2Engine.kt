@@ -457,6 +457,10 @@ class Camera2Engine(
         collectJobs += params.videoDenoise.drop(1)
             .onEach { post { markDirty() } }
             .launchIn(scope)
+        // 高级功能总开关翻转：降噪下发真值随之改变（只改下发内容，重建交给普通脏刷新）
+        collectJobs += params.advancedEnabled.drop(1)
+            .onEach { post { markDirty() } }
+            .launchIn(scope)
 
         collectJobs += params.flash.drop(1)
             .onEach { post { onFlashChanged() } }
@@ -1178,10 +1182,14 @@ class Camera2Engine(
      * ——口径与 UI 的 [com.wotagei.cam.core.effectiveVideoDenoise] 同一支，不许各写一份。
      */
     private fun videoDenoiseActual(): com.wotagei.cam.core.VideoDenoise =
-        com.wotagei.cam.core.effectiveVideoDenoise(
-            params.videoDenoise.value,
-            params.renderMode.value == RenderMode.GPU
-        )
+        if (!params.advancedEnabled.value) {
+            com.wotagei.cam.core.VideoDenoise.OFF
+        } else {
+            com.wotagei.cam.core.effectiveVideoDenoise(
+                params.videoDenoise.value,
+                params.renderMode.value == RenderMode.GPU
+            )
+        }
 
     /**
      * Y02：**一份**参数快照决定这一拍的全部写键（AE 档、SENSOR 三键、降噪、白平衡……）。

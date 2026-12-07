@@ -93,6 +93,11 @@ class WotaParams(private val scope: CoroutineScope) {
      */
     val audioDenoise = MutableStateFlow(com.wotagei.cam.core.AudioDenoise.OFF)
     val videoDenoise = MutableStateFlow(com.wotagei.cam.core.VideoDenoise.OFF)
+    /**
+     * 高级功能总开关（plan36 §11.3）：false 时 HAL/GPU 降噪等高级算法一律按 OFF 下发。
+     * 默认 true 保持既有测试与引擎构造行为；录制页按设置写入真实值。
+     */
+    val advancedEnabled = MutableStateFlow(true)
 
     /**
      * Glow（荧光棒光晕，2026-10-27 用户需求；docs/plan/24 R3）。

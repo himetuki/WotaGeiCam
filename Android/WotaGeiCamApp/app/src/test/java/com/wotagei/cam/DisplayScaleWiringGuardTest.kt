@@ -274,7 +274,7 @@ class DisplayScaleWiringGuardTest {
     @Test
     fun `画幅弹窗接上屏档且录制中锁住`() {
         val flatScreen = KotlinSourceScan.flatten(screen)
-        assertTrue("长键必须含 displayScale（换引擎补发）", flatScreen.contains("arcMergeDeadband, videoDenoise, displayScale"))
+        assertTrue("长键必须含 displayScale（换引擎补发）", flatScreen.contains("arcMergeDeadband, effectiveVideoDenoise, displayScale"))
         assertTrue("长体内必须下发", flatScreen.contains("gl.setDisplayScale(displayScale)"))
         assertTrue(
             "PillHost 必须把等比区实测尺寸交进去",

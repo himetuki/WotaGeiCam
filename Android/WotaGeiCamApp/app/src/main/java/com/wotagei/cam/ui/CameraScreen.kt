@@ -449,6 +449,23 @@ fun CameraScreen(
     val hudMask = WotaSettings.hudItems(settingsPrefs)
     // #54：控件胶囊的显隐位掩码，默认全开；关掉的那几颗整颗不出现（不是变灰）
     val hiddenPills = CamPill.hiddenOf(WotaSettings.hudPills(settingsPrefs))
+    // 高级功能总开关（plan36 §11.3）：关闭时下列算法控件隐藏，且实际下发一律走“关”值。
+    // 持久化值仍留在参数总线里，下次打开总开关恢复；关闭期间不初始化 GL 资源。
+    val advancedOn = WotaSettings.advanced(settingsPrefs)
+    val effectiveFrameEffect = if (advancedOn) frameEffect else FrameEffect.NONE
+    val effectiveCurve = if (advancedOn) curveStack else com.wotagei.cam.core.CurveStack.IDENTITY
+    val effectiveTone = if (advancedOn) toneParams else com.wotagei.cam.core.ToneParams.IDENTITY
+    val effectiveGlow = if (advancedOn) glowParams else com.wotagei.cam.core.GlowParams.DEFAULT
+    val effectiveEcho = if (advancedOn) echoParams else com.wotagei.cam.core.EchoParams()
+    val effectiveVideoDenoise =
+        if (advancedOn) videoDenoise else com.wotagei.cam.core.VideoDenoise.OFF
+    val effectiveAudioDenoise =
+        if (advancedOn) audioDenoise else com.wotagei.cam.core.AudioDenoise.OFF
+    // 高级功能关闭时整颗隐藏的控件（保留位置表，重新打开回原位）
+    val advancedPills = setOf(
+        CamPill.MONITOR, CamPill.GLOW, CamPill.TONE, CamPill.ECHO, CamPill.DENOISE, CamPill.CURVE
+    )
+    LaunchedEffect(advancedOn) { params.advancedEnabled.value = advancedOn }
     val levelBuzz = WotaSettings.levelBuzzEnabled(settingsPrefs)
 
     /**
@@ -673,10 +690,10 @@ fun CameraScreen(
             RecordStatus.IDLE -> denoiseLiteNotified = false
             RecordStatus.START -> {
                 val gpuDenoise = com.wotagei.cam.core.effectiveVideoDenoise(
-                    videoDenoise, renderMode == RenderMode.GPU
+                    effectiveVideoDenoise, renderMode == RenderMode.GPU
                 ) == com.wotagei.cam.core.VideoDenoise.GPU_BILATERAL
                 val lite = com.wotagei.cam.core.denoiseKernelLite(size.width, size.height, fps.value)
-                if (!denoiseLiteNotified && gpuDenoise && frameEffect == FrameEffect.NONE && lite) {
+                if (!denoiseLiteNotified && gpuDenoise && effectiveFrameEffect == FrameEffect.NONE && lite) {
                     denoiseLiteNotified = true
                     showTip(app.getString(R.string.denoise_lite_tip))
                 }
@@ -988,36 +1005,37 @@ fun CameraScreen(
     // 一遍（真机上是白掉帧 + 无谓的 uniform 重传）。独立之后一次改动只做一次 setGlowParams。
     // 键含 activeSink：换引擎（GPU↔DIRECT、换会话）时照样补发；DIRECT 也走这条（DirectSink 只存值）。
     // 位置在长键 **之前**、且不经 `glEngine ?: return`：DIRECT 下 glEngine 恒 null，走那里就到不了 DirectSink。
-    LaunchedEffect(activeSink, glowParams) {
-        (activeSink as? com.wotagei.cam.camera.GlowProvider)?.setGlowParams(glowParams)
+    LaunchedEffect(activeSink, effectiveGlow) {
+        (activeSink as? com.wotagei.cam.camera.GlowProvider)?.setGlowParams(effectiveGlow)
     }
 
     // ---- 残影参数下发（R2，2026-11-05）：与 Glow 同一条纪律的姊妹 effect（键/位置/理由逐字同上）
-    LaunchedEffect(activeSink, echoParams) {
-        (activeSink as? com.wotagei.cam.camera.EchoProvider)?.setEchoParams(echoParams)
+    LaunchedEffect(activeSink, effectiveEcho) {
+        (activeSink as? com.wotagei.cam.camera.EchoProvider)?.setEchoParams(effectiveEcho)
     }
 
 
     // ---- GPU 特效档位实时下发；DIRECT 强制无特效（03 文档 §1）
     LaunchedEffect(
-        glEngine, renderMode, frameEffect, zebraThreshold, zebraDensity, peakingStrength, peakingColor, curveStack,
-        arcMergeDeadband, videoDenoise, displayScale, toneParams
+        glEngine, renderMode, effectiveFrameEffect, zebraThreshold, zebraDensity, peakingStrength,
+        peakingColor, effectiveCurve, arcMergeDeadband, effectiveVideoDenoise, displayScale, effectiveTone
     ) {
         val gl = glEngine ?: return@LaunchedEffect
-        gl.setEffect(if (renderMode == RenderMode.DIRECT) FrameEffect.NONE else frameEffect)
+        gl.setEffect(if (renderMode == RenderMode.DIRECT) FrameEffect.NONE else effectiveFrameEffect)
         gl.setZebraParameters(zebraThreshold, zebraDensity)
         gl.setPeakingParameters(peakingStrength, peakingColor)
         // 换渲染模式会 new 一个新引擎：曲线要在同一处补发，否则切回 GPU 就丢调色。
-        // 色调（29 §4.3）与曲线共走 setCurve：同一张 LUT 的两个输入
-        gl.setCurve(curveStack, toneParams)
+        // 色调（29 §4.3）与曲线共走 setCurve：同一张 LUT 的两个输入；高级功能关时两者都发恒等
+        gl.setCurve(effectiveCurve, effectiveTone)
         // 补弧「并入门槛」同理：只下发给当前引擎的本段 uniform，下一段 setArcConvert 仍回落到
         // 参数总线发布的快照（真源在 WotaParams.setArcMergeDeadband）——这里不改打戳/抽帧节奏
         gl.setArcMergeDeadband(arcMergeDeadband)
         // 画面降噪（2026-10-26）：GPU 双边档只在 GPU 渲染下成立，实际档由 core.effectiveVideoDenoise
         // 统一裁决（DIRECT 退回 HAL，HAL 由相机请求下发、不走 GL）；换引擎时同曲线一样补发
         gl.setVideoDenoise(
-            com.wotagei.cam.core.effectiveVideoDenoise(videoDenoise, renderMode == RenderMode.GPU) ==
-                com.wotagei.cam.core.VideoDenoise.GPU_BILATERAL
+            com.wotagei.cam.core.effectiveVideoDenoise(
+                effectiveVideoDenoise, renderMode == RenderMode.GPU
+            ) == com.wotagei.cam.core.VideoDenoise.GPU_BILATERAL
         )
         // 上屏档（24 §2.3）：不重建相机会话，只在 GL 线程换窗口 pass 的 RT 尺寸；换引擎必须补发
         // （否则切一次渲染模式再回来，上屏档静默回落到原片）
@@ -1026,8 +1044,8 @@ fun CameraScreen(
 
     // 直方图采样开关（2026-10-27）：仅曲线弹窗可见 + GPU 档才采。独立 effect——键表必须含
     // sheet（弹窗开关本身就要触发），不能蹭上面那条长键表（它的键全是"值变化才重发"的参数）
-    LaunchedEffect(glEngine, sheet, renderMode) {
-        glEngine?.setHistogramEnabled(sheet == Sheet.CURVE && renderMode == RenderMode.GPU)
+    LaunchedEffect(glEngine, sheet, renderMode, advancedOn) {
+        glEngine?.setHistogramEnabled(sheet == Sheet.CURVE && advancedOn && renderMode == RenderMode.GPU)
     }
 
     // 上屏降档回落（24 §〇.1-4「自动变化必须可见」）：引擎说这一档不可用 ⇒ 档位改回原片 + 提示一次。
@@ -1422,7 +1440,7 @@ fun CameraScreen(
             when (p) {
                 CamPill.LEVEL -> levelEnabled
                 CamPill.VOLUME -> recording && audioEnabled
-                else -> true
+                else -> advancedOn || p !in advancedPills
             }
         }.forEach { add(HudEntry.of(it)) }
         // 10-01 布局批：码率不再是 READOUT 网格的一员——改为 Dock 外固定读数（下面 BOTTOM 那枚
@@ -1763,10 +1781,11 @@ fun CameraScreen(
         focusActive = afMode == AfMode.MANUAL || focusLocked,
         refLineOn = refLines != 0,
         monitorLabel = stringResource(
-            if (frameEffect == FrameEffect.NONE) R.string.cam_p_monitor else effectShortRes(frameEffect)
+            if (effectiveFrameEffect == FrameEffect.NONE) R.string.cam_p_monitor
+            else effectShortRes(effectiveFrameEffect)
         ),
-        monitorActive = frameEffect != FrameEffect.NONE,
-        curveOn = !curveStack.isPassthrough,
+        monitorActive = effectiveFrameEffect != FrameEffect.NONE,
+        curveOn = !effectiveCurve.isPassthrough,
         // 降噪胶囊读数（2026-10-26）：短名与"生效中"标记。短名恒取**控件名**（与 防抖/对焦/监看
         // 同一条口径：读数颗的字面量是"它是什么"，而"开没开"由 TierChip 的选中态上色承担）。
         // 不在这里改成"当前档短名"：底栏左带最窄只有 ≈64dp（竖屏 360dp 那一档），
@@ -1774,20 +1793,21 @@ fun CameraScreen(
         // 2026-10-27（双槽改口）：成片恒按所选档降噪 ⇒ 判据不再看监看叠加态；
         // 两个档位都在组合里收集（`videoDenoise`/`audioDenoise`），组合期不读 `.value`
         denoiseLabel = stringResource(R.string.cam_pill_denoise),
-        denoiseActive = com.wotagei.cam.core.videoDenoiseActive(videoDenoise, renderMode == RenderMode.GPU) ||
-            audioDenoise != com.wotagei.cam.core.AudioDenoise.OFF,
+        denoiseActive = com.wotagei.cam.core.videoDenoiseActive(
+            effectiveVideoDenoise, renderMode == RenderMode.GPU
+        ) || effectiveAudioDenoise != com.wotagei.cam.core.AudioDenoise.OFF,
         // Glow（2026-10-27）：读数恒取控件名（与降噪/防抖同口径），"开着"由选中态承担；
         // DIRECT 下相机帧不进 GL 管线 ⇒ 在场但禁用（半透明 + 点了给解释）
         glowLabel = stringResource(R.string.cam_pill_glow),
-        glowActive = glowParams.enabled && renderMode == RenderMode.GPU,
+        glowActive = effectiveGlow.enabled && renderMode == RenderMode.GPU,
         glowUsable = renderMode == RenderMode.GPU,
         // TONE（29 §4.4）：读数恒取控件名；"生效中" = tone 非恒等且 GPU；DIRECT 下在场但禁用
         toneLabel = stringResource(R.string.cam_pill_tone),
-        toneActive = toneParams.isIdentity.not() && renderMode == RenderMode.GPU,
+        toneActive = effectiveTone.isIdentity.not() && renderMode == RenderMode.GPU,
         toneUsable = renderMode == RenderMode.GPU,
         // 残影（R2，2026-11-05）：读数恒取控件名；DIRECT 下在场但禁用（与 Glow 同口径）
         echoLabel = stringResource(R.string.cam_pill_echo),
-        echoActive = echoParams.enabled && renderMode == RenderMode.GPU,
+        echoActive = effectiveEcho.enabled && renderMode == RenderMode.GPU,
         echoUsable = renderMode == RenderMode.GPU,
         flash = flash,
         // 六项第 7 条：镜头入口从顶栏搬到底栏那颗，标签读当前镜头名
@@ -1997,7 +2017,7 @@ fun CameraScreen(
                         audioDegraded = ui.audioDegraded,
                         legacy = ability?.isLegacy() == true,
                         deviceFailedHighFps = ui.device == DeviceStatus.OPEN_FAILED_HIGH_FPS,
-                        effect = frameEffect,
+                        effect = effectiveFrameEffect,
                         renderMode = renderMode,
                         // 取景器不在（重开中/已关）时不显示：会话关闭后结果回调停了，总线里
                         // 可能残留上一场的提示，跟着设备状态机走才不会"回取景页先看半截旧告警"
@@ -2601,7 +2621,7 @@ fun CameraScreen(
             // 斑马纹/峰值开着时**预览**不叠降噪（成片照降，2026-10-27 双槽改口），面板要如实说明；
             // 胶囊的"生效中"标记走 core.videoDenoiseActive（不再看监看态）
             halNoiseReductionModes = slot?.ability?.noiseReductionModes.orEmpty(),
-            monitorEffectOn = frameEffect != FrameEffect.NONE,
+            monitorEffectOn = effectiveFrameEffect != FrameEffect.NONE,
             // 上屏档的分母 = 取景器等比区实测尺寸（还没出帧时为 null ⇒ 非原片档灰显）
             previewContentSize = {
                 glEngine?.contentRect()?.let { it.width() to it.height() }
@@ -4439,7 +4459,11 @@ private class RecordRunner(
             actualStepNs = actualStepNs
         )
         val profile = RecordProfile(
-            audioDenoise = params.audioDenoise.value,
+            audioDenoise = if (WotaSettings.advanced(WotaSettings.of(app))) {
+                params.audioDenoise.value
+            } else {
+                com.wotagei.cam.core.AudioDenoise.OFF
+            },
             width = width,
             height = height,
             fps = fps,

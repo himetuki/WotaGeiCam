@@ -356,11 +356,11 @@ class GlowWiringGuardTest {
         val bad = ArrayList<String>()
         val flatScreen = KotlinSourceScan.flatten(screenSrc)
         val flatPills = KotlinSourceScan.flatten(pillsSrc)
-        if (!flatScreen.contains("LaunchedEffect(activeSink, glowParams)")) {
-            bad.add("CameraScreen 缺独立 effect LaunchedEffect(activeSink, glowParams)")
+        if (!flatScreen.contains("LaunchedEffect(activeSink, effectiveGlow)")) {
+            bad.add("CameraScreen 缺独立 effect LaunchedEffect(activeSink, effectiveGlow)")
         }
         if (!flatScreen.contains(
-                "LaunchedEffect(activeSink, glowParams) { (activeSink as? com.wotagei.cam.camera.GlowProvider)?.setGlowParams(glowParams) }"
+                "LaunchedEffect(activeSink, effectiveGlow) { (activeSink as? com.wotagei.cam.camera.GlowProvider)?.setGlowParams(effectiveGlow) }"
             )
         ) {
             bad.add("独立 effect 体内必须是 setGlowParams（且不许先过 glEngine ?: return，否则 DIRECT 收不到）")
@@ -370,13 +370,13 @@ class GlowWiringGuardTest {
         if (screenSrc.split("setGlowParams(").size - 1 != 1) {
             bad.add("CameraScreen 只许有一处 setGlowParams（下发点必须唯一）")
         }
-        if (flatScreen.contains("videoDenoise, glowParams )")) {
+        if (flatScreen.contains("glowParams,") || flatScreen.contains("glowParams )")) {
             bad.add("长键里不许有 glowParams（拖滑杆会每 tick 重跑整条 effect 链）")
         }
-        // 长键尾部：videoDenoise（降噪）→ displayScale（上屏档，B8）→ toneParams（29 §4.3 F4，
+        // 长键尾部：effectiveVideoDenoise（降噪）→ displayScale（上屏档，B8）→ effectiveTone（29 §4.3 F4，
         // 色调烘进同一条 LUT，与曲线同一条下发链；同为离散完成点不是每 tick 参数）
-        if (!flatScreen.contains("arcMergeDeadband, videoDenoise, displayScale, toneParams )")) {
-            bad.add("长键锚点丢失：键表尾部应是 videoDenoise, displayScale, toneParams")
+        if (!flatScreen.contains("arcMergeDeadband, effectiveVideoDenoise, displayScale, effectiveTone )")) {
+            bad.add("长键锚点丢失：键表尾部应是 effectiveVideoDenoise, displayScale, effectiveTone")
         }
         if (!flatScreen.contains("glowStatusProvider = {")) {
             bad.add("CameraScreen 没给 PillHost 传 glowStatusProvider")
@@ -408,15 +408,18 @@ class GlowWiringGuardTest {
         assertEquals("真身必须绿", emptyList<String>(), glowChannelIssues(screen, pills))
         // 突变 1：把 Glow 塞回长键（= 每 tick 重跑整条 effect 链）
         val intoLongKey = screen.replace(
-            "arcMergeDeadband, videoDenoise",
-            "arcMergeDeadband, videoDenoise, glowParams"
+            "arcMergeDeadband, effectiveVideoDenoise",
+            "arcMergeDeadband, effectiveVideoDenoise, glowParams"
         )
         assertTrue(
             "塞回长键的突变必须报红",
             glowChannelIssues(intoLongKey, pills).any { it.contains("长键") }
         )
         // 突变 2：独立 effect 摘掉（DIRECT / 换引擎都收不到参数）
-        val noEffect = screen.replace("LaunchedEffect(activeSink, glowParams) {", "LaunchedEffect(activeSink) {")
+        val noEffect = screen.replace(
+            "LaunchedEffect(activeSink, effectiveGlow) {",
+            "LaunchedEffect(activeSink) {"
+        )
         assertTrue("摘掉独立 effect 的突变必须报红", glowChannelIssues(noEffect, pills).isNotEmpty())
         // 突变 3：状态源不传（状态行静默消失）
         val noStatus = pills.replace("gpuMode, glowStatusProvider, onClose", "gpuMode, onClose")

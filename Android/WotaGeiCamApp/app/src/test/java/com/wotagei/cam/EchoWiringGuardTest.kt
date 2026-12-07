@@ -244,7 +244,7 @@ class EchoWiringGuardTest {
         assertTrue("HudEntry.pillKey 必须有 ECHO 映射", Regex("CamPill.ECHO -> PillKey.ECHO").containsMatchIn(hud))
         assertTrue("默认落底栏（homeZone）", Regex("CamPill.ECHO -> HudZone.BOTTOM").containsMatchIn(layout))
         assertTrue("默认顺序表里 ECHO 排降噪左侧", Regex("HudZone.BOTTOM -> listOf\\(\\s*HudEntry.of\\(CamPill.ECHO\\), HudEntry.of\\(CamPill.DENOISE\\)").containsMatchIn(layout))
-        assertTrue("参数下发必须走 EchoProvider（独立 effect，DIRECT 也收）", screen.contains("as? com.wotagei.cam.camera.EchoProvider)?.setEchoParams(echoParams)"))
+        assertTrue("参数下发必须走 EchoProvider（独立 effect，DIRECT 也收）", screen.contains("as? com.wotagei.cam.camera.EchoProvider)?.setEchoParams(effectiveEcho)"))
     }
 
     // ------------------------------------------------------------------ 突变自证

@@ -179,10 +179,10 @@ class DenoiseWiringGuardTest {
         if (KotlinSourceScan.occurrences(screen, "gl.setVideoDenoise").isEmpty()) {
             bad.add("CameraScreen 没把画面降噪下发给 GL 引擎（GPU 双边档等于没接）")
         }
-        if (!screen.contains("effectiveVideoDenoise(videoDenoise")) {
+        if (!Regex("effectiveVideoDenoise\\(\\s*effectiveVideoDenoise\\s*,").containsMatchIn(screen)) {
             bad.add("下发前必须过 effectiveVideoDenoise —— DIRECT 退回 HAL 的唯一裁决点，各写一份就会分叉")
         }
-        if (KotlinSourceScan.occurrences(screen, "audioDenoise = params.audioDenoise.value").isEmpty()) {
+        if (KotlinSourceScan.occurrences(screen, "audioDenoise = if (WotaSettings.advanced").isEmpty()) {
             bad.add("RecordProfile 没带上音频降噪档（录制侧永远拿不到用户选的档）")
         }
         for (needle in listOf(

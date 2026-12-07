@@ -82,7 +82,7 @@ class HistogramWiringGuardTest {
     fun `录制页_开关与数据源接线完整`() {
         assertTrue(
             "开关必须随曲线弹窗可见性与 GPU 档联动",
-            screen.contains("setHistogramEnabled(sheet == Sheet.CURVE && renderMode == RenderMode.GPU)")
+            screen.contains("setHistogramEnabled(sheet == Sheet.CURVE && advancedOn && renderMode == RenderMode.GPU)")
         )
         assertTrue(
             "数据源必须来自当前 GL 引擎的快照",
