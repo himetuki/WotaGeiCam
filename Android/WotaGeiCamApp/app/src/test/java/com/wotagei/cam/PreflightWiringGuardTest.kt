@@ -67,7 +67,9 @@ class PreflightWiringGuardTest {
     }
 
     private fun missingShiftWiring(feedBody: String, runBody: String, preflightBody: String): List<String> = listOf(
-        feedBody.contains("pkt.ptsUs + ch.ptsShiftUs") to "feedAudioInput 必须把 ptsShiftUs 加进喂编码器的 PTS",
+        feedBody.contains("ch.clock.ptsUs() + ch.ptsShiftUs") to "feedAudioInput 必须把 ptsShiftUs 加进采样计数时钟的 PTS",
+        feedBody.contains("if (!ch.clock.anchored) ch.clock.anchor(pkt.ptsUs)") to "首包必须给采样计数时钟定锚",
+        feedBody.contains("ch.clock.advance(len)") to "入队成功后必须推进采样计数",
         feedBody.contains("ch.lastPtsUs = ptsUs") to "末包记账必须记平移后的 PTS（EOS 戳不许比样本早）",
         runBody.contains("capCh?.ptsShiftUs = preCalShiftUs") to "每段新建的内录通道必须继承会话级预校准平移",
         preflightBody.contains("AudioPreflightCapture(ctx)") to "预校准必须走 AudioPreflightCapture",
@@ -82,12 +84,12 @@ class PreflightWiringGuardTest {
         val run = flatten(bodyOf(codec, "runSegment"))
         val pre = flatten(bodyOf(codec, "preflightAudioSync"))
         assertEquals(
-            "内录平移接线断点：\n${missingShiftWiring(feed, run, pre).joinToString("\n")}",
+            "内录平移/采样时钟接线断点：\n${missingShiftWiring(feed, run, pre).joinToString("\n")}",
             emptyList<String>(),
             missingShiftWiring(feed, run, pre)
         )
         // 突变：删掉 + ch.ptsShiftUs（预校准测了却不用，成片照旧错位）
-        val mutantFeed = feed.replace("pkt.ptsUs + ch.ptsShiftUs", "pkt.ptsUs")
+        val mutantFeed = feed.replace("ch.clock.ptsUs() + ch.ptsShiftUs", "ch.clock.ptsUs()")
         assertTrue(
             "删平移加法的突变体必须报红",
             missingShiftWiring(mutantFeed, run, pre).isNotEmpty()
@@ -101,6 +103,10 @@ class PreflightWiringGuardTest {
         assertTrue(
             "AudioChannel 必须有 ptsShiftUs 字段（默认 0）",
             codec.contains("var ptsShiftUs = 0L")
+        )
+        assertTrue(
+            "AudioChannel 必须持有采样计数时钟",
+            codec.contains("private class AudioChannel(val clock: AudioPtsClock)")
         )
         assertFalse("环境通道不得被写非零平移", codec.contains("envCh?.ptsShiftUs = preCalShiftUs"))
 

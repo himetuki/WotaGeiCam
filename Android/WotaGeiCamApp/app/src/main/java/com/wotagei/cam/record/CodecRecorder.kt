@@ -271,7 +271,7 @@ internal class CodecRecorder(
 }
 
     /** 单条音频通道的逐段状态（批 3：heldPkt / 末包 PTS / EOS 标志环境、内录各一套）。 */
-    private class AudioChannel {
+    private class AudioChannel(val clock: AudioPtsClock) {
         /** 编码器没空位时暂存的包：留到下一轮，绝不丢帧 */
         var heldPkt: AudioFeeder.Packet? = null
         /** 本通道最后喂进编码器的真实 PCM 包 PTS（EOS 收尾时间戳基准） */
@@ -2084,8 +2084,10 @@ internal class CodecRecorder(
         val bi = MediaCodec.BufferInfo()
         // 逐通道状态各一套（批 3：heldPkt/lastPts/EOS 标志环境、内录分开）。状态生命周期本就
         // 只在单段内（pumpLoop 每段重建编码器并清 held 包），段内局部比实例字段更不容易串轨
-        val envCh = if (a != null) AudioChannel() else null
-        val capCh = if (c != null) AudioChannel() else null
+        val audioRate = profile?.sampleRate ?: 48_000
+        val audioChannels = profile?.channels ?: 2
+        val envCh = if (a != null) AudioChannel(AudioPtsClock(audioRate, audioChannels)) else null
+        val capCh = if (c != null) AudioChannel(AudioPtsClock(audioRate, audioChannels)) else null
         // 蓝牙预校准只作用于内录轨：环境轨是时间轴的参照，恒不平移。换段重建 AudioChannel 时
         // 重新继承会话级 shift（prepare 已复位；本会话后续段沿用同一测量值）
         capCh?.ptsShiftUs = preCalShiftUs
@@ -2801,12 +2803,15 @@ internal class CodecRecorder(
         if (len < pkt.data.size) ch.feedTruncated++
         buf.clear()
         buf.put(pkt.data, 0, len)
-        // 内录轨的整体 PTS 平移（预校准；环境轨恒 0）：从喂入编码器这一层改时间轴，
-        // 不改 PCM 内容。EOS 的末戳也用平移后的值（见 eosPts），避免收尾戳比样本还早。
-        val ptsUs = pkt.ptsUs + ch.ptsShiftUs
+        // 音频 PTS 由**累计采样帧数**推进，墙钟只在首包定一次绝对锚点（音画同步常态）：
+        // 音频线程/系统调度抖动不再写进后续包戳；held 包未入队前不推进，避免下一包跳时。
+        // 内录轨的整体 PTS 平移（预校准；环境轨恒 0）仍只改时间轴，不改 PCM 内容。
+        if (!ch.clock.anchored) ch.clock.anchor(pkt.ptsUs)
+        val ptsUs = ch.clock.ptsUs() + ch.ptsShiftUs
         try {
             codec.queueInputBuffer(idx, 0, len, ptsUs, 0)
             ch.lastPtsUs = ptsUs
+            ch.clock.advance(len)
             ch.fedBytes += len // 有效样本字节账（静音判读的时长来源；入队失败不计）
         } catch (e: IllegalStateException) {
             Log.e(TAG, "audio queueInput failed: ${e.message}")
