@@ -64,5 +64,7 @@ class ArcWeldGuardTest {
         )
         assertTrue("高级开关关闭时必须隐藏实验区", settings.contains("if (advancedOn) {"))
         assertTrue("录制页必须读 effective 值", screen.contains("arcWeldEffective"))
+        val gl = main("camera/GlRenderEngine.kt")
+        assertTrue("L3-B1 日志必须诚实标注没有 CPU 拟合", gl.contains("noCpuFit=true"))
     }
 }

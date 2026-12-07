@@ -1353,7 +1353,7 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
             arcWeldPass?.release()
             arcWeldPass = pass
             if (encoderWidth > 0 && encoderHeight > 0) pass.ensure(encoderWidth, encoderHeight)
-            Log.i(TAG_GL, "arcWeld=on g=${gPx}px threshold=$threshold")
+            Log.i(TAG_GL, "arcWeld=on g=${gPx}px threshold=$threshold mode=8dir-bridge noCpuFit=true")
         }
     }
 
