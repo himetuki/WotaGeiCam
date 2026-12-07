@@ -340,3 +340,30 @@ dependencies {
     // Baseline Profile 生成源（coldstart-lever.md 路径 A）：四热路径采集模块
     baselineProfile(project(":baselineprofile"))
 }
+
+/**
+ * 本地留档打包（2026-12-07 plan36）：先正常 assemble，再把 Full/Lite Release APK
+ * 复制成带构建身份的文件名。**不改** Gradle 原生产物名（CI/脚本仍按 app-*.apk 路径），
+ * 只在 build/outputs/apk/withBuildId/ 下生成副本。
+ *
+ * 用法：./gradlew :app:packageReleaseWithBuildId
+ */
+tasks.register("packageReleaseWithBuildId") {
+    group = "build"
+    description = "复制 Full/Lite Release APK，文件名带 <短哈希>-<构建时刻>"
+    dependsOn("assembleFullRelease", "assembleLiteRelease")
+    doLast {
+        val outDir = layout.buildDirectory.dir("outputs/apk/withBuildId").get().asFile
+        outDir.mkdirs()
+        listOf("full", "lite").forEach { flavor ->
+            val srcDir = layout.buildDirectory.dir("outputs/apk/$flavor/release").get().asFile
+            val apks = srcDir.listFiles { f -> f.isFile && f.extension == "apk" }.orEmpty()
+            check(apks.isNotEmpty()) { "找不到 $flavor release APK：${srcDir.absolutePath}" }
+            apks.forEach { apk ->
+                val dest = File(outDir, "WotaGeiCam-v$appVersionName-$flavor-release-$buildId.apk")
+                apk.copyTo(dest, overwrite = true)
+                println("留档 APK: ${dest.absolutePath}")
+            }
+        }
+    }
+}
