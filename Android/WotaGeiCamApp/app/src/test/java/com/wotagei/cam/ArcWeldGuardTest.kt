@@ -55,9 +55,17 @@ class ArcWeldGuardTest {
         val profile = main("record/RecordProfile.kt")
         assertTrue("arcWeld 必须默认 false", profile.contains("val arcWeld: Boolean = false"))
         val screen = main("ui/CameraScreen.kt")
-        assertTrue("起录必须下发 arcWeld", screen.contains("setArcWeld(profile.arcWeld)"))
+        assertTrue(
+            "起录必须下发 arcWeld 与 g/threshold",
+            screen.contains("setArcWeld(profile.arcWeld, profile.arcWeldG, profile.arcWeldThreshold)")
+        )
         val settings = main("ui/SettingsScreen.kt")
         assertTrue("arc_weld_enabled 默认 false", settings.contains("prefs.getBoolean(KEY_ARC_WELD, false)"))
+        assertTrue("g 默认 1.5 且夹 0.5..3", settings.contains("getFloat(KEY_ARC_WELD_G, 1.5f).coerceIn(0.5f, 3.0f)"))
+        assertTrue(
+            "threshold 默认 0.55 且夹 0.3..0.8",
+            settings.contains("getFloat(KEY_ARC_WELD_THRESHOLD, 0.55f).coerceIn(0.3f, 0.8f)")
+        )
         assertTrue(
             "L3 必须由 高级+实验+功能 三段门控",
             settings.contains("advanced(prefs) && experimental(prefs) && arcWeld(prefs)")

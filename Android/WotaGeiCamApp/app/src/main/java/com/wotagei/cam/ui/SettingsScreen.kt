@@ -43,6 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -195,6 +196,10 @@ object WotaSettings {
     const val KEY_DEFAULT_ARC_MERGE_MODE = "default_arc_merge_mode"
     /** L3-B1 焊缝（实验）：默认关，关闭时引擎不建纹理/shader */
     const val KEY_ARC_WELD = "arc_weld_enabled"
+    /** L3 桥接半径（px）：默认 1.5，现场按实际弧宽调 */
+    const val KEY_ARC_WELD_G = "arc_weld_g"
+    /** L3 高光阈值（0..1）：默认 0.55，现场按实际亮度调 */
+    const val KEY_ARC_WELD_THRESHOLD = "arc_weld_threshold"
     /** 高级功能总开关（plan36 §11.3）：默认关，关闭时实验开关隐藏、相关功能不应用 */
     const val KEY_ADVANCED = "advanced_enabled"
     /** 实验功能子开关：只有高级功能打开后才可见/可用 */
@@ -415,6 +420,22 @@ object WotaSettings {
 
     fun setArcWeld(prefs: SharedPreferences, enabled: Boolean) {
         prefs.edit().putBoolean(KEY_ARC_WELD, enabled).apply()
+    }
+
+    /** L3 桥接半径：0.5~3.0px；坏值/越界按默认 1.5 夹回 */
+    fun arcWeldG(prefs: SharedPreferences): Float =
+        prefs.getFloat(KEY_ARC_WELD_G, 1.5f).coerceIn(0.5f, 3.0f)
+
+    fun setArcWeldG(prefs: SharedPreferences, g: Float) {
+        prefs.edit().putFloat(KEY_ARC_WELD_G, g.coerceIn(0.5f, 3.0f)).apply()
+    }
+
+    /** L3 高光阈值：0.3~0.8；坏值/越界按默认 0.55 夹回 */
+    fun arcWeldThreshold(prefs: SharedPreferences): Float =
+        prefs.getFloat(KEY_ARC_WELD_THRESHOLD, 0.55f).coerceIn(0.3f, 0.8f)
+
+    fun setArcWeldThreshold(prefs: SharedPreferences, threshold: Float) {
+        prefs.edit().putFloat(KEY_ARC_WELD_THRESHOLD, threshold.coerceIn(0.3f, 0.8f)).apply()
     }
 
     fun advanced(prefs: SharedPreferences): Boolean = prefs.getBoolean(KEY_ADVANCED, false)
@@ -1511,6 +1532,8 @@ private fun BlockDiag(prefs: SharedPreferences) {
     var advancedOn by remember { mutableStateOf(WotaSettings.advanced(prefs)) }
     var experimentalOn by remember { mutableStateOf(WotaSettings.experimental(prefs)) }
     var arcWeldOn by remember { mutableStateOf(WotaSettings.arcWeld(prefs)) }
+    var arcWeldG by remember { mutableStateOf(WotaSettings.arcWeldG(prefs)) }
+    var arcWeldThreshold by remember { mutableStateOf(WotaSettings.arcWeldThreshold(prefs)) }
 
     SettingGroup(stringResource(R.string.set_group_advanced))
     Card {
@@ -1580,6 +1603,42 @@ private fun BlockDiag(prefs: SharedPreferences) {
                     style = MaterialTheme.typography.bodySmall,
                     color = WotaColor.textMid
                 )
+                if (arcWeldOn) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.set_arc_weld_g, arcWeldG),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WotaText
+                    )
+                    Slider(
+                        value = arcWeldG,
+                        onValueChange = {
+                            arcWeldG = it
+                            WotaSettings.setArcWeldG(prefs, it)
+                        },
+                        valueRange = 0.5f..3.0f,
+                        steps = 9
+                    )
+                    Text(
+                        text = stringResource(R.string.set_arc_weld_threshold, arcWeldThreshold),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WotaText
+                    )
+                    Slider(
+                        value = arcWeldThreshold,
+                        onValueChange = {
+                            arcWeldThreshold = it
+                            WotaSettings.setArcWeldThreshold(prefs, it)
+                        },
+                        valueRange = 0.3f..0.8f,
+                        steps = 9
+                    )
+                    Text(
+                        text = stringResource(R.string.set_arc_weld_tune_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WotaColor.textMid
+                    )
+                }
             }
         }
     }

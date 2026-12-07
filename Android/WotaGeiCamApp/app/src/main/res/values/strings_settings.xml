@@ -98,6 +98,9 @@
     <string name="set_experimental_note">含合成弧、可能改变真实曝光，默认关；只在理解风险后打开。</string>
     <string name="set_arc_weld">L3 弧焊缝</string>
     <string name="set_arc_weld_note">用前后真实帧高光桥接 0.5~3px 细缝，不增帧、不改速度；暗环境先对比开关效果。</string>
+    <string name="set_arc_weld_g">桥接半径 g：%1$.1f px</string>
+    <string name="set_arc_weld_threshold">高光阈值：%1$.2f</string>
+    <string name="set_arc_weld_tune_note">g 越大补得越远；阈值越低越容易把灰边当高光。只影响焊缝，不改背景/曝光。</string>
     <string name="set_package">包名</string>
     <!-- 2026-10-06「检查更新」上线后原「应用不联网」不再属实：联网只发生在用户点「检查更新」那一下 -->
     <string name="set_about_note">全部数据保存在本机；仅点「检查更新」时联网</string>

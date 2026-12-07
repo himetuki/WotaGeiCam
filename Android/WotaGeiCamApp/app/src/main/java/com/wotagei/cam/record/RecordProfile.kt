@@ -87,7 +87,11 @@ data class RecordProfile(
      * L3-B1 弧焊缝（实验，默认关）：编码前用历史帧高光桥接 0.5~3px 的细缝。
      * 开关在高级/实验功能落地前先由设置层持有，关闭时引擎不创建任何焊缝资源。
      */
-    val arcWeld: Boolean = false
+    val arcWeld: Boolean = false,
+    /** L3 桥接半径（像素）；仅 [arcWeld] 为 true 时下发，默认 1.5。 */
+    val arcWeldG: Float = 1.5f,
+    /** L3 高光阈值（0..1）；仅 [arcWeld] 为 true 时下发，默认 0.55。 */
+    val arcWeldThreshold: Float = 0.55f
 ) {
     companion object {
         /** 参数表 `codec` 取值：与 MediaRecorder.VideoEncoder / MediaCodec mime 双向映射 */
