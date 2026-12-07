@@ -320,6 +320,8 @@ private class ArcRepairSession(
     /** L5 模式才非 null：位次规划与流式合成状态机 */
     private var l5Plan: OutputConformPlan? = null
     private var l5Flow: L5ConformFlow? = null
+    private var l5RealEmitted = 0
+    private var l5SyntheticEmitted = 0
 
     // --- 复用件（音频 lane 的 bufInfo/缓冲在 lane 自带，多轨不共用）
     private val vBufInfo = MediaCodec.BufferInfo()
@@ -768,6 +770,8 @@ private class ArcRepairSession(
                                 runCatching { l5.assertConsumed() }.onFailure {
                                     Log.w(TAG_ARC, "L5 源帧数/挂起位收尾不一致：${it.message}")
                                 }
+                                note = "$note 实际输出：真实 $l5RealEmitted + 合成 $l5SyntheticEmitted"
+                                Log.i(TAG_ARC, "L5 实际输出 真实=$l5RealEmitted 合成=$l5SyntheticEmitted")
                             } else if (useGpu) {
                                 execGpu(flow.onSourceEos())
                             } else {
@@ -943,6 +947,7 @@ private class ArcRepairSession(
     /** L5：流式状态机已经算好合成帧，这里只负责按目标 PTS 喂编码器（与 MEND 同一套排空纪律） */
     private fun execL5(frames: List<L5ReadyFrame>) {
         for (f in frames) {
+            if (f.synthetic) l5SyntheticEmitted++ else l5RealEmitted++
             feedEncoder(f.frame.y, f.frame.u, f.frame.v, f.ptsUs)
             countOutput(1)
             drainEncoder(false)

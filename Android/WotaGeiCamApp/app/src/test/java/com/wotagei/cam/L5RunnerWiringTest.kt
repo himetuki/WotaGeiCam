@@ -21,6 +21,8 @@ class L5RunnerWiringTest {
             "L5ExportSpec.of(src.lastPathSegment",
             "execL5(l5.onSource(",
             "execL5(l5.onEos())",
+            "l5SyntheticEmitted++",
+            "实际输出：真实",
             "useGpu = useGpu && l5Target == null"
         ).forEach { assertTrue("L5 runner 缺：$it", runner.contains(it)) }
         assertTrue("L5 目标必须走精确有理数规划", runner.contains("OutputConformPlan.of("))
