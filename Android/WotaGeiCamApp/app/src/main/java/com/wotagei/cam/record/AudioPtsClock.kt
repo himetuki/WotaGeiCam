@@ -28,11 +28,42 @@ class AudioPtsClock(
     /** 不足一帧的余字节 */
     private var leftoverBytes: Long = 0L
 
+    /** 首包墙钟（µs）；-1 = 尚未观测 */
+    private var firstWallUs: Long = -1L
+
+    /** 最近一次观测：墙钟包时间 - 采样钟应有 PTS（µs，正 = 墙钟落后于样本账） */
+    var driftUs: Long = 0L
+        private set
+
+    /** 整段观测到的最大绝对漂移（µs），诊断用 */
+    var maxAbsDriftUs: Long = 0L
+        private set
+
     val anchored: Boolean get() = baseUs >= 0L
 
     /** 用首枚真实包的时间戳定绝对锚点；重复调用不覆盖（保持首锚） */
     fun anchor(firstPtsUs: Long) {
-        if (baseUs < 0L) baseUs = firstPtsUs.coerceAtLeast(0L)
+        if (baseUs < 0L) {
+            baseUs = firstPtsUs.coerceAtLeast(0L)
+            firstWallUs = baseUs
+            driftUs = 0L
+            maxAbsDriftUs = 0L
+        }
+    }
+
+    /**
+     * 用当前包的墙钟时间观测漂移：只记账，不改 [ptsUs]。
+     *
+     * 正常路径下音频线程按实时速度收包，墙钟与样本账只差首锚偏移；持续正漂移说明采集/入队
+     * 落后于样本时间轴，持续负漂移说明样本账超前。缓冲区排队会引入固定延迟，所以只在
+     * 超过调用方阈值时告警，不用单包结论去改 PTS。
+     */
+    fun observeWall(wallPtsUs: Long) {
+        if (baseUs < 0L) return
+        if (firstWallUs < 0L) firstWallUs = wallPtsUs
+        driftUs = wallPtsUs - ptsUs()
+        val abs = kotlin.math.abs(driftUs)
+        if (abs > maxAbsDriftUs) maxAbsDriftUs = abs
     }
 
     /** 下一包应写入的 PTS（µs）；首包即锚点。未锚定调用返回 0，调用方应先 [anchor]。 */

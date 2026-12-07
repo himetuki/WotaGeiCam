@@ -64,6 +64,9 @@ internal class CodecRecorder(
          */
         private const val DEQUEUE_TIMEOUT_US = 2_000L
 
+        /** 音频墙钟相对采样钟的告警阈值（µs）：5 帧 @48k，只诊断、不改 PTS */
+        private const val AUDIO_DRIFT_WARN_US = 100_000L
+
         /**
          * 空闲自适应退避（2026-10-24 性能基线轮 P3）：连续 [DEQUEUE_IDLE_STREAK_BACKOFF] 轮
          * 三通道输出全空时，下一轮 dequeue 超时从 2ms 放宽到本值。
@@ -311,6 +314,8 @@ internal class CodecRecorder(
         var eosDrops = 0
         /** 本段已成功喂进编码器的真实 PCM 字节账（EOS 哨兵/喂码失败不计）：内录静音判读的有效时长来源 */
         var fedBytes = 0L
+        /** 本段是否已打印过漂移告警（只报首次，避免每包刷屏） */
+        var driftWarned = false
         /** 首个真实样本的输出缓冲暂存（等 addTrack+muxer start 后补写；-1=无）及其 BufferInfo 快照 */
         var heldOutIdx = -1
         var heldOffset = 0
@@ -2811,6 +2816,16 @@ internal class CodecRecorder(
         try {
             codec.queueInputBuffer(idx, 0, len, ptsUs, 0)
             ch.lastPtsUs = ptsUs
+            // 漂移只观测、不参与 PTS：样本账仍是唯一时间轴；先观测本包起点，再推进样本数。
+            ch.clock.observeWall(pkt.ptsUs)
+            if (!ch.driftWarned && kotlin.math.abs(ch.clock.driftUs) > AUDIO_DRIFT_WARN_US) {
+                ch.driftWarned = true
+                Log.w(
+                    TAG,
+                    "audio drift ${ch.clock.driftUs}us (wall=${pkt.ptsUs} samplePts=$ptsUs " +
+                        "max=${ch.clock.maxAbsDriftUs}us) — 只观测，不改 PTS"
+                )
+            }
             ch.clock.advance(len)
             ch.fedBytes += len // 有效样本字节账（静音判读的时长来源；入队失败不计）
         } catch (e: IllegalStateException) {

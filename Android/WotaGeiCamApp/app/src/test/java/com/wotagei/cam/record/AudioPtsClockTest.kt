@@ -77,4 +77,32 @@ class AudioPtsClockTest {
         assertTrue(c.anchored)
         assertEquals(100L, c.ptsUs())
     }
+
+    @Test
+    fun `墙钟漂移只观测不改采样PTS`() {
+        val c = AudioPtsClock(48_000, 2)
+        c.anchor(1_000_000L)
+        c.observeWall(1_000_000L)
+        assertEquals(0L, c.driftUs)
+
+        c.advance(4800) // 25ms 样本
+        c.observeWall(1_030_000L) // 墙钟比样本账晚 5ms
+        assertEquals(5_000L, c.driftUs)
+        assertEquals(5_000L, c.maxAbsDriftUs)
+        // 采样账仍是唯一时间轴，观测不推进
+        assertEquals(1_025_000L, c.ptsUs())
+
+        c.observeWall(1_020_000L) // 反向漂移 -5ms，绝对值不变
+        assertEquals(-5_000L, c.driftUs)
+        assertEquals(5_000L, c.maxAbsDriftUs)
+    }
+
+    @Test
+    fun `未锚定时墙钟观测不算漂移`() {
+        val c = AudioPtsClock(48_000, 2)
+        c.observeWall(9_999_999L)
+        assertEquals(0L, c.driftUs)
+        assertEquals(0L, c.maxAbsDriftUs)
+        assertFalse(c.anchored)
+    }
 }
