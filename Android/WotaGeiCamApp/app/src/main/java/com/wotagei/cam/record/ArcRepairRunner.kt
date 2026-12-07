@@ -448,11 +448,12 @@ private class ArcRepairSession(
         dstTotal = plan.dstFrames
         flow = ArcRepairFlow(plan)
         note = "源实测≈${srcFps}fps（真值 ${srcRate.num}/${srcRate.den}，容器标 $containerFps）→ " +
-            "目标 ${dstFps}fps，被抽帧画面已按整像素选择（差分死区 D=$deadband）并入前后帧；不改原片"
+            "目标 ${dstFps}fps，被抽帧只并入后帧（v3）；尾部无后帧合成一枚补帧；不改原片"
         Log.i(
             TAG_ARC,
             "源 ${width}x$height 容器fps=$containerFps 实测fps=$srcFps 实测=${srcRate.num}/${srcRate.den} " +
-                "srcFrames=$srcFrames → dstFps=$dstFps dstFrames=$dstTotal 抽≈${srcFrames - dstTotal} " +
+                "srcFrames=$srcFrames → dstFps=$dstFps 保留=${plan.keptFrames} 尾补=${plan.tailExtra} " +
+                "dstFrames=$dstTotal 抽≈${srcFrames - plan.keptFrames} " +
                 "route=${if (useGpu) "GPU" else "CPU"} deadband=$deadband " +
                 "hintExtractor=$hintExtractor hintRetriever=$hintRetriever hintWritten=$hintWritten"
         )
@@ -831,13 +832,17 @@ private class ArcRepairSession(
         for (op in ops) {
             when (op) {
                 is ArcOp.AccumulateCur -> if (!gl.accumulate(op.fresh)) throw ArcFail(ArcRepairError.GPU)
-                is ArcOp.FoldAccIntoPending -> if (!gl.foldAccIntoPending()) throw ArcFail(ArcRepairError.GPU)
                 is ArcOp.HoldCurAsPending -> if (!gl.holdCurAsPending()) throw ArcFail(ArcRepairError.GPU)
                 is ArcOp.MergeCurAsPending -> if (!gl.mergeCurAsPending(op.useAcc)) throw ArcFail(ArcRepairError.GPU)
                 is ArcOp.EmitPending -> {
                     if (!gl.emitPending(op.ptsUs)) throw ArcFail(ArcRepairError.GPU)
                     countOutput(1)
                     // 编码器输入面缓冲有限，每出一帧抽一次：不抽干可能让下一枚等不到空位
+                    drainEncoder(false)
+                }
+                is ArcOp.EmitAcc -> {
+                    if (!gl.emitAcc(op.ptsUs)) throw ArcFail(ArcRepairError.GPU)
+                    countOutput(1)
                     drainEncoder(false)
                 }
             }
@@ -849,10 +854,6 @@ private class ArcRepairSession(
             when (op) {
                 is ArcOp.AccumulateCur -> {
                     if (op.fresh) copyCurToAcc() else selectInto(accY, accU, accV, curY, curU, curV)
-                }
-                is ArcOp.FoldAccIntoPending -> {
-                    // P' = select(P, acc)：被抽帧的弧段并进**前**保留帧（a=P、b=acc）
-                    selectInto(pendY, pendU, pendV, accY, accU, accV)
                 }
                 is ArcOp.HoldCurAsPending -> copyCurToPending()
                 is ArcOp.MergeCurAsPending -> {
@@ -867,6 +868,11 @@ private class ArcRepairSession(
                     feedEncoder(pendY, pendU, pendV, op.ptsUs)
                     countOutput(1)
                     // 每出一帧抽一次编码器：硬件编码器输入缓冲有限，不抽干可能让下一帧等不到空位
+                    drainEncoder(false)
+                }
+                is ArcOp.EmitAcc -> {
+                    feedEncoder(accY, accU, accV, op.ptsUs)
+                    countOutput(1)
                     drainEncoder(false)
                 }
             }

@@ -33,10 +33,11 @@ class ArcRepairPlanTest {
     }
 
     @Test
-    fun `30到24每5抽1_45帧出36帧`() {
+    fun `30到24每5抽1_45帧保留36_尾部补1共37`() {
         assertEquals(36, ArcRepairPlan.dstFrameCount(45, 30, 24))
-        assertEquals(36, ArcRepairPlan.of(45, 30, 24).dstFrames)
-        assertEquals(36, ArcRepairPlan.of(45, 30, 24).totalFrames)
+        assertEquals(1, ArcRepairPlan.tailFrameCount(45, 30, 24))
+        assertEquals(37, ArcRepairPlan.of(45, 30, 24).dstFrames)
+        assertEquals(37, ArcRepairPlan.of(45, 30, 24).totalFrames)
     }
 
     @Test
@@ -92,7 +93,7 @@ class ArcRepairPlanTest {
     fun `保留集等于输出下标的floor映射_正逆自洽`() {
         for (n in listOf(1, 2, 5, 45, 90, 301)) {
             val plan = ArcRepairPlan.of(n, 30, 24)
-            val keptByMap = (0 until plan.dstFrames).map { j ->
+            val keptByMap = (0 until plan.keptFrames).map { j ->
                 val s = (j.toLong() * 30 / 24).toInt()
                 assertTrue("j=$j 映出的源下标越界（N=$n）", s < n)
                 s
@@ -140,15 +141,21 @@ class ArcRepairPlanTest {
         val ops = mutableListOf<ArcOp>()
         for (s in 0 until 45) ops += flow.onSourceFrame(s)
         ops += flow.onSourceEos()
-        val pts = ops.filterIsInstance<ArcOp.EmitPending>().map { it.ptsUs }
+        val pts = ops.mapNotNull {
+            when (it) {
+                is ArcOp.EmitPending -> it.ptsUs
+                is ArcOp.EmitAcc -> it.ptsUs
+                else -> null
+            }
+        }
         return pts to ops
     }
 
     @Test
-    fun `桥_发出帧数等于计划帧数`() {
+    fun `桥_发出帧数等于计划总帧数_含尾部补帧`() {
         val (pts, _) = feed30to24()
-        assertEquals(ArcRepairPlan.dstFrameCount(45, 30, 24), pts.size)
-        assertEquals(36, pts.size)
+        assertEquals(ArcRepairPlan.of(45, 30, 24).dstFrames, pts.size)
+        assertEquals(37, pts.size)
     }
 
     @Test
@@ -159,15 +166,18 @@ class ArcRepairPlanTest {
     }
 
     @Test
-    fun `桥_滞留帧恰好发出一次且EOS后清零`() {
+    fun `桥_滞留帧恰好发出一次_尾部补帧单独一枚`() {
         val (_, ops) = feed30to24()
         val holds = ops.filterIsInstance<ArcOp.HoldCurAsPending>().size
         val merges = ops.filterIsInstance<ArcOp.MergeCurAsPending>().size
         val emits = ops.filterIsInstance<ArcOp.EmitPending>().size
-        // 首枚保留帧 Hold 一次；其后每枚保留帧经 Merge 升格；Hold+Merge == Emit == 36
+        val tails = ops.filterIsInstance<ArcOp.EmitAcc>().size
+        // 首枚保留帧 Hold 一次；其后每枚保留帧经 Merge 升格；EOS 发 pending 一次 + 尾部补帧一次
         assertEquals(1, holds)
         assertEquals(35, merges)
-        assertEquals(emits, holds + merges)
+        assertEquals(36, emits)
+        assertEquals(1, tails)
+        assertEquals(36, holds + merges)
         // EOS 后状态机清零：再问一次只会得到空指令
         val flow = ArcRepairFlow(ArcRepairPlan.of(45, 30, 24))
         for (s in 0 until 45) flow.onSourceFrame(s)
@@ -176,16 +186,17 @@ class ArcRepairPlanTest {
     }
 
     @Test
-    fun `桥_被抽帧并进前后两保留帧_合并计数对账`() {
+    fun `桥_被抽帧只并后帧_前帧不再吃弧`() {
         val (_, ops) = feed30to24()
-        // 30→24 抽 9 枚，前 8 枚各夹在两保留帧之间 ⇒ 各 1 次 Accumulate(fresh)、1 次 Fold（并前帧）、
-        // 1 次 useAcc 的 Merge（并后帧）；最后一枚（源 44）后面没有保留帧，它的补弧由 EOS 的
-        // Fold 收尾 ⇒ Fold 总数 9、useAcc 的 Merge 只有 8
+        // 30→24 抽 9 枚：前 8 枚各夹在两保留帧之间 ⇒ 各 1 次 Accumulate(fresh)、
+        // 1 次 useAcc 的 Merge（只并后帧）；最后一枚（源 44）后面没有保留帧，
+        // 由 EOS 的 EmitAcc 单独发一枚尾部补帧。v3 不再有 Fold。
         val accs = ops.filterIsInstance<ArcOp.AccumulateCur>()
         assertEquals(9, accs.size)
         assertTrue(accs.all { it.fresh })
-        assertEquals(9, ops.count { it is ArcOp.FoldAccIntoPending })
+        assertEquals(1, ops.count { it is ArcOp.EmitAcc })
         assertEquals(8, ops.count { it is ArcOp.MergeCurAsPending && it.useAcc })
+        assertEquals(1, ops.count { it is ArcOp.EmitAcc })
     }
 
     @Test
@@ -200,14 +211,16 @@ class ArcRepairPlanTest {
     }
 
     @Test
-    fun `桥_EOS尾巴上的被抽帧并进最后一枚保留帧`() {
-        // 30→24/N=45：最后一枚源（44）恰是抽帧位次 ⇒ EOS 指令 = [Fold, Emit(最后一枚的PTS)]
-        // （35 = 已发出的前 35 枚，待发的那枚正是输出第 35 位）
+    fun `桥_EOS尾巴上的被抽帧成为追加补帧`() {
+        // 30→24/N=45：最后一枚源（44）恰是抽帧位次 ⇒ EOS = [Emit 最后一枚保留帧, EmitAcc 尾部补帧]
         val flow = ArcRepairFlow(ArcRepairPlan.of(45, 30, 24))
         for (s in 0 until 45) flow.onSourceFrame(s)
         val tail = flow.onSourceEos()
         assertEquals(
-            listOf<ArcOp>(ArcOp.FoldAccIntoPending, ArcOp.EmitPending(35 * 1_000_000L / 24)),
+            listOf<ArcOp>(
+                ArcOp.EmitPending(35 * 1_000_000L / 24),
+                ArcOp.EmitAcc(36 * 1_000_000L / 24)
+            ),
             tail
         )
     }
@@ -236,7 +249,6 @@ class ArcRepairPlanTest {
                         assertEquals("fresh 口径：acc 空时才 fresh", !hasAcc, op.fresh)
                         hasAcc = true
                     }
-                    is ArcOp.FoldAccIntoPending -> assertTrue("Fold 必伴随未消费的 acc", hasAcc)
                     is ArcOp.HoldCurAsPending -> {
                         assertFalse("Hold 只发生在首滞留", pending)
                         pending = true
@@ -251,13 +263,19 @@ class ArcRepairPlanTest {
                         assertEquals("PTS 与发出序号绑定", emitted.toLong() * 1_000_000L / 24, op.ptsUs)
                         emitted++
                     }
+                    is ArcOp.EmitAcc -> {
+                        assertTrue("尾部补帧必须有 acc", hasAcc)
+                        assertEquals("尾部补帧 PTS 紧接上一输出位", emitted.toLong() * 1_000_000L / 24, op.ptsUs)
+                        hasAcc = false
+                        emitted++
+                    }
                 }
             }
         }
         val tail = flow.onSourceEos()
         assertTrue(tail.any { it is ArcOp.EmitPending })
-        emitted += tail.count { it is ArcOp.EmitPending }
-        assertEquals(ArcRepairPlan.dstFrameCount(45, 30, 24), emitted)
+        emitted += tail.count { it is ArcOp.EmitPending || it is ArcOp.EmitAcc }
+        assertEquals(ArcRepairPlan.of(45, 30, 24).dstFrames, emitted)
     }
 
     // endregion
@@ -340,20 +358,34 @@ class ArcRepairPlanTest {
         var lastPts = -1L
         for (s in 0 until 900) {
             for (op in flow.onSourceFrame(s)) {
-                if (op is ArcOp.EmitPending) {
-                    emitted++
-                    lastPts = op.ptsUs
+                when (op) {
+                    is ArcOp.EmitPending -> {
+                        emitted++
+                        lastPts = op.ptsUs
+                    }
+                    is ArcOp.EmitAcc -> {
+                        emitted++
+                        lastPts = op.ptsUs
+                    }
+                    else -> Unit
                 }
             }
         }
         for (op in flow.onSourceEos()) {
-            if (op is ArcOp.EmitPending) {
-                emitted++
-                lastPts = op.ptsUs
+            when (op) {
+                is ArcOp.EmitPending -> {
+                    emitted++
+                    lastPts = op.ptsUs
+                }
+                is ArcOp.EmitAcc -> {
+                    emitted++
+                    lastPts = op.ptsUs
+                }
+                else -> Unit
             }
         }
-        assertEquals(721, emitted)
-        assertEquals("末帧 PTS = 第 720 位 × 1e6/24", 720 * 1_000_000L / 24, lastPts)
+        assertEquals(plan.dstFrames, emitted)
+        assertEquals("末帧 PTS = 最后一个输出位 × 1e6/24", (plan.dstFrames - 1).toLong() * 1_000_000L / 24, lastPts)
     }
 
     // endregion

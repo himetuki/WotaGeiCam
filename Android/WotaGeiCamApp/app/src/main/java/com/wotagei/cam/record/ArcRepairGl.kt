@@ -248,7 +248,12 @@ internal class ArcRepairGl(
 
     /** 把待发帧画进编码器面（[ptsUs] = 均匀目标帧率步长，微秒） */
     fun emitPending(ptsUs: Long): Boolean = postAndWait(OP_WAIT_MS) {
-        emitOnGl(ptsUs)
+        emitOnGl(ptsUs, pendTex[pendIdx])
+    }
+
+    /** 把尾部补帧（acc）画进编码器面（v3：EOS 无后帧的补偿帧） */
+    fun emitAcc(ptsUs: Long): Boolean = postAndWait(OP_WAIT_MS) {
+        emitOnGl(ptsUs, accTex[accIdx])
     }
 
     // endregion
@@ -591,14 +596,14 @@ internal class ArcRepairGl(
      * 调用方 [ArcRepairRunner.execGpu] 已逐字按 `!emitPending(...) → throw ArcFail(GPU)` 消费返回值，
      * 不必改它。
      */
-    private fun emitOnGl(ptsUs: Long): Boolean {
+    private fun emitOnGl(ptsUs: Long, tex: Int): Boolean {
         if (pass2dProgram == 0 || encoderEglSurface === EGL14.EGL_NO_SURFACE) return false
         if (!makeCurrent(encoderEglSurface)) return false
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
         GLES20.glViewport(0, 0, widthPx, heightPx)
         GLES20.glUseProgram(pass2dProgram)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + ARC_UNIT_A)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, pendTex[pendIdx])
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex)
         if (pass2dUFrame >= 0) GLES20.glUniform1i(pass2dUFrame, ARC_UNIT_A)
         if (pass2dUTexMatrix >= 0) GLES20.glUniformMatrix4fv(pass2dUTexMatrix, 1, false, identityMatrix, 0)
         drawQuad(pass2dAPosition, pass2dATexCoord)

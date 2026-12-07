@@ -155,17 +155,25 @@ internal class ArcMendPass {
     /** 待发帧纹理（emit 路的读取源） */
     fun pendingTex(): Int = pendTex[pendIdx]
 
+    /** 尾部补帧纹理（v3 EOS 无后帧时 emitAcc 的读取源） */
+    fun accTex(): Int = accTex[accIdx]
+
     /** 把待发帧画进**当前已绑定**的目标面（调用方负责 makeCurrent(编码面) + viewport + stamp + swap） */
-    fun drawPending(): Boolean {
+    fun drawPending(): Boolean = drawTex(pendTex[pendIdx], "mendBlit")
+
+    /** 把尾部补帧画进**当前已绑定**的目标面（同上；v3） */
+    fun drawAcc(): Boolean = drawTex(accTex[accIdx], "mendBlitAcc")
+
+    private fun drawTex(tex: Int, where: String): Boolean {
         if (blitProgram == 0) return false
         GLES20.glUseProgram(blitProgram)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + MEND_UNIT_A)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, pendTex[pendIdx])
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex)
         if (blitUFrame >= 0) GLES20.glUniform1i(blitUFrame, MEND_UNIT_A)
         if (blitUTexMatrix >= 0) GLES20.glUniformMatrix4fv(blitUTexMatrix, 1, false, identity, 0)
         drawQuad(blitAPosition, blitATexCoord)
         unbindUnits()
-        return drainGlError("mendBlit") == 0
+        return drainGlError(where) == 0
     }
 
     // endregion

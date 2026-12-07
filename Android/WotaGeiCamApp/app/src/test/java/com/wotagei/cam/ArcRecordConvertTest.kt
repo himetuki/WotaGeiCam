@@ -277,22 +277,39 @@ class ArcRecordConvertTest {
                 for (s in 0 until len) {
                     val keep = rnd.nextBoolean()
                     for (op in flow.onClassification(keep)) {
-                        if (op is ArcOp.EmitPending) {
-                            assertTrue("PTS 严格递增（seed=$seed round=$round）", op.ptsUs > lastPts)
-                            lastPts = op.ptsUs
-                            emitted++
+                        when (op) {
+                            is ArcOp.EmitPending -> {
+                                assertTrue("PTS 严格递增（seed=$seed round=$round）", op.ptsUs > lastPts)
+                                lastPts = op.ptsUs
+                                emitted++
+                            }
+                            is ArcOp.EmitAcc -> {
+                                assertTrue("PTS 严格递增（seed=$seed round=$round）", op.ptsUs > lastPts)
+                                lastPts = op.ptsUs
+                                emitted++
+                            }
+                            else -> Unit
                         }
                     }
                     if (keep) kept++
                 }
+                val tail = if (flow.hasAcc) 1 else 0
                 for (op in flow.onSourceEos()) {
-                    if (op is ArcOp.EmitPending) {
-                        assertTrue("EOS 尾帧 PTS 仍递增", op.ptsUs > lastPts)
-                        lastPts = op.ptsUs
-                        emitted++
+                    when (op) {
+                        is ArcOp.EmitPending -> {
+                            assertTrue("EOS 尾帧 PTS 仍递增", op.ptsUs > lastPts)
+                            lastPts = op.ptsUs
+                            emitted++
+                        }
+                        is ArcOp.EmitAcc -> {
+                            assertTrue("EOS 尾帧 PTS 仍递增", op.ptsUs > lastPts)
+                            lastPts = op.ptsUs
+                            emitted++
+                        }
+                        else -> Unit
                     }
                 }
-                assertEquals("发出数 = 保留数（seed=$seed round=$round）", kept, emitted)
+                assertEquals("发出数 = 保留数 + 尾部补帧（seed=$seed round=$round）", kept + tail, emitted)
             }
         }
     }
@@ -344,12 +361,13 @@ class ArcRecordConvertTest {
         for (n in 0 until 300) {
             val keep = rule.onFrame(ts)
             ts += frame30
-            emits += online.onClassification(keep).count { it is ArcOp.EmitPending }
+            emits += online.onClassification(keep).count { it is ArcOp.EmitPending || it is ArcOp.EmitAcc }
             if (keep) keptSeen++
         }
-        emits += online.onSourceEos().count { it is ArcOp.EmitPending }
-        assertEquals(240.0, emits.toDouble(), 1.0)
-        assertEquals(emits.toDouble(), keptSeen.toDouble(), 1.0)
+        val tail = if (online.hasAcc) 1 else 0
+        emits += online.onSourceEos().count { it is ArcOp.EmitPending || it is ArcOp.EmitAcc }
+        assertEquals(240.0, emits.toDouble(), 2.0)
+        assertEquals(emits.toDouble(), (keptSeen + tail).toDouble(), 0.0)
     }
 
     // endregion

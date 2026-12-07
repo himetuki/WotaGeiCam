@@ -1185,12 +1185,8 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
                     val encoder = encoderEglSurface
                     val mend = arcMendPass
                     if (encoder != null && mend != null && mend.ready && makeCurrent(encoder)) {
-                        // EOS 指令序的折叠步（onSourceEos 契约 = fold?→emit）：滞留帧之后还进过
-                        // 被抽帧（hasAcc）必须先并进 pending 再发，否则停录前最后积累的弧光
-                        // 整段丢在 acc 面里；fold 失败只降级成无补弧发出，不拦 emit（少补弧好过整帧丢失）
-                        if (arcFlow.hasAcc && !mend.foldAccIntoPending()) {
-                            Log.w(TAG_GL, "flush 折叠 acc 失败，退化为无补弧发出")
-                        }
+                        // v3（2026-12-07）：pending 先原样发出；尾部 acc 不再折回前帧，而是作为
+                        // 追加补帧再发一枚。停录最多冲刷 2 帧，绝不把 acc 留在复用面里丢掉。
                         if (mend.drawPending()) {
                             stampEncoderPresentation(encoder)
                             if (swap(encoder)) {
@@ -1198,11 +1194,21 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
                                 synchronized(arcDropsLock) {
                                     arcDrops += idx to arcRule.takeDrops()
                                 }
-                                flushed = 1
+                                flushed++
+                            }
+                        }
+                        if (arcFlow.hasAcc && mend.drawAcc()) {
+                            stampEncoderPresentation(encoder)
+                            if (swap(encoder)) {
+                                val idx = (encoderFrameIndex - 1).coerceAtLeast(0)
+                                synchronized(arcDropsLock) {
+                                    arcDrops += idx to arcRule.takeDrops()
+                                }
+                                flushed++
                             }
                         }
                     }
-                    arcFlow.onSourceEos()   // 滞留已出，状态机归零；此后到 stop 的来帧自然弃置
+                    arcFlow.onSourceEos()   // 尾部已出，状态机归零；此后到 stop 的来帧自然弃置
                 }
             } finally {
                 latch.countDown()
@@ -2109,16 +2115,16 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
         for (op in arcFlow.onClassification(keep)) {
             val ok = when (op) {
                 is ArcOp.AccumulateCur -> mend.accumulate(op.fresh)
-                is ArcOp.FoldAccIntoPending -> mend.foldAccIntoPending()
                 is ArcOp.HoldCurAsPending -> mend.holdCurAsPending()
                 is ArcOp.MergeCurAsPending -> mend.mergeCurAsPending(op.useAcc)
-                is ArcOp.EmitPending -> emitMended(encoder, mend)
+                is ArcOp.EmitPending -> emitMended(encoder, mend, fromAcc = false)
+                is ArcOp.EmitAcc -> emitMended(encoder, mend, fromAcc = true)
             }
             if (!ok) {
                 degradeArcConvert("补弧 GL 指令失败")
                 return true
             }
-            if (op is ArcOp.EmitPending) {
+            if (op is ArcOp.EmitPending || op is ArcOp.EmitAcc) {
                 // 刚发出的输出位次 = 自增前的帧序号；伴随丢弃数在保留判定时已累计。
                 // 帧号夹下界：frameRate=0 直注时 stamp 不推进序号，裸 -1 会写负位次
                 synchronized(arcDropsLock) {
@@ -2129,10 +2135,10 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
         return false
     }
 
-    /** 待发帧 → 编码器面（视口/均匀 PTS/swap 与 [drawEncoderPass] 同一口径；帧序号只在 emit 推进） */
-    private fun emitMended(encoder: EGLSurface, mend: ArcMendPass): Boolean {
+    /** 待发帧/尾部补帧 → 编码器面（视口/均匀 PTS/swap 与 [drawEncoderPass] 同一口径；帧序号只在 emit 推进） */
+    private fun emitMended(encoder: EGLSurface, mend: ArcMendPass, fromAcc: Boolean): Boolean {
         GLES20.glViewport(0, 0, encoderWidth, encoderHeight)
-        if (!mend.drawPending()) return false
+        if (!if (fromAcc) mend.drawAcc() else mend.drawPending()) return false
         stampEncoderPresentation(encoder)
         if (!swap(encoder)) {
             dropEncoderSurface()

@@ -132,7 +132,7 @@ class ArcConvertGuardTest {
     }
 
     @Test
-    fun `MEND 返回极性取反与 flush 折叠步在位`() {
+    fun `MEND 返回极性取反与 flush 尾补步在位`() {
         // 与上条同理锁函数体：整文件 contains 会被 drawEncoderMended 的声明/KDoc 自身满足，
         // 锁住 drawFrame 体内才测得出调用点的极性
         val engine = maskedMain("camera/GlRenderEngine.kt")
@@ -158,8 +158,16 @@ class ArcConvertGuardTest {
         )
         val flushBody = KotlinSourceScan.flatten(KotlinSourceScan.bodyOf(engine, "flushArcPending"))
         assertTrue(
-            "flushArcPending 发 pending 前必须先折叠 acc（onSourceEos 契约 = fold?→emit；漏 fold " +
-                "= 停录前最后积累的补弧光整段丢在 acc 面）",
+            "flushArcPending 必须先发 pending，再把尾部 acc 作为独立补帧发出（v3 next-only；" +
+                "不准再折进前帧，也不准把 acc 留在复用面里丢掉）",
+            flushBody.contains("mend.drawPending()") && flushBody.contains("mend.drawAcc()")
+        )
+        assertTrue(
+            "flush 必须只在 hasAcc 时追加尾帧，避免无补弧时多发一帧",
+            flushBody.contains("arcFlow.hasAcc")
+        )
+        assertFalse(
+            "v3 已删除 foldAccIntoPending，flush 不许再调用旧折叠步",
             flushBody.contains("foldAccIntoPending()")
         )
     }

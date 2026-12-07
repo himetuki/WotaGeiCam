@@ -9,15 +9,24 @@ import com.wotagei.cam.core.ArcMergeDeadband
  * （NTSC 案：抽帧点 {4,9,…} → {5,10,…}），把 25.4 整成 25 会误判"无需抽帧"；整数源
  * （den=1）走旧 Int 签名委托，逐点行为零变化（有独立 oracle 扫描钉住）。
  *
- * v2 口径（用户 2026-10-03 定版，本文件是它的唯一真源；v1 的"插帧"被判定为方向性错误废弃）：
+ * v3 口径（2026-12-07 用户定版，本文件是唯一真源）：
+ * - 被抽帧只并进**后**一枚保留帧，不再并进前保留帧；抽 1 帧补 1 次，避免同一帧在前后两帧
+ *   重复出现；
+ * - 尾部无“后帧”的被抽帧，合成成一枚**追加输出帧**（不是丢，也不是“一整秒”），输出时长
+ *   最多增加 1/dstFps；
+ * - 30→24/25 的补弧方式由调用方选 **MEND 选择式** 或 **Max 变亮**；本文件的流式状态机只
+ *   负责“哪一帧带 acc、何时发”，像素合成在 [ArcRepairMerge]/GL 路；
+ * - 合成弧层（L3/L5）的 Screen 是另一条透明高光链路，不在这里。
+ * - 旧 v2 的“前后两帧都并”口径作废；旧整数源逐点恒等只对 `dstFrameCount`（保留帧数）成立，
+ *   总输出帧数见 [ArcRepairPlan.dstFrames]（含尾部补帧）。
+ *
+ * 历史 v2 背景（保留作对照）：
  * - 强制 24/25fps 在无固定档设备上传感器实际跑更高帧率（如 30），素材里**多出**的帧要**抽掉**，
  *   输出只含保留帧——**绝不插帧**：抽帧再插帧帧数绕回原点，且混合帧会把运动中的光弧拆成
  *   两道半亮重影，原帧/混合帧逐帧交替正是用户看到的"来回闪动"；
  * - 保留集 = { ⌊j·srcFps/dstFps⌋ : j }（对 30→24 即"每 5 帧抽 1"，抽帧点分布均匀不扎堆）；
- * - 光弧是**加性亮度**（光轨在长曝光里叠出来的亮线），被抽帧的画面用**整像素选择 + 差分
- *   死区**并入它前后两枚保留帧：`Δluma = luma(被抽帧) − luma(保留帧)`，`Δluma > D` 时整颗
- *   像素取被抽帧，否则保持保留帧。被抽帧独有的弧段在两邻帧上重现，弧在抽帧点上不断裂；
- *   D 默认 12（0..32 可调），是差分死区而非绝对亮度阈值，相同亮度的地面/受光不叠加。
+ * - 被抽帧的画面用**整像素选择 + 差分死区**并入**后**保留帧：`Δluma = luma(被抽帧) −
+ *   luma(保留帧)`，`Δluma > D` 时整颗像素取被抽帧，否则保持保留帧；
  * - **不造色（2026-10-17 缺陷修复）**：CPU 路（本文件的 [ArcRepairMerge.selectInPlace]）按
  *   4:2:0 的 2×2 块整体决策，命中则 4Y+U+V 整块取自被抽帧、否则整块保持保留帧；GPU 路
  *   （`Shaders.ARC_MERGE_FS`）按 RGB 整像素同一规则选择。两路**同口径**，输出每个像素
@@ -32,11 +41,11 @@ import com.wotagei.cam.core.ArcMergeDeadband
  *   16..235、HD 常 BT.709），GPU 用 SurfaceTexture 解码后的 full-range RGB 再按 BT.601 权重
  *   算 luma。中性内容 `ΔGPU ≈ 1.164 × ΔY`，同一 D 在两条路上的**有效门槛约差 1.16 倍**；
  *   彩色内容还叠加矩阵差异。统一量纲要动解码路径，本轮保持近似并在真机验收里观察。
- * - **已知边界**：① 片头首枚保留帧之前的被抽帧无"前帧"可并，直接弃；② 尾部被抽帧只并入
- *   前邻帧（EOS 折叠）；③ 旧取大对非弧场景抬高亮度底、运动亮物出双影的问题由死区收敛，
+ * - **已知边界**：① 片头首枚保留帧之前的被抽帧无"前帧"可并，直接弃；② 尾部被抽帧无后帧，
+ *   合成成一枚追加输出帧（最多 +1 帧）；③ 旧取大对非弧场景抬高亮度底、运动亮物出双影的问题由死区收敛，
  *   但高光运动物仍可能整像素过门——真机像素验证待做。
- * - 输出 PTS 取**均匀目标帧率步长**（第 j 帧 = j/ dstFps），容器是真 24/25fps；输出时长
- *   = 保留帧数/dstFps = ⌈N·D/S⌉/D ≈ N/S = 源时长，音频直拷同步不受影响。
+ * - 输出 PTS 取**均匀目标帧率步长**（第 j 帧 = j/ dstFps），容器是真 24/25fps；保留帧输出时长
+ *   = keptFrames/dstFps ≈ N/S = 源时长；尾部补帧会再 +1/dstFps，音频直拷，不随视频拉长。
  *
  * 抽帧节奏（保留集推导）是"计划"；被抽帧怎么分桶进前后帧是"行为"——两者由 [ArcRepairFlow]
  * 这座桥缝合（AGENTS 铁律：配置类纯函数必须配桥函数并测桥本身，否则删掉运行时判断分支测试仍绿）。
@@ -48,8 +57,14 @@ data class ArcRepairPlan(
     val srcFrames: Int
 ) {
 
-    /** 输出（保留）帧数，进度换算与引擎循环都用它 */
-    val dstFrames: Int = ArcRepairPlan.dstFrameCount(srcFrames, srcNum, srcDen, dstFps)
+    /** 保留帧数（不含尾部补帧）；旧整数口径的恒等只对这张表成立 */
+    val keptFrames: Int = ArcRepairPlan.dstFrameCount(srcFrames, srcNum, srcDen, dstFps)
+
+    /** 尾部补帧数：源最后一帧被抽掉时，追加 1 枚；否则 0 */
+    val tailExtra: Int = ArcRepairPlan.tailFrameCount(srcFrames, srcNum, srcDen, dstFps)
+
+    /** 总输出帧数 = 保留帧 + 尾部补帧（引擎进度/编码器计数用这个） */
+    val dstFrames: Int = keptFrames + tailExtra
 
     /** 总输出帧数（= [dstFrames]） */
     val totalFrames: Int get() = dstFrames
@@ -74,6 +89,20 @@ data class ArcRepairPlan(
         /** 旧整数签名（v2 口径，只作兼容外壳）：整数源零变化，见有理数版同目标档逐点扫描 */
         fun dstFrameCount(srcFrames: Int, srcFps: Int, dstFps: Int): Int =
             dstFrameCount(srcFrames, srcFps.toLong(), 1L, dstFps)
+
+        /**
+         * 尾部补帧数：只有“源比目标快且最后一枚源帧被抽掉”才 +1。
+         * 这是 v3 的“尾部无后帧不丢”口径；不改变 [dstFrameCount]（保留帧数）的旧恒等式。
+         */
+        fun tailFrameCount(srcFrames: Int, srcNum: Long, srcDen: Long, dstFps: Int): Int {
+            if (srcFrames <= 0 || srcNum <= 0L || srcDen <= 0L || dstFps <= 0) return 0
+            if (srcNum <= dstFps.toLong() * srcDen) return 0
+            return if (isKept(srcFrames - 1, srcNum, srcDen, dstFps)) 0 else 1
+        }
+
+        /** 旧整数签名（v3 尾部口径）：整数源零变化 */
+        fun tailFrameCount(srcFrames: Int, srcFps: Int, dstFps: Int): Int =
+            tailFrameCount(srcFrames, srcFps.toLong(), 1L, dstFps)
 
         /** 由源帧数与两档帧率（有理数源帧率）造计划；负值帧数按 0 处理（后台线程不许因越界输入崩） */
         fun of(srcFrames: Int, srcNum: Long, srcDen: Long, dstFps: Int): ArcRepairPlan =
@@ -192,9 +221,6 @@ sealed interface ArcOp {
      */
     data class AccumulateCur(val fresh: Boolean) : ArcOp
 
-    /** pending = select(pending, acc)：累积补弧并进**前**保留帧 */
-    data object FoldAccIntoPending : ArcOp
-
     /** pending = cur：首枚保留帧直接滞留待发 */
     data object HoldCurAsPending : ArcOp
 
@@ -206,14 +232,18 @@ sealed interface ArcOp {
 
     /** 把待发帧写进编码器（[ptsUs] = 均匀目标帧率步长的时间戳，微秒） */
     data class EmitPending(val ptsUs: Long) : ArcOp
+
+    /** 尾部补帧：把 acc（尾部被抽帧的合成）直接写进编码器；不占用 pending */
+    data class EmitAcc(val ptsUs: Long) : ArcOp
 }
 
 /**
  * 抽帧计划的**流式执行桥**（AGENTS：配置纯函数必须配桥并测桥）。
  *
  * 解码按源顺序逐帧到来，引擎每帧问一次 [onSourceFrame]、收尾问一次 [onSourceEos]，拿到的
- * 指令序列保证：保留帧恰好发一次、被抽帧只经 acc 并入其前后两枚保留帧、EOS 时尾巴上的
- * 被抽帧并进最后一枚保留帧。一帧滞留（pending）+ 一个累积面（acc）就是全部状态。
+ * 指令序列保证：保留帧恰好发一次；被抽帧只经 acc 并入**后**一枚保留帧；EOS 时先把最后一枚
+ * 保留帧发出，再把尾部 acc 作为**追加补帧**发出（v3，2026-12-07）。一帧滞留（pending）+ 一个
+ * 累积面（acc）就是全部状态。
  *
  * 两个入口同一台机器：
  * - [onSourceFrame]（离线路）：保留与否由 [ArcRepairPlan.isKept] 按计划判；
@@ -254,7 +284,7 @@ class ArcRepairFlow private constructor(
 
     fun onClassification(kept: Boolean): List<ArcOp> {
         if (!kept) {
-            // 首枚保留帧之前的被抽帧没有"前帧"可并，直接弃（片头黑场语义不受损）
+            // 首枚保留帧之前的被抽帧没有"后帧"可并，直接弃（片头黑场语义不受损）
             if (!hasPending) return emptyList()
             val fresh = !hasAcc
             hasAcc = true
@@ -264,24 +294,26 @@ class ArcRepairFlow private constructor(
             hasPending = true
             return listOf(ArcOp.HoldCurAsPending)
         }
-        val ops = buildList {
-            if (hasAcc) add(ArcOp.FoldAccIntoPending)
-            add(ArcOp.EmitPending(keptCount.toLong() * 1_000_000L / dstFps))
-            add(ArcOp.MergeCurAsPending(hasAcc))
-        }
+        val ops = ArrayList<ArcOp>(2)
+        // v3 next-only：先把上一枚 pending 原样发出（不吃 acc），再把 acc 并进当前保留帧。
+        ops += ArcOp.EmitPending(keptCount.toLong() * 1_000_000L / dstFps)
+        // 当前保留帧 + 自上一保留帧以来的被抽帧；acc 只进后帧，不再回头改已发帧
+        ops += ArcOp.MergeCurAsPending(hasAcc)
         keptCount++
         hasAcc = false
         return ops
     }
 
-    /** 解码 EOS：尾巴上的累积补弧并进最后一枚待发帧后发出 */
+    /** 解码 EOS：先发最后一枚保留帧；尾部有 acc 则作为追加补帧发出（v3） */
     fun onSourceEos(): List<ArcOp> {
         if (!hasPending) return emptyList()
-        val ops = buildList {
-            if (hasAcc) add(ArcOp.FoldAccIntoPending)
-            add(ArcOp.EmitPending(keptCount.toLong() * 1_000_000L / dstFps))
-        }
+        val ops = ArrayList<ArcOp>(2)
+        ops += ArcOp.EmitPending(keptCount.toLong() * 1_000_000L / dstFps)
         keptCount++
+        if (hasAcc) {
+            ops += ArcOp.EmitAcc(keptCount.toLong() * 1_000_000L / dstFps)
+            keptCount++
+        }
         hasAcc = false
         hasPending = false
         return ops
