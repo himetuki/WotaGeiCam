@@ -436,7 +436,22 @@ fun PlayerScreen(
     // 只有本片在跑时才把入口标成"在忙"、把进度画到本片上；别的片在跑时入口仍可点，点了给忙提示
     val arcRun = arcState.runningFor(arcSourceUri)
     val prefs = remember(app) { WotaSettings.of(app) }
+    // 实验功能总门（plan36 §11.3）：30→24/25 补弧导出属于实验项，关闭时连入口都不显示。
+    // 设置页返回本页不一定重组，ON_RESUME 时递增 epoch 强制重读一次持久值。
+    var settingsEpoch by remember { mutableIntStateOf(0) }
+    val settingsLifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(settingsLifecycle) {
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) settingsEpoch++
+        }
+        settingsLifecycle.addObserver(obs)
+        onDispose { settingsLifecycle.removeObserver(obs) }
+    }
+    val experimentalOn = remember(settingsEpoch, prefs) {
+        WotaSettings.advanced(prefs) && WotaSettings.experimental(prefs)
+    }
     var arcMenu by remember { mutableStateOf(false) }
+    LaunchedEffect(experimentalOn) { if (!experimentalOn) arcMenu = false }
     var arcAnchor by remember { mutableStateOf(androidx.compose.ui.unit.IntRect.Zero) }
     // 抽帧目标帧率：产品口径 = 强制档两枚（24/25），默认 24；源实测帧率由管线自己量（容器会撒谎）
     var arcDstFps by remember { mutableIntStateOf(WotaTiers.REQUIRED_FPS.min()) }
@@ -852,12 +867,14 @@ fun PlayerScreen(
                             // 二选一（GPU/CPU）起后台任务。进行中亮 accent，给一个"在忙"的静态记号，
                             // 与顶栏收藏/删除的选中语义同一套（不是小字色，不受 accent 对比度约束）。
                             // BarIconSlot 不收 modifier，套一层 Box 只为挂 pillAnchor 量锚点。
-                            Box(Modifier.pillAnchor { arcAnchor = it }) {
-                                BarIconSlot(
-                                    Icons.Outlined.AutoFixHigh,
-                                    stringResource(R.string.player_arc_repair),
-                                    accent = arcRun != null
-                                ) { arcMenu = !arcMenu }
+                            if (experimentalOn) {
+                                Box(Modifier.pillAnchor { arcAnchor = it }) {
+                                    BarIconSlot(
+                                        Icons.Outlined.AutoFixHigh,
+                                        stringResource(R.string.player_arc_repair),
+                                        accent = arcRun != null
+                                    ) { arcMenu = !arcMenu }
+                                }
                             }
                             // 掐头去尾导出入口（2026-10-04 方向 3）：区间=A/B 标记。导出中亮 accent，
                             // 与光弧的"在忙"记号同一套语义；面板只承担确认与进度，设点仍走 A/B
@@ -1068,7 +1085,7 @@ fun PlayerScreen(
                 )
             }
 
-            if (controlsVisible && arcMenu) {
+            if (controlsVisible && arcMenu && experimentalOn) {
                 ArcRepairPopup(
                     anchor = arcAnchor,
                     dstFps = arcDstFps,
