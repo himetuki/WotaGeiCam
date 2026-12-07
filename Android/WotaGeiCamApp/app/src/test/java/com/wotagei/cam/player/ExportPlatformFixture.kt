@@ -231,9 +231,10 @@ internal class ExportPlatformFixture(classes: File, parent: ClassLoader, realGl:
         val mode = type("com.wotagei.cam.record.ArcMergeMode")
             .getMethod("valueOf", String::class.java)
             .invoke(null, "SELECT")
-        return type("com.wotagei.cam.record.ArcRepairSession").declaredConstructors.single { it.parameterCount == 10 }
+        return type("com.wotagei.cam.record.ArcRepairSession").declaredConstructors.single { it.parameterCount == 11 }
             .apply { isAccessible = true }
-            .newInstance(new("android.content.Context"), uri, true, 24, 0, mode, 0, 0L, onProgress, { false })
+            // l5Target 在 dstFps 之后、deadband 之前；MEND 夹具传 null
+            .newInstance(new("android.content.Context"), uri, true, 24, null, 0, mode, 0, 0L, onProgress, { false })
             .also { set(it, "arcGl", gl) }
     }
     /**

@@ -19,7 +19,9 @@ internal data class ArcRepairRequest(
     val sourceUri: String,
     val sourceName: String,
     val useGpu: Boolean,
-    val dstFps: Int
+    val dstFps: Int,
+    /** 非 null = L5 合成弧帧导出；此时 dstFps 只作文档/容器视图，PTS 走精确有理数 */
+    val l5Target: L5ExportTarget? = null
 )
 
 /**
@@ -79,9 +81,10 @@ internal class ArcRepairTasks(
         sourceName: String,
         useGpu: Boolean,
         dstFps: Int,
+        l5Target: L5ExportTarget? = null,
         launch: (ArcRepairRequest) -> Long?
     ): Boolean {
-        val request = ArcRepairRequest(nextId.incrementAndGet(), sourceUri, sourceName, useGpu, dstFps)
+        val request = ArcRepairRequest(nextId.incrementAndGet(), sourceUri, sourceName, useGpu, dstFps, l5Target)
         while (true) {
             val previous = mutableState.value
             if (previous.running != null) return false

@@ -44,9 +44,10 @@ class ArcRepairHost(app: Application) : AndroidViewModel(app) {
         useGpu: Boolean,
         dstFps: Int,
         capOffsetMs: Int = 0,
-        mergeMode: ArcMergeMode = ArcMergeMode.SELECT
+        mergeMode: ArcMergeMode = ArcMergeMode.SELECT,
+        l5Target: com.wotagei.cam.record.L5ExportTarget? = null
     ): Boolean =
-        tasks.start(clip.uri.toString(), clip.name, useGpu, dstFps) { request ->
+        tasks.start(clip.uri.toString(), clip.name, useGpu, dstFps, l5Target) { request ->
             runner.start(
                 srcUri = clip.uri,
                 useGpu = useGpu,
@@ -55,6 +56,7 @@ class ArcRepairHost(app: Application) : AndroidViewModel(app) {
                 deadband = ArcMergeDeadband.deadband,
                 mergeMode = mergeMode,
                 capOffsetMs = capOffsetMs,
+                l5Target = l5Target,
                 onProgress = { tasks.progress(request, it) },
                 onResult = { tasks.finish(request, it) }
             )

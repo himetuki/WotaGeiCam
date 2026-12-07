@@ -108,6 +108,7 @@ class ArcRepairRunner(private val ctx: Context) {
         deadband: Int = ArcMergeDeadband.deadband,
         mergeMode: ArcMergeMode = ArcMergeMode.SELECT,
         capOffsetMs: Int = 0,
+        l5Target: L5ExportTarget? = null,
         onProgress: (Float) -> Unit = {},
         onResult: (ArcRepairResult) -> Unit = {}
     ): Long? {
@@ -129,8 +130,9 @@ class ArcRepairRunner(private val ctx: Context) {
                 ArcRepairSession(
                     ctx = ctx,
                     src = srcUri,
-                    useGpu = useGpu,
+                    useGpu = useGpu && l5Target == null,
                     dstFps = dstFps,
+                    l5Target = l5Target,
                     deadband = mergeMode.effectiveDeadband(ArcMergeDeadband.clamp(deadband)),
                     mergeMode = mergeMode,
                     capOffsetMs = capOffsetMs,
@@ -205,6 +207,8 @@ private class ArcRepairSession(
     private val src: Uri,
     private val useGpu: Boolean,
     private val dstFps: Int,
+    /** 非 null = L5 合成弧帧导出：只走 CPU 合成，目标帧率用精确有理数 */
+    private val l5Target: L5ExportTarget?,
     private val deadband: Int,
     private val mergeMode: ArcMergeMode,
     /** 播放页缓存的同步偏移（ms，正=内录晚）；只作用于双音轨第 2 条，单音轨恒 0 */
@@ -312,6 +316,10 @@ private class ArcRepairSession(
 
     /** 抽帧计划与它的流式桥（open() 里建，主循环逐帧问指令） */
     private lateinit var flow: ArcRepairFlow
+
+    /** L5 模式才非 null：位次规划与流式合成状态机 */
+    private var l5Plan: OutputConformPlan? = null
+    private var l5Flow: L5ConformFlow? = null
 
     // --- 复用件（音频 lane 的 bufInfo/缓冲在 lane 自带，多轨不共用）
     private val vBufInfo = MediaCodec.BufferInfo()
@@ -442,25 +450,49 @@ private class ArcRepairSession(
         // （旧预扫吃视频首样本 PTS，拷贝吃首帧显示 PTS）。统一在 muxer.start 之前、
         // decodePtsBase 已确定时跑一次，见 startMuxerIfReady。
         if (dstFps <= 0) throw ArcFail(ArcRepairError.SOURCE)
-        if (srcRate.atMostInt(dstFps)) throw ArcFail(ArcRepairError.NO_NEED)
         // 源时长已知：准备期截止扩成正式任务截止（主循环与收尾共用这一枚绝对时刻）
         deadlineMs = taskStartedAtMs +
             (if (durationMs > 0) durationMs * DEADLINE_FACTOR else DEADLINE_EXTRA_MS) + DEADLINE_EXTRA_MS
         checkAbort()
-        val plan = ArcRepairPlan.of(srcFrames, srcRate.num, srcRate.den, dstFps)
-        if (plan.dstFrames <= 0) throw ArcFail(ArcRepairError.SOURCE)
-        dstTotal = plan.dstFrames
-        flow = ArcRepairFlow(plan)
-        note = "源实测≈${srcFps}fps（真值 ${srcRate.num}/${srcRate.den}，容器标 $containerFps）→ " +
-            "目标 ${dstFps}fps，被抽帧只并入后帧（v3）；尾部无后帧合成一枚补帧；不改原片"
-        Log.i(
-            TAG_ARC,
-            "源 ${width}x$height 容器fps=$containerFps 实测fps=$srcFps 实测=${srcRate.num}/${srcRate.den} " +
-                "srcFrames=$srcFrames → dstFps=$dstFps 保留=${plan.keptFrames} 尾补=${plan.tailExtra} " +
-                "dstFrames=$dstTotal 抽≈${srcFrames - plan.keptFrames} " +
-                "route=${if (useGpu) "GPU" else "CPU"} merge=${mergeMode.name} deadband=$deadband " +
-                "hintExtractor=$hintExtractor hintRetriever=$hintRetriever hintWritten=$hintWritten"
-        )
+        val l5Spec = l5Target
+        if (l5Spec != null) {
+            val p = OutputConformPlan.of(
+                srcFrames,
+                srcRate.num.toInt(),
+                srcRate.den.toInt(),
+                l5Spec.num,
+                l5Spec.den
+            )
+            if (!p.applicable) throw ArcFail(ArcRepairError.NO_NEED)
+            l5Plan = p
+            l5Flow = L5ConformFlow(p)
+            dstTotal = p.targetFrames
+            note = "源实测≈${srcFps}fps（真值 ${srcRate.num}/${srcRate.den}）→ " +
+                "L5 ${l5Spec.label}fps，合成 ${p.syntheticFrames} 帧（含合成弧帧）；背景拷贝 + 过阈高光"
+            Log.i(
+                TAG_ARC,
+                "源 ${width}x$height 容器fps=$containerFps 实测fps=$srcFps 实测=${srcRate.num}/${srcRate.den} " +
+                    "srcFrames=$srcFrames → L5=${l5Spec.label} 目标位=${p.targetFrames} " +
+                    "合成=${p.syntheticFrames} 模式=CPU(强制) " +
+                    "hintExtractor=$hintExtractor hintRetriever=$hintRetriever hintWritten=$hintWritten"
+            )
+        } else {
+            if (srcRate.atMostInt(dstFps)) throw ArcFail(ArcRepairError.NO_NEED)
+            val plan = ArcRepairPlan.of(srcFrames, srcRate.num, srcRate.den, dstFps)
+            if (plan.dstFrames <= 0) throw ArcFail(ArcRepairError.SOURCE)
+            dstTotal = plan.dstFrames
+            flow = ArcRepairFlow(plan)
+            note = "源实测≈${srcFps}fps（真值 ${srcRate.num}/${srcRate.den}，容器标 $containerFps）→ " +
+                "目标 ${dstFps}fps，被抽帧只并入后帧（v3）；尾部无后帧合成一枚补帧；不改原片"
+            Log.i(
+                TAG_ARC,
+                "源 ${width}x$height 容器fps=$containerFps 实测fps=$srcFps 实测=${srcRate.num}/${srcRate.den} " +
+                    "srcFrames=$srcFrames → dstFps=$dstFps 保留=${plan.keptFrames} 尾补=${plan.tailExtra} " +
+                    "dstFrames=$dstTotal 抽≈${srcFrames - plan.keptFrames} " +
+                    "route=${if (useGpu) "GPU" else "CPU"} merge=${mergeMode.name} deadband=$deadband " +
+                    "hintExtractor=$hintExtractor hintRetriever=$hintRetriever hintWritten=$hintWritten"
+            )
+        }
 
         // 音频直拷**双轨化**：源里全部 audio/ 轨各建一条 lane（录制端双 AAC = track1 环境麦克、
         // track2 内录 AudioPlaybackCapture）。单轨时代 findTrack 命中即返回，内录轨被整体丢掉
@@ -472,7 +504,12 @@ private class ArcRepairSession(
         // 输出与封装。成片名带抽帧前缀（"30fto24f_"，源=实测帧率）：名字上可辨本片被抽过帧
         val st = VideoStore(ctx)
         store = st
-        val pending = st.createPending(0, namePrefix = ArcRateProbe.convertNamePrefix(srcFps, dstFps))
+        val outputPrefix = if (l5Spec != null) {
+            L5ExportSpec.of(src.lastPathSegment ?: "L5", l5Spec).outputName.removeSuffix(".mp4")
+        } else {
+            ArcRateProbe.convertNamePrefix(srcFps, dstFps)
+        }
+        val pending = st.createPending(0, namePrefix = outputPrefix)
             ?: throw ArcFail(RecordError.NO_OUTPUT)
         val sk = OutputSink.Pending(pending)
         sink = sk
@@ -719,8 +756,18 @@ private class ArcRepairSession(
                         }
                         if (eos) {
                             // 解码 EOS：先把尾巴上的滞留帧/补弧按计划发出（末帧也必须是保留帧），
-                            // 再交棒给编码器 EOS
-                            if (useGpu) execGpu(flow.onSourceEos()) else execCpu(flow.onSourceEos())
+                            // 再交棒给编码器 EOS。L5 的挂起合成位也在这里结清。
+                            val l5 = l5Flow
+                            if (l5 != null) {
+                                execL5(l5.onEos())
+                                runCatching { l5.assertConsumed() }.onFailure {
+                                    Log.w(TAG_ARC, "L5 源帧数/挂起位收尾不一致：${it.message}")
+                                }
+                            } else if (useGpu) {
+                                execGpu(flow.onSourceEos())
+                            } else {
+                                execCpu(flow.onSourceEos())
+                            }
                             decOutDone = true
                         }
                     }
@@ -822,7 +869,12 @@ private class ArcRepairSession(
                     throw ArcFail(ArcRepairError.CPU_YUV)
                 }
                 readPlanes(image, curY, curU, curV)
-                execCpu(flow.onSourceFrame(srcIndex))
+                val l5 = l5Flow
+                if (l5 != null) {
+                    execL5(l5.onSource(srcIndex, Yuv420Frame(width, height, curY, curU, curV)))
+                } else {
+                    execCpu(flow.onSourceFrame(srcIndex))
+                }
             } finally {
                 image.close()
                 runCatching { dec.releaseOutputBuffer(idx, false) }
@@ -880,6 +932,15 @@ private class ArcRepairSession(
                     drainEncoder(false)
                 }
             }
+        }
+    }
+
+    /** L5：流式状态机已经算好合成帧，这里只负责按目标 PTS 喂编码器（与 MEND 同一套排空纪律） */
+    private fun execL5(frames: List<L5ReadyFrame>) {
+        for (f in frames) {
+            feedEncoder(f.frame.y, f.frame.u, f.frame.v, f.ptsUs)
+            countOutput(1)
+            drainEncoder(false)
         }
     }
 

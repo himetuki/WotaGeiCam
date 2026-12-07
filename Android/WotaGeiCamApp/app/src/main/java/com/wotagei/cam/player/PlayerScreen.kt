@@ -1113,6 +1113,21 @@ fun PlayerScreen(
                             )
                         if (!accepted) banner = R.string.player_arc_busy
                     },
+                    onPickL5 = { target ->
+                        arcMenu = false
+                        // L5 只走 CPU 合成（GPU 合成面尚未接）；容器 fps 用 24，
+                        // 真实 PTS 由 OutputConformPlan 的 24.000/23.976 精确有理数决定。
+                        val accepted = arcState.running == null &&
+                            arcHost.start(
+                                clip,
+                                useGpu = false,
+                                dstFps = 24,
+                                capOffsetMs = syncedOffsetMs?.toInt() ?: 0,
+                                mergeMode = arcMergeMode,
+                                l5Target = target
+                            )
+                        if (!accepted) banner = R.string.player_arc_busy
+                    },
                     // 取消按 (来源 URI, 代数) 落到宿主：只撤销本片这一轮，旧代数的迟到取消无效
                     onCancel = { arcRun?.let { arcHost.cancel(it.request) } },
                     onDismiss = { arcMenu = false }
@@ -2009,10 +2024,12 @@ private fun ArcRepairPopup(
     onPickFps: (Int) -> Unit,
     onPickMode: (ArcMergeMode) -> Unit,
     onPick: (Boolean) -> Unit,
+    onPickL5: (com.wotagei.cam.record.L5ExportTarget) -> Unit,
     onCancel: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val deadband by params.arcMergeDeadband.collectAsState()
+    var l5Choice by remember { mutableStateOf(com.wotagei.cam.record.L5ExportTarget.AT_24) }
     WotaPillPopup(anchor, onDismiss, title = stringResource(R.string.player_arc_repair)) {
         Column(
             // 内容定宽（紧凑化）：宽度 = max(200dp 下限, 最宽子项)。IntrinsicSize.Min 让
@@ -2159,6 +2176,55 @@ private fun ArcRepairPopup(
                     )
                 }
             }
+            // L5 合成弧帧导出（实验）：与上面 30→24/25 抽帧修复是两条链路。
+            // 目标只允许 24.000 / 23.976；只走 CPU 合成，输出文件名带“含合成弧帧”。
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp)
+                    .height(1.dp)
+                    .background(WotaColor.outline)
+            )
+            Text(
+                stringResource(R.string.player_l5_title),
+                style = MaterialTheme.typography.labelSmall,
+                color = WotaTextDim,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+            )
+            Row(
+                Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                com.wotagei.cam.record.L5ExportTarget.ALL.forEach { target ->
+                    Text(
+                        text = (if (target == l5Choice) "✓ " else "") + target.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (target == l5Choice) WotaAccent else WotaText,
+                        modifier = Modifier
+                            .clickable { l5Choice = target }
+                            .padding(vertical = 3.dp)
+                    )
+                }
+            }
+            OutlinedButton(
+                onClick = { onPickL5(l5Choice) },
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = WotaText),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    stringResource(R.string.player_l5_export, l5Choice.label),
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+            Text(
+                stringResource(R.string.player_l5_note),
+                style = MaterialTheme.typography.labelSmall,
+                color = WotaTextDim,
+                modifier = Modifier
+                    .padding(horizontal = 10.dp, vertical = 2.dp)
+                    .widthIn(max = 200.dp)
+            )
             Text(
                 stringResource(R.string.player_arc_note),
                 style = MaterialTheme.typography.labelSmall,
