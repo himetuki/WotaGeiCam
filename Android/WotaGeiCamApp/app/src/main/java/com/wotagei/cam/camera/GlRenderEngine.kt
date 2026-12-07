@@ -415,6 +415,8 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
     /** L3-B1 焊缝通道；默认 null = 关闭，零显存/shader 成本 */
     private var arcWeldPass: ArcWeldPass? = null
     private var arcWeldEnabled = false
+    /** 高级总开关关闭过：只用于日志/状态，重开时各链自己 prepare，不在这里阻止 */
+    private var advancedReleased = false
 
     /**
      * 补弧合并差分死区（0..32，8bit luma 级）。默认吃参数总线发布的只读快照；
@@ -1329,6 +1331,34 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
             wantArcMergeDeadband = applied
             arcMendPass?.setDeadband(applied)
             Log.i(TAG_GL, "arcMergeMode=${mode.name} deadband=$applied")
+        }
+    }
+
+    /**
+     * 高级功能总开关（plan36 §11.3）：关闭时**硬释放** Glow/残影/L3 焊缝的离屏资源，
+     * 不只是“停跑但留着下次秒开”。普通单项开关仍保留资源（[setGlowParams]/[setEchoParams]），
+     * 只有总开关关闭才走这条收口；重新打开时各链按需 prepare，不要求重启 App。
+     */
+    fun setAdvancedEnabled(enabled: Boolean) {
+        if (released.get()) return
+        postGl {
+            if (enabled) {
+                advancedReleased = false
+                Log.i(TAG_GL, "advanced=on（下次开启单项时按需重建 GL 资源）")
+                return@postGl
+            }
+            advancedReleased = true
+            // 先停用意图，防止同一帧 drawFrame 拿已释放的链继续画
+            glowParams = glowParams.copy(enabled = false)
+            echoParams = echoParams.copy(enabled = false)
+            glowFrameTex = 0
+            echoFrameTex = 0
+            glowChain?.release()
+            echoChain?.release()
+            arcWeldPass?.release()
+            arcWeldPass = null
+            arcWeldEnabled = false
+            Log.i(TAG_GL, "advanced=off 释放 glow/echo/weld 离屏资源")
         }
     }
 

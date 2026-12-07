@@ -62,4 +62,17 @@ class AdvancedGateGuardTest {
         val cam = main("ui/CameraScreen.kt")
         assertTrue("录制页必须把总开关写入参数总线", cam.contains("params.advancedEnabled.value = advancedOn"))
     }
+
+    @Test
+    fun `高级关闭时硬释放GL离屏资源`() {
+        val gl = main("camera/GlRenderEngine.kt")
+        listOf(
+            "fun setAdvancedEnabled",
+            "glowChain?.release()",
+            "echoChain?.release()",
+            "arcWeldPass?.release()"
+        ).forEach { assertTrue("高级关态释放缺：$it", gl.contains(it)) }
+        val cam = main("ui/CameraScreen.kt")
+        assertTrue("录制页必须把总开关下发给 GL", cam.contains("glEngine?.setAdvancedEnabled(advancedOn)"))
+    }
 }

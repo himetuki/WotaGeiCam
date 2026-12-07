@@ -802,6 +802,8 @@ fun CameraScreen(
         if (renderMode == RenderMode.GPU) ctrl.glSink() else directSink
     }
     val glEngine = activeSink as? GlRenderEngine
+    // 高级总开关关闭时硬释放 Glow/残影/焊缝离屏资源；普通单项开关仍保留资源以便快速重开。
+    LaunchedEffect(glEngine, advancedOn) { glEngine?.setAdvancedEnabled(advancedOn) }
     DisposableEffect(ctrl, activeSink) {
         runner.glProvider = { activeSink as? GlRenderEngine }
         (activeSink as? GlRenderEngine)?.onCameraSurfaceReady = { ctrl.onPreviewSurfaceReady() }
