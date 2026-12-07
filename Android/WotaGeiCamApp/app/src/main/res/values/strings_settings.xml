@@ -90,6 +90,7 @@
     <!-- 关于 -->
     <string name="set_group_about">关于</string>
     <string name="set_version">版本</string>
+    <string name="set_build_id">构建</string>
     <string name="set_package">包名</string>
     <!-- 2026-10-06「检查更新」上线后原「应用不联网」不再属实：联网只发生在用户点「检查更新」那一下 -->
     <string name="set_about_note">全部数据保存在本机；仅点「检查更新」时联网</string>

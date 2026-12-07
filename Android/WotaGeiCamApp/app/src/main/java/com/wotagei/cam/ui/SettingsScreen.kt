@@ -1366,6 +1366,8 @@ private fun BlockAbout() {
         // 版本号单一真源 = app/build.gradle.kts 的 appVersionName（经 BuildConfig.VERSION_NAME
         // 直通）：打新 tag 前改脚本那两行是发版必经步骤，设置页/容器/产物名因此永远一致（2026-10-03）
         InfoRow(stringResource(R.string.set_version), BuildConfig.VERSION_NAME)
+        // 构建身份：提交短哈希 + 构建时刻；对照包/日志时只认这一枚，不靠 versionName 猜
+        InfoRow(stringResource(R.string.set_build_id), BuildConfig.BUILD_ID)
         Line()
         // 「检查更新」（纯手动版）：探测/下载只由行内点击触发，不挂任何生命周期观察者
         // （UpdateNetworkGuardTest 钉住：入口必须全部活在 UpdateSection 函数体内）

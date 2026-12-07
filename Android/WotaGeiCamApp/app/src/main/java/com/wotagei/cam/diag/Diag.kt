@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.util.Log
+import com.wotagei.cam.BuildConfig
 import com.wotagei.cam.core.mediaAccessLabel
 import com.wotagei.cam.core.mediaAccessState
 import java.io.ByteArrayOutputStream
@@ -639,6 +640,7 @@ object Diag {
     /** 设备与版本摘要（导出与崩溃件的头一段）：机型/系统/容器差异一眼可辨 */
     private fun deviceSummary(app: Application): String = buildString {
         append("应用=${app.packageName} 版本=${appVersionName()} (code ${appVersionCode()})\n")
+        append("构建=${BuildConfig.BUILD_ID}\n")
         append("系统=Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) ")
         append("品牌=${Build.BRAND} 厂商=${Build.MANUFACTURER} 机型=${Build.MODEL} 设备=${Build.DEVICE}\n")
         append("硬件=${Build.HARDWARE} 主板=${Build.BOARD} 指纹=${Build.FINGERPRINT}\n")

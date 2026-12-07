@@ -1,3 +1,6 @@
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.Properties
 
 plugins {
@@ -17,6 +20,20 @@ val appVersionBase = "0.0.12"
 val rbuildProp = (project.findProperty("rbuild") as? String)?.trim().orEmpty().removePrefix("r")
 val rSuffix = if (rbuildProp.isEmpty()) "" else "-r$rbuildProp"
 val appVersionName = appVersionBase + rSuffix
+
+// 构建身份（2026-12-07 plan36）：提交短哈希 + 构建时刻，写进 BuildConfig、关于页与日志头。
+// 只用于本机取证/对照，不改 versionName/versionCode（同版本仍可覆盖安装）。
+// git 不可用时回退 nogit，绝不让构建失败。
+val buildTimeStamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+val gitShortHash = runCatching {
+    ProcessBuilder("git", "rev-parse", "--short=7", "HEAD")
+        .directory(rootProject.projectDir)
+        .redirectErrorStream(true)
+        .start()
+        .inputStream.bufferedReader()
+        .use { it.readText().trim() }
+}.getOrNull()?.takeIf { it.matches(Regex("[0-9a-f]{7,40}")) } ?: "nogit"
+val buildId = "$gitShortHash-$buildTimeStamp"
 
 // 产物命名：CI 传 -PapkBaseName=WotaGeiCam 时产物名带版本号（用户 10-03 指令），
 // 如 WotaGeiCam-v0.0.4-release.apk；本地不传该属性保持 app-*.apk 旧名，
@@ -62,6 +79,8 @@ android {
         targetSdk = 34
         versionCode = appVersionCode
         versionName = appVersionName
+        // 构建身份：提交短哈希 + 构建时刻（本地取证/对照用；不参与版本比较）
+        buildConfigField("String", "BUILD_ID", "\"$buildId\"")
         if (!ciAbiSplits) {
             ndk { abiFilters += listOf("arm64-v8a") }
         }
