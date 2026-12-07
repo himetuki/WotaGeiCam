@@ -289,7 +289,13 @@ class StanceReaderCameraBridgeTest {
         p.resetCameraCharacteristicQueries()
         p.call(p.stance, "setEnabled", p.app, true)
         assertEquals("Main 挂槽路径不得同步查询 CameraManager", emptyList<String>(), p.cameraCharacteristicQueries())
-        assertEquals("Main 挂槽路径不得同步创建 ImageReader", 0, p.readerCreatedCount())
+        // 分配可能已经在 owner 线程跑完：这里不能把“owner 很快”误判成“Main 同步创建”。
+        // 判据只认创建线程归属；最多一枚新面，且不能是调用线程。
+        assertTrue("Main 挂槽路径不得同步创建多枚 ImageReader", p.readerCreatedCount() <= 1)
+        assertTrue(
+            "Main 挂槽路径的 ImageReader 只能由分析 owner 创建（实际=${p.readerCreationOwners()}）",
+            p.readerCreationOwners().all { it === owner }
+        )
         assertFalse("挂槽在 Main 返回时必须仍未挂：分配归 owner，交付回 Main 才成立", p.field(p.stance, "attached") as Boolean)
 
         p.settleAttach()
