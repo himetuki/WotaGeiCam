@@ -1358,8 +1358,30 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
             arcWeldPass?.release()
             arcWeldPass = null
             arcWeldEnabled = false
+            purgeAdvancedPrograms()
             Log.i(TAG_GL, "advanced=off 释放 glow/echo/weld 离屏资源")
         }
+    }
+
+    /**
+     * 高级关态把带 glow/echo 维度的主 pass program 从会话缓存里删掉。
+     * 只处理 `applied.glow || applied.echo`；普通预览/编码 program 保留。
+     * 先清两槽绑定，避免下一帧还拿着即将删除的 id；两槽会在下一帧按当前普通键重建。
+     */
+    private fun purgeAdvancedPrograms() {
+        displaySlot.clearBinding()
+        movieSlot.clearBinding()
+        val it = programCache.entries.iterator()
+        while (it.hasNext()) {
+            val entry = it.next()
+            val key = entry.key
+            val program = entry.value
+            if (key.glow || key.echo) {
+                GLES20.glDeleteProgram(program.id)
+                it.remove()
+            }
+        }
+        failedKeys.removeAll { it.glow || it.echo }
     }
 
     /**

@@ -72,6 +72,10 @@ class AdvancedGateGuardTest {
             "echoChain?.release()",
             "arcWeldPass?.release()"
         ).forEach { assertTrue("高级关态释放缺：$it", gl.contains(it)) }
+        assertTrue(
+            "高级关态必须清 glow/echo program 缓存",
+            gl.contains("purgeAdvancedPrograms()") && gl.contains("if (key.glow || key.echo)")
+        )
         val cam = main("ui/CameraScreen.kt")
         assertTrue("录制页必须把总开关下发给 GL", cam.contains("glEngine?.setAdvancedEnabled(advancedOn)"))
     }
