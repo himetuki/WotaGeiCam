@@ -602,9 +602,14 @@ private class ArcRepairSession(
             // 直写编码器输入缓冲；4:2:0 要求偶数宽高，allocPlanes 里显式报 ARC_CPU_YUV。
             dec.configure(decFmt, null, null, 0)
             allocPlanes()
-            note = "CPU 路线：4:2:0 2×2 块整像素选择（差分死区 D=$deadband）后直写编码器输入缓冲；" +
-                "单帧成本随分辨率上升，长视频明显慢于 GPU。帧时间戳由 queueInputBuffer 显式给出，" +
-                "与 GPU 路线同一口径。$note"
+            note = if (l5Target == null) {
+                "CPU 路线：4:2:0 2×2 块整像素选择（差分死区 D=$deadband）后直写编码器输入缓冲；" +
+                    "单帧成本随分辨率上升，长视频明显慢于 GPU。帧时间戳由 queueInputBuffer 显式给出，" +
+                    "与 GPU 路线同一口径。$note"
+            } else {
+                "L5 CPU 合成：YUV 背景拷贝 + 前后真实帧过阈高光；不参与 MEND 差分/死区。" +
+                    "帧时间戳由 queueInputBuffer 显式给出。$note"
+            }
         }
 
         dec.start()
