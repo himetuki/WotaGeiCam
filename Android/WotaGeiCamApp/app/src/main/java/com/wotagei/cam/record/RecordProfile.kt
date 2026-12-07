@@ -77,7 +77,12 @@ data class RecordProfile(
      * 均匀落戳的步长（ns），来自探测到的实际帧长（如 42.07ms/40.41ms）。
      * <=0 ⇒ 关闭均匀落戳，绝不回退到标称步长（避免 1% 加减速）。
      */
-    val cadenceRetimeStepNs: Long = 0L
+    val cadenceRetimeStepNs: Long = 0L,
+    /**
+     * 录制期 MEND 的取亮方式（2026-12-07 plan36）：SELECT=带死区的标准 MEND；MAX=Max 变亮，
+     * 死区恒 0。只在 [arcConvert] 非 null 时生效；放在末尾避免既有命名构造点受影响。
+     */
+    val arcMergeMode: ArcMergeMode = ArcMergeMode.SELECT
 ) {
     companion object {
         /** 参数表 `codec` 取值：与 MediaRecorder.VideoEncoder / MediaCodec mime 双向映射 */

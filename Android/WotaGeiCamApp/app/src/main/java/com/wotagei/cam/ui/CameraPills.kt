@@ -72,6 +72,7 @@ import com.wotagei.cam.core.hFovOf
 import com.wotagei.cam.core.resolveDisplayRtOrNull
 import com.wotagei.cam.core.ParamState
 import com.wotagei.cam.core.sizeCloseTo
+import com.wotagei.cam.record.ArcMergeMode
 import com.wotagei.cam.record.StorageEstimate
 import com.wotagei.cam.ui.design.PillChoices
 import com.wotagei.cam.ui.design.PillOption
@@ -500,6 +501,9 @@ private fun FpsPill(
     var convertMode by remember(settingsPrefs) {
         mutableStateOf(WotaSettings.arcConvertMode(settingsPrefs))
     }
+    var mergeMode by remember(settingsPrefs) {
+        mutableStateOf(WotaSettings.arcMergeMode(settingsPrefs))
+    }
     WotaPillPopup(anchor, onClose, title = stringResource(R.string.cam_p_fps)) {
         if (!editable) Note(R.string.cam_recording_readonly)
         FpsChoices(
@@ -567,6 +571,39 @@ private fun FpsPill(
                 // 与 NoteText 同一条封宽账：说明句在 220dp 内折行，不顶宽弹窗
                 modifier = Modifier.padding(top = 4.dp).widthIn(max = 220.dp)
             )
+            if (convertMode == ArcConvertMode.MEND) {
+                Text(
+                    stringResource(R.string.cam_fps_merge_title),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = WotaTextDim,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ArcMergeMode.entries.forEach { mode ->
+                        WotaChip(
+                            label = stringResource(
+                                when (mode) {
+                                    ArcMergeMode.SELECT -> R.string.cam_fps_merge_select
+                                    ArcMergeMode.MAX -> R.string.cam_fps_merge_max
+                                }
+                            ),
+                            selected = mergeMode == mode,
+                            enabled = editable,
+                            onClick = {
+                                mergeMode = mode
+                                WotaSettings.setArcMergeMode(settingsPrefs, mode)
+                            },
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
+                }
+                Text(
+                    stringResource(R.string.cam_fps_merge_note),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = WotaTextDim,
+                    modifier = Modifier.padding(top = 4.dp).widthIn(max = 220.dp)
+                )
+            }
             // 并入门槛（补弧差分死区 D，0..32，默认 12）：只在抽帧补弧真正生效时有意义，所以挂这一栏下面。
             // 写入必须走 params.setArcMergeDeadband——直接改 `.value` 不同步发布 ArcMergeDeadband 快照，
             // 引擎/离线修复读到的还是旧值（本条的守卫见 ArcMergeDeadbandUiWiringTest）。
@@ -575,8 +612,8 @@ private fun FpsPill(
                 lo = ArcMergeDeadband.MIN.toFloat(),
                 hi = ArcMergeDeadband.MAX.toFloat(),
                 step = 1f,
-                // 录制中与档位/转换模式同一把总闸（FPS 不在录制可调白名单里）
-                enabled = editable,
+                // 录制中与档位/转换模式同一把总闸（FPS 不在录制可调白名单里）；Max 死区恒 0
+                enabled = editable && mergeMode == ArcMergeMode.SELECT,
                 label = stringResource(R.string.cam_fps_deadband),
                 onValueChange = { params.setArcMergeDeadband(it.roundToInt()) },
                 format = { "${it.roundToInt()}" },
@@ -585,7 +622,12 @@ private fun FpsPill(
                 snapKey = null,
                 ladder = deadbandLadder()
             )
-            NoteText(stringResource(R.string.cam_fps_deadband_note))
+            NoteText(
+                stringResource(
+                    if (mergeMode == ArcMergeMode.MAX) R.string.cam_fps_merge_note
+                    else R.string.cam_fps_deadband_note
+                )
+            )
         }
     }
 }

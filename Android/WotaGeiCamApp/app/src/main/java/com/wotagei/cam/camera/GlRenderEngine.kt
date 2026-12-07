@@ -31,6 +31,7 @@ import com.wotagei.cam.core.glowRgb
 import com.wotagei.cam.core.PeakingColor
 import com.wotagei.cam.core.glowScaleFor
 import com.wotagei.cam.record.ArcKeepRule
+import com.wotagei.cam.record.ArcMergeMode
 import com.wotagei.cam.record.ArcOp
 import com.wotagei.cam.record.ArcRepairFlow
 import com.wotagei.cam.record.FrameLedger
@@ -418,6 +419,8 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
      */
     @Volatile
     private var wantArcMergeDeadband = ArcMergeDeadband.deadband
+    /** 本会话 MEND 取亮方式：SELECT=带死区；MAX=死区恒 0。setArcConvert 重建 pass 时按它下发 */
+    private var arcMergeMode = ArcMergeMode.SELECT
 
     /** 被抽帧位次账（GL 线程写、主线程 stop 时快照取走；配对 = 输出位次 to 丢弃数） */
     private val arcDrops = ArrayList<Pair<Int, Int>>()
@@ -1107,7 +1110,7 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
             synchronized(arcDropsLock) { arcDrops.clear() }
             // 每段录制启动读一次参数总线发布的死区快照：持久化值在进录制页时已由 restore 写回。
             // 运行期 setArcMergeDeadband 只覆盖本段后续的 uniform，下一段重新回到总线口径。
-            wantArcMergeDeadband = ArcMergeDeadband.deadband
+            wantArcMergeDeadband = arcMergeMode.effectiveDeadband(ArcMergeDeadband.deadband)
             arcMendPass?.release()
             arcMendPass = if (arcConvert == ArcConvertMode.MEND && encoderWidth > 0) {
                 ArcMendPass().also {
@@ -1121,7 +1124,7 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
             arcSrcFirstTsNs = Long.MIN_VALUE
             arcSrcLastTsNs = Long.MIN_VALUE
             arcSrcFrames = 0
-            Log.i(TAG_GL, "arcConvert=$mode dstFps=$dstFps")
+            Log.i(TAG_GL, "arcConvert=$mode dstFps=$dstFps merge=${arcMergeMode.name} deadband=$wantArcMergeDeadband")
         }
     }
 
@@ -1303,10 +1306,26 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
     fun setArcMergeDeadband(deadband: Int) {
         if (released.get()) return
         val clamped = ArcMergeDeadband.clamp(deadband)
-        wantArcMergeDeadband = clamped
+        val applied = arcMergeMode.effectiveDeadband(clamped)
+        wantArcMergeDeadband = applied
         postGl {
-            arcMendPass?.setDeadband(clamped)
-            Log.i(TAG_GL, "arcMergeDeadband=$clamped")
+            arcMendPass?.setDeadband(applied)
+            Log.i(TAG_GL, "arcMergeDeadband=$applied merge=${arcMergeMode.name}")
+        }
+    }
+
+    /**
+     * 录制期 MEND 取亮方式（2026-12-07 plan36）：必须在同一会话的 [setArcConvert] 之前投递；
+     * 两者都在同一 GL 队列上按序执行。Max 只把死区压到 0，不改变抽帧/补弧选择本身。
+     */
+    fun setArcMergeMode(mode: ArcMergeMode) {
+        if (released.get()) return
+        postGl {
+            arcMergeMode = mode
+            val applied = mode.effectiveDeadband(ArcMergeDeadband.deadband)
+            wantArcMergeDeadband = applied
+            arcMendPass?.setDeadband(applied)
+            Log.i(TAG_GL, "arcMergeMode=${mode.name} deadband=$applied")
         }
     }
 
