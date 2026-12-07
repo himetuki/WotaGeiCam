@@ -25,7 +25,7 @@ internal object PortableUserData {
         "default_stabilize", "default_af_mode", "default_mf_diopter", "default_size", "default_frame_effect",
         "default_zebra_threshold", "default_zebra_density", "default_peaking_strength", "default_peaking_color",
         // LensType 是产品枚举，不是 cameraId；本机的 lens_user_picked/能力协商状态不迁移。
-        "default_lens", "default_arc_merge_deadband", "denoise_audio", "denoise_video",
+        "default_lens", "default_arc_merge_deadband", "default_arc_merge_mode", "denoise_audio", "denoise_video",
         "correction_auto", "correction_manual_ns", "default_marker_spread", "default_marker_color",
         "display_scale", "glow_params", "echo_params", "default_ref_lines", "level_enabled",
         "level_buzz_enabled", "hud_items", "hud_pills", "hud_pills_schema", "ui_orientation", "hud_layout",

@@ -191,6 +191,9 @@ object WotaSettings {
      */
     const val KEY_DEFAULT_ARC_MERGE_DEADBAND = "default_arc_merge_deadband"
 
+    /** 被抽帧并入后帧的取亮方式（SELECT = 标准 MEND；MAX = Max 变亮，死区恒 0） */
+    const val KEY_DEFAULT_ARC_MERGE_MODE = "default_arc_merge_mode"
+
     /** 降噪两项（2026-10-26）：默认关，与相机参数同一条"录制页即改即存"纪律 */
     const val KEY_DENOISE_AUDIO = "denoise_audio"
     const val KEY_DENOISE_VIDEO = "denoise_video"
@@ -388,6 +391,18 @@ object WotaSettings {
     fun arcMergeDeadband(prefs: SharedPreferences): Int =
         prefs.getInt(KEY_DEFAULT_ARC_MERGE_DEADBAND, ArcMergeDeadband.DEFAULT)
             .coerceIn(ArcMergeDeadband.MIN, ArcMergeDeadband.MAX)
+
+    /** 补弧取亮方式：坏串回标准 MEND（Max 会改变成片观感，不认识的值不能静默升级） */
+    fun arcMergeMode(prefs: SharedPreferences): com.wotagei.cam.record.ArcMergeMode =
+        runCatching {
+            com.wotagei.cam.record.ArcMergeMode.valueOf(
+                prefs.getString(KEY_DEFAULT_ARC_MERGE_MODE, com.wotagei.cam.record.ArcMergeMode.SELECT.name)!!
+            )
+        }.getOrDefault(com.wotagei.cam.record.ArcMergeMode.SELECT)
+
+    fun setArcMergeMode(prefs: SharedPreferences, mode: com.wotagei.cam.record.ArcMergeMode) {
+        prefs.edit().putString(KEY_DEFAULT_ARC_MERGE_MODE, mode.name).apply()
+    }
 
     /** 音频降噪档（坏串回 OFF——降噪是"改变了声音"的开关，不认识的值一律按关处理） */
     fun audioDenoise(prefs: SharedPreferences): com.wotagei.cam.core.AudioDenoise =

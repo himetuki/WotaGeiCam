@@ -435,17 +435,17 @@ fun PlayerScreen(
     val arcSourceUri = clip.uri.toString()
     // 只有本片在跑时才把入口标成"在忙"、把进度画到本片上；别的片在跑时入口仍可点，点了给忙提示
     val arcRun = arcState.runningFor(arcSourceUri)
+    val prefs = remember(app) { WotaSettings.of(app) }
     var arcMenu by remember { mutableStateOf(false) }
     var arcAnchor by remember { mutableStateOf(androidx.compose.ui.unit.IntRect.Zero) }
     // 抽帧目标帧率：产品口径 = 强制档两枚（24/25），默认 24；源实测帧率由管线自己量（容器会撒谎）
     var arcDstFps by remember { mutableIntStateOf(WotaTiers.REQUIRED_FPS.min()) }
     // 被抽帧并入后帧的取亮口径：标准 MEND（带死区）或 Max 变亮（死区 0）。起跑时定版。
-    var arcMergeMode by remember { mutableStateOf(ArcMergeMode.SELECT) }
+    var arcMergeMode by remember(prefs) { mutableStateOf(WotaSettings.arcMergeMode(prefs)) }
     // 光弧「并入门槛」（补弧差分死区 D，0..32，默认 12）：离线修复在 start(...) 那一刻读
     // ArcMergeDeadband 的只读快照，所以滑杆必须在按「GPU 加速 / 纯 CPU」**之前**写进参数总线。
     // 播放页本来不接相机，这里只造一份本地总线走同一个 setter（发布快照），别处都不读它；
     // 落盘仍走会话影子 flush 这一条既有路径，不另造第二条。
-    val prefs = remember(app) { WotaSettings.of(app) }
     val arcParams = remember(prefs) {
         WotaParams(CoroutineScope(Dispatchers.Unconfined)).also { WotaSettings.applyDefaults(prefs, it) }
     }
@@ -1078,7 +1078,10 @@ fun PlayerScreen(
                     mergeMode = arcMergeMode,
                     onPersist = { arcPersist.flush() },
                     onPickFps = { arcDstFps = it },
-                    onPickMode = { arcMergeMode = it },
+                    onPickMode = {
+                        arcMergeMode = it
+                        WotaSettings.setArcMergeMode(prefs, it)
+                    },
                     onPick = { useGpu ->
                         arcMenu = false
                         // 重复启动保护：执行槽在宿主侧（跨退页/重建），已有任务（本片或别片）一律
