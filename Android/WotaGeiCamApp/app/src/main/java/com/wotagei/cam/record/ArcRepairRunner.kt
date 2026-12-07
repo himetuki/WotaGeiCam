@@ -94,6 +94,7 @@ class ArcRepairRunner(private val ctx: Context) {
      * @param useGpu true = GPU 路线（EGL 到编码器面）；false = CPU 路线（4:2:0 2×2 块整像素选择后直写编码器输入缓冲）
      * @param dstFps 抽帧目标帧率（产品口径 = 强制档 24/25）；源实测帧率不高于它时任务以 NO_NEED 收场
      * @param deadband 补弧合并差分死区 D（0..32）；缺省取参数总线发布的只读快照（默认 12）
+     * @param mergeMode 被抽帧并入后帧的取亮口径：SELECT = 带死区的 MEND；MAX = Max 变亮（死区 0）
      * @param capOffsetMs 播放页缓存的音轨同步偏移（内录 − 环境，正=内录晚）；仅双音轨第 2 条 lane 应用
      * @param onProgress 进度回调（阶段化，封口前封顶 0.98）；在本执行器线程上调用
      * @param onResult 终态回调（**恰好一次**，含排队期取消）；在本执行器线程上调用
@@ -105,6 +106,7 @@ class ArcRepairRunner(private val ctx: Context) {
         useGpu: Boolean,
         dstFps: Int,
         deadband: Int = ArcMergeDeadband.deadband,
+        mergeMode: ArcMergeMode = ArcMergeMode.SELECT,
         capOffsetMs: Int = 0,
         onProgress: (Float) -> Unit = {},
         onResult: (ArcRepairResult) -> Unit = {}
@@ -129,7 +131,8 @@ class ArcRepairRunner(private val ctx: Context) {
                     src = srcUri,
                     useGpu = useGpu,
                     dstFps = dstFps,
-                    deadband = ArcMergeDeadband.clamp(deadband),
+                    deadband = mergeMode.effectiveDeadband(ArcMergeDeadband.clamp(deadband)),
+                    mergeMode = mergeMode,
                     capOffsetMs = capOffsetMs,
                     taskStartedAtMs = startedAtMs,
                     // 进度也过 token 门：取消/换代之后迟到的进度不得再改写宿主显示
@@ -203,6 +206,7 @@ private class ArcRepairSession(
     private val useGpu: Boolean,
     private val dstFps: Int,
     private val deadband: Int,
+    private val mergeMode: ArcMergeMode,
     /** 播放页缓存的同步偏移（ms，正=内录晚）；只作用于双音轨第 2 条，单音轨恒 0 */
     private val capOffsetMs: Int,
     /** 本轮任务**投递前**的时刻（Y23）：准备期也要有截止，不能等主循环才起算 */
@@ -454,7 +458,7 @@ private class ArcRepairSession(
             "源 ${width}x$height 容器fps=$containerFps 实测fps=$srcFps 实测=${srcRate.num}/${srcRate.den} " +
                 "srcFrames=$srcFrames → dstFps=$dstFps 保留=${plan.keptFrames} 尾补=${plan.tailExtra} " +
                 "dstFrames=$dstTotal 抽≈${srcFrames - plan.keptFrames} " +
-                "route=${if (useGpu) "GPU" else "CPU"} deadband=$deadband " +
+                "route=${if (useGpu) "GPU" else "CPU"} merge=${mergeMode.name} deadband=$deadband " +
                 "hintExtractor=$hintExtractor hintRetriever=$hintRetriever hintWritten=$hintWritten"
         )
 

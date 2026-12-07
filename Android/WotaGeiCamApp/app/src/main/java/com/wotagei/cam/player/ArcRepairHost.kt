@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
 import com.wotagei.cam.core.ArcMergeDeadband
 import com.wotagei.cam.media.VideoClip
+import com.wotagei.cam.record.ArcMergeMode
 import com.wotagei.cam.record.ArcRepairRequest
 import com.wotagei.cam.record.ArcRepairRunner
 import com.wotagei.cam.record.ArcRepairTasks
@@ -38,7 +39,13 @@ class ArcRepairHost(app: Application) : AndroidViewModel(app) {
      * 起跑一次修复。设置（目标帧率、并入门槛、同步偏移）由调用方在起跑时定版。
      * @return false = 已有任务在跑（本片或别片）或执行器拒收，调用方按忙提示
      */
-    fun start(clip: VideoClip, useGpu: Boolean, dstFps: Int, capOffsetMs: Int = 0): Boolean =
+    fun start(
+        clip: VideoClip,
+        useGpu: Boolean,
+        dstFps: Int,
+        capOffsetMs: Int = 0,
+        mergeMode: ArcMergeMode = ArcMergeMode.SELECT
+    ): Boolean =
         tasks.start(clip.uri.toString(), clip.name, useGpu, dstFps) { request ->
             runner.start(
                 srcUri = clip.uri,
@@ -46,6 +53,7 @@ class ArcRepairHost(app: Application) : AndroidViewModel(app) {
                 dstFps = dstFps,
                 // 并入门槛是参数总线发布的只读快照：在**起跑这一刻**读，改滑杆不影响在途任务
                 deadband = ArcMergeDeadband.deadband,
+                mergeMode = mergeMode,
                 capOffsetMs = capOffsetMs,
                 onProgress = { tasks.progress(request, it) },
                 onResult = { tasks.finish(request, it) }

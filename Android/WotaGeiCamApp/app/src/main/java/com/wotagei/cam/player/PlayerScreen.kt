@@ -137,6 +137,7 @@ import com.wotagei.cam.media.VideoClip
 import com.wotagei.cam.media.formatDuration
 import com.wotagei.cam.media.rememberMediaOps
 import com.wotagei.cam.media.rememberMediaRepo
+import com.wotagei.cam.record.ArcMergeMode
 import com.wotagei.cam.record.ArcRepairResult
 import com.wotagei.cam.record.ArcResultKind
 import com.wotagei.cam.record.arcResultKind
@@ -438,6 +439,8 @@ fun PlayerScreen(
     var arcAnchor by remember { mutableStateOf(androidx.compose.ui.unit.IntRect.Zero) }
     // 抽帧目标帧率：产品口径 = 强制档两枚（24/25），默认 24；源实测帧率由管线自己量（容器会撒谎）
     var arcDstFps by remember { mutableIntStateOf(WotaTiers.REQUIRED_FPS.min()) }
+    // 被抽帧并入后帧的取亮口径：标准 MEND（带死区）或 Max 变亮（死区 0）。起跑时定版。
+    var arcMergeMode by remember { mutableStateOf(ArcMergeMode.SELECT) }
     // 光弧「并入门槛」（补弧差分死区 D，0..32，默认 12）：离线修复在 start(...) 那一刻读
     // ArcMergeDeadband 的只读快照，所以滑杆必须在按「GPU 加速 / 纯 CPU」**之前**写进参数总线。
     // 播放页本来不接相机，这里只造一份本地总线走同一个 setter（发布快照），别处都不读它；
@@ -1072,14 +1075,22 @@ fun PlayerScreen(
                     params = arcParams,
                     running = arcRun != null,
                     cancelling = arcRun?.cancelling == true,
+                    mergeMode = arcMergeMode,
                     onPersist = { arcPersist.flush() },
                     onPickFps = { arcDstFps = it },
+                    onPickMode = { arcMergeMode = it },
                     onPick = { useGpu ->
                         arcMenu = false
                         // 重复启动保护：执行槽在宿主侧（跨退页/重建），已有任务（本片或别片）一律
                         // 按忙提示，绝不再排第二轮。终态送达后槽位自动归还，可以接着修下一条。
                         val accepted = arcState.running == null &&
-                            arcHost.start(clip, useGpu, arcDstFps, capOffsetMs = syncedOffsetMs?.toInt() ?: 0)
+                            arcHost.start(
+                                clip,
+                                useGpu,
+                                arcDstFps,
+                                capOffsetMs = syncedOffsetMs?.toInt() ?: 0,
+                                mergeMode = arcMergeMode
+                            )
                         if (!accepted) banner = R.string.player_arc_busy
                     },
                     // 取消按 (来源 URI, 代数) 落到宿主：只撤销本片这一轮，旧代数的迟到取消无效
@@ -1973,8 +1984,10 @@ private fun ArcRepairPopup(
     /** 本片是否已有一轮在跑（Y23：取消入口就挂在弹层里，按来源 URI+代数只撤销本片这一轮） */
     running: Boolean,
     cancelling: Boolean,
+    mergeMode: ArcMergeMode,
     onPersist: () -> Unit,
     onPickFps: (Int) -> Unit,
+    onPickMode: (ArcMergeMode) -> Unit,
     onPick: (Boolean) -> Unit,
     onCancel: () -> Unit,
     onDismiss: () -> Unit
@@ -2005,6 +2018,28 @@ private fun ArcRepairPopup(
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 )
             }
+            // 被抽帧并入后帧的取亮方式：标准 MEND 带死区；Max 变亮强制死区 0，只搬更亮的整像素。
+            Text(
+                stringResource(R.string.player_arc_merge_mode),
+                style = MaterialTheme.typography.labelSmall,
+                color = WotaTextDim,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+            )
+            ArcMergeMode.entries.forEach { mode ->
+                Text(
+                    text = (if (mode == mergeMode) "✓ " else "") + stringResource(
+                        when (mode) {
+                            ArcMergeMode.SELECT -> R.string.player_arc_merge_select
+                            ArcMergeMode.MAX -> R.string.player_arc_merge_max
+                        }
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (mode == mergeMode) WotaAccent else WotaText,
+                    modifier = Modifier
+                        .clickable { onPickMode(mode) }
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
             // 并入门槛（补弧差分死区 D，0..32，默认 12）：与录制页同一量纲，摆在分隔线之上的
             // **设置区**——离线修复在按下面两枚按钮那一刻读快照，之后再改不影响本次任务。
             // 写入走 params.setArcMergeDeadband（发布只读快照给 ArcRepairRunner.start 的默认参数）。
@@ -2020,10 +2055,14 @@ private fun ArcRepairPopup(
                 onValueChangeFinished = onPersist,
                 // 整数域（0..32 逐格），没有可关的吸附
                 snapKey = null,
-                ladder = deadbandLadder()
+                ladder = deadbandLadder(),
+                enabled = mergeMode == ArcMergeMode.SELECT
             )
             Text(
-                stringResource(R.string.player_arc_deadband_note),
+                stringResource(
+                    if (mergeMode == ArcMergeMode.MAX) R.string.player_arc_merge_note
+                    else R.string.player_arc_deadband_note
+                ),
                 style = MaterialTheme.typography.labelSmall,
                 color = WotaTextDim,
                 // 封宽只折行不顶宽：与下面那条说明同一本账
