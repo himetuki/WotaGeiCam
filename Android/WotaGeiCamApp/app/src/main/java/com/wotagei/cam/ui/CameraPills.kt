@@ -56,6 +56,7 @@ import com.wotagei.cam.core.GlowStatus
 import com.wotagei.cam.core.glowStatusNote
 import com.wotagei.cam.core.LensSlot
 import com.wotagei.cam.core.LensType
+import com.wotagei.cam.core.onlyThirtyFpsAvailable
 import com.wotagei.cam.core.PeakingColor
 import com.wotagei.cam.core.RefLineType
 import com.wotagei.cam.core.RenderMode
@@ -403,10 +404,11 @@ private fun SizePill(
             enabled = editable
         )
         // 分辨率与帧率是同一件事的两半（换分辨率后帧率档可能失效），放一个弹窗里免得来回点
-        PillChoices(
-            options = fpsOptions(ability, size),
+        FpsChoices(
+            ability = ability,
+            size = size,
             selected = fps.value,
-            label = stringResource(R.string.cam_p_fps),
+            enabled = editable,
             onPick = { opt ->
                 if (!opt.enabled) onUnsupported()
                 else {
@@ -423,8 +425,7 @@ private fun SizePill(
                             ?: fps.copy(value = opt.value, enabled = false, exact = false)
                     )
                 }
-            },
-            enabled = editable
+            }
         )
         rangeNote?.let { NoteText(it) }
 
@@ -501,9 +502,11 @@ private fun FpsPill(
     }
     WotaPillPopup(anchor, onClose, title = stringResource(R.string.cam_p_fps)) {
         if (!editable) Note(R.string.cam_recording_readonly)
-        PillChoices(
-            options = fpsOptions(ability, size),
+        FpsChoices(
+            ability = ability,
+            size = size,
             selected = fps.value,
+            enabled = editable,
             onPick = { opt ->
                 if (!opt.enabled) {
                     onUnsupported()
@@ -526,8 +529,7 @@ private fun FpsPill(
                     }
                     onClose()
                 }
-            },
-            enabled = editable
+            }
         )
         if (convertActive) {
             Text(
@@ -599,6 +601,40 @@ private fun fpsOptions(ability: CameraAbility?, size: Size): List<PillOption> {
         val d = ability?.decideFps(size, tier)
         PillOption(tier, "$tier" + if (d != null && !d.pick.exact) approx else "", d != null)
     }
+}
+
+/**
+ * 本机只有 30fps 可用的判据（2026-12-07 plan36）：24/25 都没有任何范围覆盖、30 可用。
+ * 这种设备不再展示 `24※/25※` 采集档，改为明确提示走 1/30s+30fps 后用播放器抽帧。
+ */
+private fun onlyThirtyFps(ability: CameraAbility?, size: Size): Boolean {
+    val a = ability ?: return false
+    return onlyThirtyFpsAvailable(
+        has30 = a.decideFps(size, 30) != null,
+        has24 = a.decideFps(size, 24) != null,
+        has25 = a.decideFps(size, 25) != null
+    )
+}
+
+@Composable
+private fun FpsChoices(
+    ability: CameraAbility?,
+    size: Size,
+    selected: Int,
+    enabled: Boolean,
+    onPick: (PillOption) -> Unit
+) {
+    val only30 = onlyThirtyFps(ability, size)
+    val options = fpsOptions(ability, size).filter {
+        !(only30 && it.value in WotaTiers.REQUIRED_FPS)
+    }
+    PillChoices(
+        options = options,
+        selected = selected,
+        onPick = onPick,
+        enabled = enabled
+    )
+    if (only30) NoteText(stringResource(R.string.cam_fps_only30_note))
 }
 
 @Composable

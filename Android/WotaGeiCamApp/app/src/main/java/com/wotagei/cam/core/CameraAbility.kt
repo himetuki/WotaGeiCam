@@ -417,6 +417,16 @@ fun pickFpsRange(ranges: List<RangeI>, target: Int): FpsPick? {
     return FpsPick(containing.lo, containing.hi, false)
 }
 
+/**
+ * 本机是否属于“只有 30fps 可用”的采集档（2026-12-07 plan36）。
+ *
+ * 判据只看三个决策结果：30 可用、24 不可用、25 不可用。满足时录制页不再展示
+ * `24※/25※`，改为明确提示 1/30s+30fps 采集、播放器再抽帧；UI 与判据测试共用这一条纯函数，
+ * 避免“隐藏了但还提示”或“提示了但档位还在”两套口径分叉。
+ */
+fun onlyThirtyFpsAvailable(has30: Boolean, has24: Boolean, has25: Boolean): Boolean =
+    has30 && !has24 && !has25
+
 /** 档位可用性判定域：普通 ∪ 高速并集。UI 档位「能不能选」与换档精确性按它判定；会话内下发 / 钳制仍按单模态范围表 */
 fun fpsRangesUnion(normal: List<RangeI>, highSpeed: List<RangeI>): List<RangeI> = normal + highSpeed
 
