@@ -412,6 +412,9 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
 
     /** MEND 模式的离屏通道（pending/acc 乒乓 + 整像素选择），GL 线程内使用 */
     private var arcMendPass: ArcMendPass? = null
+    /** L3-B1 焊缝通道；默认 null = 关闭，零显存/shader 成本 */
+    private var arcWeldPass: ArcWeldPass? = null
+    private var arcWeldEnabled = false
 
     /**
      * 补弧合并差分死区（0..32，8bit luma 级）。默认吃参数总线发布的只读快照；
@@ -1329,6 +1332,31 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
         }
     }
 
+    /**
+     * L3-B1 焊缝开关（默认关）。关闭时释放两张编码尺寸 RGBA 纹理与 shader；
+     * 打开后首帧无历史帧，按直通输出。`gPx` 是桥接半径（像素），`threshold` 是高光判据。
+     */
+    fun setArcWeld(enabled: Boolean, gPx: Float = 1.5f, threshold: Float = 0.55f) {
+        if (released.get()) return
+        postGl {
+            arcWeldEnabled = enabled
+            if (!enabled) {
+                arcWeldPass?.release()
+                arcWeldPass = null
+                Log.i(TAG_GL, "arcWeld=off")
+                return@postGl
+            }
+            val pass = ArcWeldPass().also {
+                it.setG(gPx)
+                it.setThreshold(threshold)
+            }
+            arcWeldPass?.release()
+            arcWeldPass = pass
+            if (encoderWidth > 0 && encoderHeight > 0) pass.ensure(encoderWidth, encoderHeight)
+            Log.i(TAG_GL, "arcWeld=on g=${gPx}px threshold=$threshold")
+        }
+    }
+
     /** 最近一次设定的曲线/色调（[setWbGains] 换增益时要拿它们重烘同一张表） */
     private var lastCurveStack: CurveStack? = null
     /** 画面算法白平衡的相对增益（null = 不参与），与 [lastCurveStack]/[lastCurveTone] 同烘一张 LUT */
@@ -1885,6 +1913,8 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
             // setArcConvert 会在真正需要时按 encoderWidth/Height 重建，释放不损失任何能力。
             arcMendPass?.release()
             arcMendPass = null
+            arcWeldPass?.release()
+            arcWeldPass = null
             return
         }
         val config = eglConfig
@@ -1923,6 +1953,11 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
                 arcMendPass = ArcMendPass().also { it.setDeadband(wantArcMergeDeadband) }
             }
             arcMendPass?.ensure(widthPx, heightPx)
+        }
+        // L3 焊缝：新会话/分段先丢历史帧，避免上一段尾帧跨文件桥接
+        if (arcWeldEnabled && widthPx > 0 && heightPx > 0) {
+            arcWeldPass?.release()
+            arcWeldPass = ArcWeldPass().also { it.ensure(widthPx, heightPx) }
         }
         // 预热（docs/plan/25 §3.5）：movie 键依赖编码面尺寸/帧率（[denoiseLevelNow] 可能刚从完整核
         // 切到轻量核），新尺寸落定后直接把 program 编好/绑好。这样两笔编译都发生在相机帧到达之前，
@@ -2082,6 +2117,10 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
 
     private fun drawEncoderPass() {
         val encoder = encoderEglSurface ?: return
+        if (arcWeldEnabled) {
+            drawEncoderWelded(encoder)
+            return
+        }
         // 成片 program 不可用 ⇒ 宁可丢这一帧也不 stamp/swap（stamp 会推进位次账、swap 会交出一帧
         // 从未绘制的缓冲）。**绝不拿上屏槽的 program 补**——那是把斑马纹重新灌进成片的唯一路径。
         if (movieSlot.program == null) return
@@ -2092,6 +2131,54 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
         // 严格全屏：视口尺寸即编码器尺寸，不做等比适配
         GLES20.glViewport(0, 0, encoderWidth, encoderHeight)
         drawPass(encoderPass = true)
+        stampEncoderPresentation(encoder)
+        if (!swap(encoder)) dropEncoderSurface()
+    }
+
+    /**
+     * L3-B1：先把特效链画进离屏 cur，再让 [ArcWeldPass] 用历史帧高光桥接，最后交编码面。
+     * 任何一步失败都**关闭焊缝并回退普通直通**，不拿坏帧冒充成片。
+     */
+    private fun drawEncoderWelded(encoder: android.opengl.EGLSurface) {
+        if (movieSlot.program == null || encoderWidth <= 0 || encoderHeight <= 0) return
+        if (!makeCurrent(encoder)) {
+            dropEncoderSurface()
+            return
+        }
+        val weld = arcWeldPass ?: ArcWeldPass().also { arcWeldPass = it }
+        if (!weld.ensure(encoderWidth, encoderHeight)) {
+            arcWeldEnabled = false
+            Log.w(TAG_GL, "L3 焊缝资源不可用，回退直通")
+            arcWeldPass?.release()
+            arcWeldPass = null
+            GLES20.glViewport(0, 0, encoderWidth, encoderHeight)
+            drawPass(encoderPass = true)
+            stampEncoderPresentation(encoder)
+            if (!swap(encoder)) dropEncoderSurface()
+            return
+        }
+        // 1) 特效链 → 离屏 cur
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, weld.curFbo())
+        GLES20.glViewport(0, 0, encoderWidth, encoderHeight)
+        drawPass(encoderPass = true)
+        // 2) 焊缝 → 编码面默认帧缓冲
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        GLES20.glViewport(0, 0, encoderWidth, encoderHeight)
+        if (!weld.drawWelded()) {
+            arcWeldEnabled = false
+            Log.w(TAG_GL, "L3 焊缝绘制失败，回退直通")
+            arcWeldPass?.release()
+            arcWeldPass = null
+            drawPass(encoderPass = true)
+            stampEncoderPresentation(encoder)
+            if (!swap(encoder)) dropEncoderSurface()
+            return
+        }
+        // 3) 本帧成为下一帧的历史
+        if (!weld.copyCurToPrev()) {
+            arcWeldEnabled = false
+            Log.w(TAG_GL, "L3 历史帧拷贝失败，回退直通")
+        }
         stampEncoderPresentation(encoder)
         if (!swap(encoder)) dropEncoderSurface()
     }
@@ -3530,6 +3617,10 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
         // 这里兜「引擎直接销毁、没走过解绑」的那条路
         arcMendPass?.release()
         arcMendPass = null
+        // L3 焊缝两张编码尺寸纹理 + 2 program 同一处收口
+        arcWeldPass?.release()
+        arcWeldPass = null
+        arcWeldEnabled = false
         publishedFrost = null
         frostTableCards = 0
         frostFrameCovered = 0

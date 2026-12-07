@@ -193,6 +193,12 @@ object WotaSettings {
 
     /** 被抽帧并入后帧的取亮方式（SELECT = 标准 MEND；MAX = Max 变亮，死区恒 0） */
     const val KEY_DEFAULT_ARC_MERGE_MODE = "default_arc_merge_mode"
+    /** L3-B1 焊缝（实验）：默认关，关闭时引擎不建纹理/shader */
+    const val KEY_ARC_WELD = "arc_weld_enabled"
+    /** 高级功能总开关（plan36 §11.3）：默认关，关闭时实验开关隐藏、相关功能不应用 */
+    const val KEY_ADVANCED = "advanced_enabled"
+    /** 实验功能子开关：只有高级功能打开后才可见/可用 */
+    const val KEY_EXPERIMENTAL = "experimental_enabled"
 
     /** 降噪两项（2026-10-26）：默认关，与相机参数同一条"录制页即改即存"纪律 */
     const val KEY_DENOISE_AUDIO = "denoise_audio"
@@ -403,6 +409,29 @@ object WotaSettings {
     fun setArcMergeMode(prefs: SharedPreferences, mode: com.wotagei.cam.record.ArcMergeMode) {
         prefs.edit().putString(KEY_DEFAULT_ARC_MERGE_MODE, mode.name).apply()
     }
+
+    /** L3-B1 焊缝：默认关；只有实验子开关可以打开（当前先保留设置入口，UI 随高级功能落地） */
+    fun arcWeld(prefs: SharedPreferences): Boolean = prefs.getBoolean(KEY_ARC_WELD, false)
+
+    fun setArcWeld(prefs: SharedPreferences, enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ARC_WELD, enabled).apply()
+    }
+
+    fun advanced(prefs: SharedPreferences): Boolean = prefs.getBoolean(KEY_ADVANCED, false)
+
+    fun setAdvanced(prefs: SharedPreferences, enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ADVANCED, enabled).apply()
+    }
+
+    fun experimental(prefs: SharedPreferences): Boolean = prefs.getBoolean(KEY_EXPERIMENTAL, false)
+
+    fun setExperimental(prefs: SharedPreferences, enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_EXPERIMENTAL, enabled).apply()
+    }
+
+    /** 实际生效的 L3 焊缝：高级 + 实验 + 功能自身三段都开才算；关态不初始化任何资源 */
+    fun arcWeldEffective(prefs: SharedPreferences): Boolean =
+        advanced(prefs) && experimental(prefs) && arcWeld(prefs)
 
     /** 音频降噪档（坏串回 OFF——降噪是"改变了声音"的开关，不认识的值一律按关处理） */
     fun audioDenoise(prefs: SharedPreferences): com.wotagei.cam.core.AudioDenoise =
@@ -1476,6 +1505,84 @@ private fun BlockDiag(prefs: SharedPreferences) {
     val ACTION_SHARE = "share"
     val ACTION_EXPORT = "export"
     val ACTION_CLEAR = "clear"
+
+    // 高级功能总开关（plan36 §11.3）：关闭时只隐藏实验开关，不删除任何已持久化值；
+    // L3 焊缝等会改变画面的功能由 [WotaSettings.arcWeldEffective] 三段门控，关态零资源。
+    var advancedOn by remember { mutableStateOf(WotaSettings.advanced(prefs)) }
+    var experimentalOn by remember { mutableStateOf(WotaSettings.experimental(prefs)) }
+    var arcWeldOn by remember { mutableStateOf(WotaSettings.arcWeld(prefs)) }
+
+    SettingGroup(stringResource(R.string.set_group_advanced))
+    Card {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.set_advanced),
+                style = MaterialTheme.typography.bodyMedium,
+                color = WotaText,
+                modifier = Modifier.weight(1f)
+            )
+            WotaSwitch(
+                checked = advancedOn,
+                onCheckedChange = {
+                    advancedOn = it
+                    WotaSettings.setAdvanced(prefs, it)
+                }
+            )
+        }
+        Text(
+            text = stringResource(R.string.set_advanced_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = WotaColor.textMid
+        )
+        if (advancedOn) {
+            Spacer(Modifier.height(6.dp))
+            Line()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.set_experimental),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = WotaText,
+                    modifier = Modifier.weight(1f)
+                )
+                WotaSwitch(
+                    checked = experimentalOn,
+                    onCheckedChange = {
+                        experimentalOn = it
+                        WotaSettings.setExperimental(prefs, it)
+                    }
+                )
+            }
+            Text(
+                text = stringResource(R.string.set_experimental_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = WotaColor.textMid
+            )
+            if (experimentalOn) {
+                Spacer(Modifier.height(6.dp))
+                Line()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(R.string.set_arc_weld),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = WotaText,
+                        modifier = Modifier.weight(1f)
+                    )
+                    WotaSwitch(
+                        checked = arcWeldOn,
+                        onCheckedChange = {
+                            arcWeldOn = it
+                            WotaSettings.setArcWeld(prefs, it)
+                        }
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.set_arc_weld_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = WotaColor.textMid
+                )
+            }
+        }
+    }
 
     SettingGroup(stringResource(R.string.set_group_diag))
     Card {

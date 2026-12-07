@@ -73,9 +73,9 @@ internal class RecorderPlatformFixture(classes: File, parent: ClassLoader) : Clo
             sampleRate = 48_000,
             audioEnabled = false, orientationHint = 0, mirrored = false, useGpu = gpu
         )
-        // 21 = RecordProfile 现有参数字段数（2026-12-07 追加 arcMergeMode 后 20→21）；
+        // 22 = RecordProfile 现有参数字段数（2026-12-07 追加 arcWeld 后 21→22）；
         // 反射构造保持"属性值原样搬运"，不在这里复制任何决策逻辑。
-        val ctor = klass.declaredConstructors.single { it.parameterCount == 21 }
+        val ctor = klass.declaredConstructors.single { it.parameterCount == 22 }
         // 枚举必须取隔离 loader 自己那一枚（父 loader 的同名枚举会 argument type mismatch）
         val mergeMode = type("com.wotagei.cam.record.ArcMergeMode").enumConstants.first()
         return ctor.newInstance(
@@ -84,7 +84,7 @@ internal class RecorderPlatformFixture(classes: File, parent: ClassLoader) : Clo
             original.audioEnabled, original.orientationHint, original.mirrored, original.useGpu,
             original.fpsNtsc, original.arcConvert, original.captureAudio, original.audioDenoise,
             original.fullWindowCadence, original.cadenceRetime, original.cadenceRetimeStepNs,
-            mergeMode
+            mergeMode, original.arcWeld
         )
     }
 

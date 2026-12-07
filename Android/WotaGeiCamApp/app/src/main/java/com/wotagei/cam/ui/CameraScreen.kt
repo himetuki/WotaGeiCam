@@ -3628,6 +3628,7 @@ private class RecordRunner(
             // 按本段是否转换跳过下发的话，关掉转换后的录制仍被上段残留模式暗改
             //（无 sidecar 无前缀，用户无从察觉）。重录也是"新会话"，同样必发
             glProvider()?.setArcMergeMode(profile.arcMergeMode)
+            glProvider()?.setArcWeld(profile.arcWeld)
             glProvider()?.setArcConvert(profile.arcConvert, profile.fps)
             glProvider()?.setOutputSurface(
                 surface, profile.width, profile.height, profile.fps, profile.fpsNtsc,
@@ -4463,6 +4464,8 @@ private class RecordRunner(
             arcConvert = arcConvert,
             // 录制期 MEND 取亮方式与播放器共用同一持久化设置；SELECT=带死区，MAX=死区 0
             arcMergeMode = WotaSettings.arcMergeMode(WotaSettings.of(app)),
+            // L3-B1 焊缝默认关；高级+实验+功能三段都开才由引擎建两张历史/当前纹理
+            arcWeld = WotaSettings.arcWeldEffective(WotaSettings.of(app)),
             // ※ 档（相机给不出该 fps 的固定档）按 NTSC 非整数网格落戳：链上 fps 仍是 Int，
             // 只有网格步长改查 ntscGridStepNs（见 record/RecordProfile.fpsNtsc）
             fpsNtsc = !params.fps.value.exact,

@@ -91,6 +91,13 @@
     <string name="set_group_about">关于</string>
     <string name="set_version">版本</string>
     <string name="set_build_id">构建</string>
+    <string name="set_group_advanced">高级功能</string>
+    <string name="set_advanced">高级功能</string>
+    <string name="set_advanced_note">关闭时隐藏实验开关，并停用焊缝等会改变画面的功能；已保存的设置保留，下次打开继续用。</string>
+    <string name="set_experimental">实验功能</string>
+    <string name="set_experimental_note">含合成弧、可能改变真实曝光，默认关；只在理解风险后打开。</string>
+    <string name="set_arc_weld">L3 弧焊缝</string>
+    <string name="set_arc_weld_note">用前后真实帧高光桥接 0.5~3px 细缝，不增帧、不改速度；暗环境先对比开关效果。</string>
     <string name="set_package">包名</string>
     <!-- 2026-10-06「检查更新」上线后原「应用不联网」不再属实：联网只发生在用户点「检查更新」那一下 -->
     <string name="set_about_note">全部数据保存在本机；仅点「检查更新」时联网</string>

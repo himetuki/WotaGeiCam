@@ -66,8 +66,8 @@ class GlArcMendReleaseGuardTest {
         assertEquals("良品必须先真的绿", 0, violations(src).size)
         // 突变 1：解绑分支不再释放补弧通道（= 显存滞留缺陷回潮）
         val noDetachRelease = src.replace(
-            "            arcMendPass?.release()\n            arcMendPass = null\n            return",
-            "            return"
+            "            arcMendPass?.release()\n            arcMendPass = null\n",
+            ""
         )
         assertTrue(
             "解绑分支去掉释放后尺子必须报红",
@@ -75,8 +75,8 @@ class GlArcMendReleaseGuardTest {
         )
         // 突变 2：releaseGl 不再兜底
         val noTeardownRelease = src.replace(
-            "        arcMendPass?.release()\n        arcMendPass = null\n        publishedFrost",
-            "        publishedFrost"
+            "        arcMendPass?.release()\n        arcMendPass = null\n",
+            ""
         )
         assertTrue(
             "releaseGl 去掉兜底后尺子必须报红",

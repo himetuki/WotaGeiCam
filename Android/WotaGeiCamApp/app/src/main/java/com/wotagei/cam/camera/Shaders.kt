@@ -571,7 +571,56 @@ internal object Shaders {
 
     // endregion
 
-    /** 注入到斑马纹/峰值里的曲线取样实现；曲线关着时调用方传空串，源码与引入曲线前逐字相同。 */
+    /**
+     * L3-B1 焊缝（2026-12-07 plan36）：历史帧高光 + 当前帧高光沿 8 个方向桥接。
+     *
+     * 不读回 CPU：只采两张 2D 纹理。对每个像素：
+     * - 当前已是高光 ⇒ 原样输出；
+     * - 否则沿 8 个方向看「前方 g px 的当前高光」与「后方 g px 的历史高光」，两边都亮才把
+     *   前方那颗当前高光整体搬过来——只搬整像素颜色，不逐通道取大，不造色。
+     *
+     * `uG` 是桥接半径（像素），由调用方按实测/实验档给；`uThreshold` 是高光判据（0..1）。
+     * 方向搜索是常量 8 次循环（GLSL ES 1.0 可编译），只在开关打开时执行。
+     */
+    val ARC_WELD_FS = """
+        precision mediump float;
+        varying vec2 vUv;
+        uniform sampler2D uCur;
+        uniform sampler2D uPrev;
+        uniform vec2 uTexel;
+        uniform float uG;
+        uniform float uThreshold;
+
+        float lumaOf(vec3 c) {
+            return dot(c, vec3(0.299, 0.587, 0.114));
+        }
+
+        void main() {
+            vec3 cur = texture2D(uCur, vUv).rgb;
+            if (lumaOf(cur) >= uThreshold || uG <= 0.0) {
+                gl_FragColor = vec4(cur, 1.0);
+                return;
+            }
+            float best = 0.0;
+            vec3 add = vec3(0.0);
+            for (int i = 0; i < 8; i++) {
+                float ang = float(i) * 0.7853981634;
+                vec2 d = vec2(cos(ang), sin(ang));
+                vec3 ahead = texture2D(uCur, vUv + d * uTexel * uG).rgb;
+                vec3 behind = texture2D(uPrev, vUv - d * uTexel * uG).rgb;
+                float la = lumaOf(ahead);
+                float lb = lumaOf(behind);
+                if (la >= uThreshold && lb >= uThreshold && la + lb > best) {
+                    best = la + lb;
+                    // 整颗颜色来自前方当前帧；多方向只选一条，不做颜色混合
+                    add = ahead;
+                }
+            }
+            gl_FragColor = vec4(best > 0.0 ? add : cur, 1.0);
+        }
+    """.trimIndent()
+
+    // endregion
     private const val CURVE_DECL = """
 uniform sampler2D uCurve;
 vec3 applyCurve(vec3 c) {

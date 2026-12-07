@@ -82,7 +82,12 @@ data class RecordProfile(
      * 录制期 MEND 的取亮方式（2026-12-07 plan36）：SELECT=带死区的标准 MEND；MAX=Max 变亮，
      * 死区恒 0。只在 [arcConvert] 非 null 时生效；放在末尾避免既有命名构造点受影响。
      */
-    val arcMergeMode: ArcMergeMode = ArcMergeMode.SELECT
+    val arcMergeMode: ArcMergeMode = ArcMergeMode.SELECT,
+    /**
+     * L3-B1 弧焊缝（实验，默认关）：编码前用历史帧高光桥接 0.5~3px 的细缝。
+     * 开关在高级/实验功能落地前先由设置层持有，关闭时引擎不创建任何焊缝资源。
+     */
+    val arcWeld: Boolean = false
 ) {
     companion object {
         /** 参数表 `codec` 取值：与 MediaRecorder.VideoEncoder / MediaCodec mime 双向映射 */
