@@ -26,6 +26,9 @@ class L5RunnerWiringTest {
             "useGpu = useGpu && l5Target == null"
         ).forEach { assertTrue("L5 runner 缺：$it", runner.contains(it)) }
         assertTrue("L5 目标必须走精确有理数规划", runner.contains("OutputConformPlan.of("))
+        assertTrue("成功结果必须带实际合成帧数", runner.contains("syntheticFrames = l5SyntheticEmitted"))
+        val player = main("player/PlayerScreen.kt")
+        assertTrue("结果横幅必须显示合成帧数", player.contains("player_arc_synthetic_suffix"))
     }
 
     @Test

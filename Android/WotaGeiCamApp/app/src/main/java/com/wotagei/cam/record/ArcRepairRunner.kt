@@ -1514,7 +1514,7 @@ private class ArcRepairSession(
                 // 发布成功后才由任务所有者刷新索引：媒体库 IS_PENDING=0 门现在能看见这一行。
                 // 不在 pending 分支刷新（那一行仍被 pending 门挡住，刷了也只会多做一次全量查询）。
                 MediaRepo.get(ctx).invalidate()
-                ArcRepairResult(true, seg.uri, seg.path, seg.bytes, null, note)
+                ArcRepairResult(true, seg.uri, seg.path, seg.bytes, null, note, syntheticFrames = l5SyntheticEmitted)
             }
             ArcPublishOutcome.PENDING_PUBLISH -> {
                 // 成片已封口且字节在盘上，只是两次清 IS_PENDING 都失败。必须报"待发布"而非成功：
@@ -1531,7 +1531,8 @@ private class ArcRepairSession(
                     bytes = seg.bytes,
                     error = ArcRepairError.PUBLISH_PENDING,
                     note = note,
-                    pendingPublish = true
+                    pendingPublish = true,
+                    syntheticFrames = l5SyntheticEmitted
                 )
             }
             ArcPublishOutcome.DISCARDED -> {

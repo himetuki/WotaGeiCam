@@ -1144,7 +1144,12 @@ fun PlayerScreen(
                     )
                 }
                 arcNotice != null -> {
-                    val result = stringResource(arcResultRes(arcNotice.payload))
+                    val base = stringResource(arcResultRes(arcNotice.payload))
+                    val result = if (arcNotice.payload.syntheticFrames > 0) {
+                        base + stringResource(R.string.player_arc_synthetic_suffix, arcNotice.payload.syntheticFrames)
+                    } else {
+                        base
+                    }
                     if (arcNotice.request.sourceUri == sourceUri) result else stringResource(
                         R.string.player_export_other_source, arcNotice.request.sourceName, result
                     )

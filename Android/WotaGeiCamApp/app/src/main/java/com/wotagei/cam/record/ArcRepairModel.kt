@@ -69,7 +69,12 @@ data class ArcRepairResult(
      * 两次都没清成功，媒体索引里暂时不可见。此时 [ok] 必须为 false（不是纯成功），
      * UI 按 [error] == [ArcRepairError.PUBLISH_PENDING] 给「已保存待发布」专门文案。
      */
-    val pendingPublish: Boolean = false
+    val pendingPublish: Boolean = false,
+    /**
+     * L5 合成弧帧导出实际写入的合成帧数；0 = 普通 MEND/无合成。
+     * 用于结果横幅明确“含合成弧帧 N 帧”，不只依赖文件名。
+     */
+    val syntheticFrames: Int = 0
 )
 
 /**

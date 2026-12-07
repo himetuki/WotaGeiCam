@@ -35,6 +35,7 @@
     <string name="player_l5_title">合成弧帧导出（L5，实验）</string>
     <string name="player_l5_export">导出 %1$s 含合成弧帧</string>
     <string name="player_l5_note">插入合成弧帧补足 24.000/23.976；背景拷自真实帧，只搬过阈高光；只走 CPU，不改原片</string>
+    <string name="player_arc_synthetic_suffix">（含合成弧帧 %1$d 帧）</string>
     <string name="player_arc_done">修复完成，已存入相册</string>
     <string name="player_arc_pending_publish">修复已完成，文件已保存待发布（相册暂不可见）</string>
     <string name="player_arc_failed">修复失败</string>
