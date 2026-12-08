@@ -69,6 +69,10 @@ internal class ArcWeldPass {
         threshold = t.coerceIn(0.05f, 0.95f)
     }
 
+    fun setMotion(m: Float) {
+        motion = m.coerceIn(0f, 0.5f)
+    }
+
     fun ensure(w: Int, h: Int): Boolean {
         if (ready && width == w && height == h) return true
         release()

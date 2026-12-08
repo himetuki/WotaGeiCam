@@ -1388,7 +1388,12 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
      * L3-B1 焊缝开关（默认关）。关闭时释放两张编码尺寸 RGBA 纹理与 shader；
      * 打开后首帧无历史帧，按直通输出。`gPx` 是桥接半径（像素），`threshold` 是高光判据。
      */
-    fun setArcWeld(enabled: Boolean, gPx: Float = 1.5f, threshold: Float = 0.55f) {
+    fun setArcWeld(
+        enabled: Boolean,
+        gPx: Float = 1.5f,
+        threshold: Float = 0.55f,
+        motion: Float = 0.06f
+    ) {
         if (released.get()) return
         postGl {
             arcWeldEnabled = enabled
@@ -1401,11 +1406,12 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
             val pass = ArcWeldPass().also {
                 it.setG(gPx)
                 it.setThreshold(threshold)
+                it.setMotion(motion)
             }
             arcWeldPass?.release()
             arcWeldPass = pass
             if (encoderWidth > 0 && encoderHeight > 0) pass.ensure(encoderWidth, encoderHeight)
-            Log.i(TAG_GL, "arcWeld=on g=${gPx}px threshold=$threshold mode=8dir-bridge noCpuFit=true")
+            Log.i(TAG_GL, "arcWeld=on g=${gPx}px threshold=$threshold motion=$motion mode=8dir-bridge noCpuFit=true")
         }
     }
 

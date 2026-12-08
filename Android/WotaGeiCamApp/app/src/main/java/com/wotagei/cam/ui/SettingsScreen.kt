@@ -200,6 +200,8 @@ object WotaSettings {
     const val KEY_ARC_WELD_G = "arc_weld_g"
     /** L3 高光阈值（0..1）：默认 0.55，现场按实际亮度调 */
     const val KEY_ARC_WELD_THRESHOLD = "arc_weld_threshold"
+    /** L3 同位置前后帧差门限（0..1）：默认 0.06，压静态路灯/亮边 */
+    const val KEY_ARC_WELD_MOTION = "arc_weld_motion"
     /** 高级功能总开关（plan36 §11.3）：默认关，关闭时实验开关隐藏、相关功能不应用 */
     const val KEY_ADVANCED = "advanced_enabled"
     /** 实验功能子开关：只有高级功能打开后才可见/可用 */
@@ -436,6 +438,14 @@ object WotaSettings {
 
     fun setArcWeldThreshold(prefs: SharedPreferences, threshold: Float) {
         prefs.edit().putFloat(KEY_ARC_WELD_THRESHOLD, threshold.coerceIn(0.3f, 0.8f)).apply()
+    }
+
+    /** L3 同位置前后帧差门限：0.02~0.15；默认 0.06，越大越只保留明显运动 */
+    fun arcWeldMotion(prefs: SharedPreferences): Float =
+        prefs.getFloat(KEY_ARC_WELD_MOTION, 0.06f).coerceIn(0.02f, 0.15f)
+
+    fun setArcWeldMotion(prefs: SharedPreferences, motion: Float) {
+        prefs.edit().putFloat(KEY_ARC_WELD_MOTION, motion.coerceIn(0.02f, 0.15f)).apply()
     }
 
     fun advanced(prefs: SharedPreferences): Boolean = prefs.getBoolean(KEY_ADVANCED, false)
@@ -1534,6 +1544,7 @@ private fun BlockDiag(prefs: SharedPreferences) {
     var arcWeldOn by remember { mutableStateOf(WotaSettings.arcWeld(prefs)) }
     var arcWeldG by remember { mutableStateOf(WotaSettings.arcWeldG(prefs)) }
     var arcWeldThreshold by remember { mutableStateOf(WotaSettings.arcWeldThreshold(prefs)) }
+    var arcWeldMotion by remember { mutableStateOf(WotaSettings.arcWeldMotion(prefs)) }
 
     SettingGroup(stringResource(R.string.set_group_advanced))
     Card {
@@ -1637,6 +1648,20 @@ private fun BlockDiag(prefs: SharedPreferences) {
                         text = stringResource(R.string.set_arc_weld_tune_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = WotaColor.textMid
+                    )
+                    Text(
+                        text = stringResource(R.string.set_arc_weld_motion, arcWeldMotion),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WotaText
+                    )
+                    Slider(
+                        value = arcWeldMotion,
+                        onValueChange = {
+                            arcWeldMotion = it
+                            WotaSettings.setArcWeldMotion(prefs, it)
+                        },
+                        valueRange = 0.02f..0.15f,
+                        steps = 12
                     )
                 }
             }

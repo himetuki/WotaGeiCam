@@ -91,7 +91,9 @@ data class RecordProfile(
     /** L3 桥接半径（像素）；仅 [arcWeld] 为 true 时下发，默认 1.5。 */
     val arcWeldG: Float = 1.5f,
     /** L3 高光阈值（0..1）；仅 [arcWeld] 为 true 时下发，默认 0.55。 */
-    val arcWeldThreshold: Float = 0.55f
+    val arcWeldThreshold: Float = 0.55f,
+    /** L3 同位置前后帧差门限（0..1）；默认 0.06，压静态高光。 */
+    val arcWeldMotion: Float = 0.06f
 ) {
     companion object {
         /** 参数表 `codec` 取值：与 MediaRecorder.VideoEncoder / MediaCodec mime 双向映射 */
