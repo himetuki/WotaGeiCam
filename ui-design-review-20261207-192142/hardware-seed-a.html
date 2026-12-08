@@ -1,0 +1,757 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>实体相机硬件 · Seed A · WotaGeiCam</title>
+<style>
+:root {
+  --bg: #110F0E; --surface: #1F1B19; --surface2: #2A2522;
+  --text: #F4F1EC; --text-dim: #B7B1A9; --accent: #2FF976; --accent2: #E345AC;
+  --rec: #FF4D4F; --warn: #F5A524; --ok: #4CD07D; --border: rgba(244, 241, 236, 0.200);
+  --radius-control: 8px; --radius-panel: 12px;
+  --control-h: 44px; --readout-size: 22px; --label-size: 10px;
+  --gap: 8px; --edge: 16px; --icon-size: 24px; --font-scale: 1.05; --panel-size: 0px;
+  --font-mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: #0A0C0F;
+  color: #EDE9E3;
+  font-family: Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  overflow-x: hidden;
+}
+button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.icon { width: var(--icon-size); height: var(--icon-size); fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.review-shell { min-height: 100vh; display: flex; flex-direction: column; }
+.review-header {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 24px;
+  padding: 22px 28px 16px; border-bottom: 1px solid rgba(255,255,255,.08);
+  background: linear-gradient(180deg, #111419, #0A0C0F);
+}
+.eyebrow { color: #8D959F; font-size: 11px; letter-spacing: .16em; text-transform: uppercase; }
+.review-header h1 { margin: 6px 0 4px; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
+.review-header p { margin: 0; color: #8D959F; font: 11px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; }
+.review-actions { display: flex; gap: 8px; flex: none; }
+.review-actions button {
+  min-height: 38px; padding: 0 14px; border: 1px solid rgba(255,255,255,.14);
+  border-radius: 6px; background: #15191F; color: #D7D9DD; font-size: 12px;
+}
+.review-actions button:hover { border-color: rgba(255,255,255,.28); background: #1B2027; }
+.viewport-wrap { flex: 1; display: grid; place-items: center; padding: 24px; }
+.viewport {
+  position: relative; width: min(1280px, 96vw); aspect-ratio: 16 / 9; overflow: hidden;
+  border-radius: 10px; background: #000; border: 1px solid rgba(255,255,255,.12);
+  box-shadow: 0 30px 90px rgba(0,0,0,.55), 0 0 0 8px rgba(255,255,255,.02);
+}
+.review-footer { padding: 12px 28px 18px; color: #707783; font-size: 11px; display: flex; justify-content: space-between; gap: 16px; }
+.scene { position: absolute; inset: 0; width: 100%; height: 100%; }
+.app-ui { position: absolute; inset: 0; color: var(--text); user-select: none; }
+.scrim { position: absolute; left: 0; right: 0; pointer-events: none; }
+.safe-guides { position: absolute; inset: var(--edge); border: 1px dashed rgba(255,255,255,.42); display: none; pointer-events: none; z-index: 50; }
+body.show-guides .safe-guides { display: block; }
+.guide-v { position: absolute; left: 50%; top: 0; bottom: 0; border-left: 1px dashed rgba(255,255,255,.22); }
+.guide-h { position: absolute; top: 50%; left: 0; right: 0; border-top: 1px dashed rgba(255,255,255,.22); }
+.guide-label { position: absolute; left: 6px; top: 6px; color: rgba(255,255,255,.65); font: 9px ui-monospace, monospace; letter-spacing: .12em; }
+.spec-drawer {
+  position: fixed; z-index: 100; top: 0; right: 0; bottom: 0; width: min(620px, 94vw);
+  background: #0E1116; border-left: 1px solid rgba(255,255,255,.14); box-shadow: -30px 0 80px rgba(0,0,0,.55);
+  transform: translateX(102%); transition: transform .18s ease; display: flex; flex-direction: column;
+}
+.spec-drawer.open { transform: translateX(0); }
+.spec-head { padding: 18px 20px; border-bottom: 1px solid rgba(255,255,255,.1); display: flex; justify-content: space-between; align-items: center; }
+.spec-head h2 { margin: 0; font-size: 16px; }
+.spec-head button { width: 36px; height: 36px; border-radius: 6px; background: #1A1F26; }
+.spec-body { overflow: auto; padding: 18px 20px 28px; }
+.spec-body p { color: #AAB0B8; font-size: 12px; line-height: 1.7; }
+.spec-body pre { margin: 0; padding: 16px; background: #080A0D; border: 1px solid rgba(255,255,255,.08); border-radius: 6px; color: #C9D1DC; font: 11px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; }
+body.embed .review-header, body.embed .review-footer { display: none; }
+body.embed .viewport-wrap { padding: 0; display: block; }
+body.embed .viewport { width: 100vw; height: 100vh; aspect-ratio: auto; border: 0; border-radius: 0; box-shadow: none; }
+
+
+.hardware .hw-vignette { position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 140px rgba(0,0,0,.55); }
+.hw-topbar { position: absolute; top: 0; left: 0; right: 0; height: 64px; display: flex; align-items: center; gap: 10px; padding: 0 var(--edge); background: linear-gradient(180deg, #1A1D21, #0B0D10); border-bottom: 1px solid rgba(255,255,255,.16); box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+.hw-brand { margin-right: auto; font: 700 14px ui-monospace, monospace; letter-spacing: .18em; color: #D9D5CE; }
+.hw-brand span { color: var(--accent); }
+.hw-status-cell { height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid rgba(255,255,255,.18); border-radius: var(--radius-control); background: linear-gradient(180deg, #24282D, #111418); box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 2px 4px rgba(0,0,0,.35); font: 11px ui-monospace, monospace; letter-spacing: .06em; }
+.hw-status-cell b { color: var(--accent); font-weight: 600; }
+.led { width: 7px; height: 7px; border-radius: 50%; background: var(--rec); box-shadow: 0 0 10px var(--rec); }
+.hw-key { min-width: 64px; height: var(--control-h); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 1px solid rgba(255,255,255,.2); border-radius: var(--radius-control); background: linear-gradient(180deg, #30353B, #171A1E); box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 3px 0 #050607, 0 5px 10px rgba(0,0,0,.4); color: #C9C6C0; }
+.hw-key span { font: 9px ui-monospace, monospace; letter-spacing: .08em; }
+.hw-key.small { min-width: 48px; width: 48px; }
+.hw-key:hover { color: #fff; border-color: rgba(255,255,255,.34); }
+.hw-key:active { transform: translateY(2px); box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 1px 0 #050607; }
+.hw-key.selected { color: var(--accent); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent), inset 0 1px 0 rgba(255,255,255,.12), 0 3px 0 #050607, 0 0 16px rgba(0,0,0,.35); }
+.hw-left-deck { position: absolute; left: var(--edge); top: 86px; display: grid; grid-template-columns: repeat(2, 68px); gap: 10px; }
+.hw-deck-label { grid-column: 1 / -1; color: #8E949B; font: 9px ui-monospace, monospace; letter-spacing: .18em; margin-bottom: 2px; }
+.hw-right-cluster { position: absolute; right: var(--edge); top: 86px; width: 224px; display: grid; gap: 8px; }
+.hw-dial { width: 200px; height: 200px; margin: 0 auto; filter: drop-shadow(0 12px 20px rgba(0,0,0,.55)); }
+.dial-svg { width: 100%; height: 100%; }
+.hw-lcd { min-height: 52px; padding: 8px 10px; border: 1px solid rgba(255,255,255,.18); border-radius: var(--radius-control); background: linear-gradient(180deg, #071613, #0A0D0C); box-shadow: inset 0 0 18px rgba(0,0,0,.75), 0 2px 0 rgba(255,255,255,.05); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.hw-lcd span { display: block; color: #6F8F86; font-size: 8px; letter-spacing: .16em; }
+.hw-lcd strong { display: block; margin-top: 3px; color: #C8F5E8; font-size: 22px; line-height: 1; letter-spacing: .02em; text-shadow: 0 0 10px rgba(76,208,125,.25); }
+.hw-lcd-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.hw-level { opacity: .92; }
+.level-svg { width: 100%; height: auto; display: block; }
+.hw-bottom-deck { position: absolute; left: var(--edge); right: var(--edge); bottom: var(--edge); display: flex; align-items: center; justify-content: space-between; }
+.hw-gallery { width: 52px; height: 48px; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.24); border-radius: var(--radius-control); background: linear-gradient(180deg, #2A2F35, #111418); box-shadow: 0 3px 0 #050607; }
+.hw-gallery span { width: 32px; height: 24px; border: 1px solid rgba(255,255,255,.5); background: linear-gradient(135deg, var(--accent2), transparent 65%), #0B0D10; }
+.hw-shutter { width: 76px; height: 76px; display: grid; place-items: center; border: 4px solid #2B2F34; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #4A5057, #171A1E 70%); box-shadow: 0 5px 0 #050607, 0 10px 22px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.18); }
+.hw-shutter span { width: 50px; height: 50px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #FF7A7C, var(--rec) 65%); box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); }
+.hw-shutter:active { transform: translateY(2px); }
+.hw-rocker { display: flex; padding: 3px; border: 1px solid rgba(255,255,255,.18); border-radius: var(--radius-control); background: #0B0D10; box-shadow: inset 0 2px 6px rgba(0,0,0,.7); }
+.hw-rocker button { min-width: 64px; height: 38px; border-radius: calc(var(--radius-control) - 2px); color: #8F959C; font-size: 12px; }
+.hw-rocker button.selected { color: #111; background: linear-gradient(180deg, #E6E2DB, #B9B4AC); box-shadow: 0 1px 3px rgba(0,0,0,.5); }
+.hw-audio { min-width: 92px; font-family: ui-monospace, monospace; text-align: right; }
+.hw-audio span { display: block; color: #8F959C; font-size: 8px; letter-spacing: .16em; }
+.hw-audio b { color: var(--accent); font-size: 20px; }
+
+
+/* Seed variant: 4b9df300f9ef | sha256(seed|language|dimension|option_count) */
+body { font-family: Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+.app-ui { --scrim-strength: 0.4; }
+.texture-grain .app-ui::after,
+.texture-grid .app-ui::after,
+.texture-scanline .app-ui::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 40; }
+.texture-grain .app-ui::after { opacity: .16; mix-blend-mode: soft-light; background-image: repeating-radial-gradient(circle at 20% 30%, rgba(255,255,255,.22) 0 1px, transparent 1px 4px); background-size: 7px 7px; }
+.texture-grid .app-ui::after { opacity: .10; background-image: linear-gradient(rgba(255,255,255,.16) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.16) 1px, transparent 1px); background-size: 32px 32px; }
+.texture-scanline .app-ui::after { opacity: .08; background-image: repeating-linear-gradient(0deg, rgba(255,255,255,.22) 0 1px, transparent 1px 4px); }
+.scene-stage .scene { filter: saturate(1.12) contrast(1.05); }
+.scene-studio .scene { filter: saturate(.72) brightness(1.10); }
+.scene-street .scene { filter: saturate(.92) contrast(1.16); }
+.scene-abstract .scene { filter: hue-rotate(14deg) saturate(1.28); }
+
+.cinema .scrim.top { background: linear-gradient(180deg, rgba(0,0,0,var(--scrim-strength)), transparent); }
+.cinema .scrim.bottom { background: linear-gradient(0deg, rgba(0,0,0,var(--scrim-strength)), transparent); }
+.cinema .scrim.left, .cinema .scrim.right { display: none; top: 0; bottom: 0; width: 30%; }
+.cinema .scrim.left { left: 0; background: linear-gradient(90deg, rgba(0,0,0,var(--scrim-strength)), transparent); }
+.cinema .scrim.right { right: 0; background: linear-gradient(270deg, rgba(0,0,0,var(--scrim-strength)), transparent); }
+body.scrim-left-right .cinema .scrim.top, body.scrim-left-right .cinema .scrim.bottom { display: none; }
+body.scrim-left-right .cinema .scrim.left, body.scrim-left-right .cinema .scrim.right { display: block; }
+body.scrim-full .cinema .scrim { display: none; }
+body.scrim-full .cinema { background: rgba(0,0,0,var(--scrim-strength)); }
+
+body.control-outline .rail-item, body.control-outline .bare-icon { border: 1px solid var(--border); }
+body.control-raised .rail-item { background: linear-gradient(180deg, rgba(255,255,255,.14), rgba(0,0,0,.28)); border: 1px solid var(--border); box-shadow: 0 3px 10px rgba(0,0,0,.28); }
+body.control-inset .rail-item { background: rgba(0,0,0,.34); box-shadow: inset 0 2px 8px rgba(0,0,0,.45); }
+body.press-scale .app-ui button:active { transform: scale(.97); }
+body.press-translate .app-ui button:active { transform: translateY(2px); }
+body.press-dim .app-ui button:active { opacity: .68; }
+body.press-scale-translate .app-ui button:active { transform: translateY(1px) scale(.98); }
+body.selected-color .rail-item.selected { color: var(--accent); }
+body.selected-indicator .rail-item.selected { color: var(--accent); }
+body.selected-color-indicator .rail-item.selected { color: var(--accent); }
+body.selected-fill .rail-item.selected, body.selected-fill .hw-key.selected, body.selected-fill .ind-cell.selected { background: var(--accent) !important; color: #111 !important; border-color: var(--accent) !important; box-shadow: none !important; }
+body.selected-fill .rail-item.selected span, body.selected-fill .hw-key.selected span, body.selected-fill .ind-cell.selected span, body.selected-fill .ind-cell.selected b { color: #111 !important; }
+body.selected-border .hw-key.selected, body.selected-border .ind-cell.selected { border-color: var(--accent) !important; box-shadow: inset 0 0 0 1px var(--accent) !important; }
+body.selected-glow .hw-key.selected, body.selected-glow .ind-cell.selected { box-shadow: 0 0 18px var(--accent), inset 0 0 0 1px var(--accent) !important; }
+body.selected-underline .ind-cell.selected { box-shadow: inset 0 -3px 0 var(--accent) !important; }
+body.selected-left-bar .ind-cell.selected { box-shadow: inset 4px 0 0 var(--accent) !important; }
+body.selected-corner .ind-cell.selected { box-shadow: inset 3px 3px 0 var(--accent) !important; }
+body.label-inline .rail-item { flex-direction: row; width: auto; min-width: 58px; padding: 0 8px; gap: 6px; }
+body.label-hidden .rail-item span { display: none; }
+body.icon-solid .icon { fill: currentColor; stroke-width: 1.2; }
+body.icon-mixed .rail-item.selected .icon { fill: currentColor; }
+
+body.readouts-two-column .cinema-readouts { display: grid; grid-template-columns: repeat(2, minmax(96px, 1fr)); min-width: 240px; }
+body.readouts-inline .cinema-readouts { flex-direction: row; min-width: 0; }
+body.readouts-inline .readout { flex-direction: column; gap: 2px; align-items: flex-start; }
+body.readouts-inline .cinema-readouts.right .readout { align-items: flex-end; }
+
+body.dock-compact .cinema-bottom { justify-content: center; gap: 32px; }
+body.dock-compact .cinema-bottom .bitrate { position: absolute; left: 0; }
+body.dock-expanded .cinema-bottom { display: grid; grid-template-columns: 1fr auto auto 1fr; }
+body.dock-expanded .cinema-bottom .gallery-thumb { justify-self: start; }
+body.dock-expanded .cinema-bottom .lens-selector { justify-self: end; }
+body.dock-compact .hw-bottom-deck { justify-content: center; gap: 28px; }
+body.dock-compact .hw-bottom-deck .hw-audio { position: absolute; right: 0; }
+body.dock-expanded .hw-bottom-deck { display: grid; grid-template-columns: 1fr auto 1fr auto; }
+body.dock-expanded .hw-bottom-deck .hw-gallery { justify-self: start; }
+body.dock-expanded .hw-bottom-deck .hw-audio { justify-self: end; }
+body.dock-compact .ind-bottom-grid { grid-template-columns: 1fr 2fr 1fr; }
+body.dock-compact .ind-bottom-grid .ind-cell:first-child { display: none; }
+body.dock-expanded .ind-bottom-grid { grid-template-columns: 1fr 1fr 2fr 1fr; }
+body.dock-expanded .ind-bottom-grid .rec-cell { grid-column: auto; }
+
+body.topbar-split .cinema-top.right { flex-direction: column; align-items: flex-end; }
+body.topbar-stacked .cinema-top.left { top: calc(var(--edge) + 34px); }
+body.topbar-split .hw-topbar { height: 78px; flex-wrap: wrap; align-content: center; }
+body.topbar-stacked .hw-topbar { display: grid; grid-template-columns: auto 1fr auto; grid-template-rows: 20px 36px; height: 80px; row-gap: 4px; align-content: center; }
+body.topbar-stacked .hw-brand { grid-column: 1 / -1; }
+
+body.deck-2 .hw-left-deck { grid-template-columns: repeat(2, 68px); }
+body.deck-3 .hw-left-deck { grid-template-columns: repeat(3, 68px); }
+body.dial-side .hw-right-cluster { width: 340px; grid-template-columns: 140px 1fr; }
+body.dial-side .hw-dial { grid-row: 1 / 4; width: 140px; height: 140px; }
+body.dial-bottom .hw-right-cluster { display: flex; flex-direction: column-reverse; }
+body.keys-low-profile .hw-key { box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 1px 0 #050607; }
+body.keys-metal .hw-key { background: linear-gradient(180deg, #4A5057, #202429 55%, #121518); border-color: rgba(255,255,255,.28); }
+body.lcd-amber .hw-lcd { background: linear-gradient(180deg, #1B1205, #0D0A06); border-color: rgba(245,165,36,.35); }
+body.lcd-amber .hw-lcd span { color: #B98532; }
+body.lcd-amber .hw-lcd strong { color: #FFD18A; text-shadow: 0 0 10px rgba(245,165,36,.28); }
+body.lcd-ice .hw-lcd { background: linear-gradient(180deg, #07121B, #060B10); border-color: rgba(120,190,255,.35); }
+body.lcd-ice .hw-lcd span { color: #6FA3C7; }
+body.lcd-ice .hw-lcd strong { color: #C7E9FF; text-shadow: 0 0 10px rgba(120,190,255,.28); }
+
+body.grid-2 .ind-left-grid { grid-template-columns: repeat(2, 96px); }
+body.grid-3 .ind-left-grid { grid-template-columns: repeat(3, 88px); }
+body.grid-4 .ind-left-grid { grid-template-columns: repeat(4, 78px); }
+body.cells-3 .ind-top-grid { grid-template-columns: repeat(3, 1fr); }
+body.cells-4 .ind-top-grid { grid-template-columns: repeat(4, 1fr); }
+body.cells-5 .ind-top-grid { grid-template-columns: repeat(5, 1fr); }
+body.meter-segmented .meter { background: repeating-linear-gradient(90deg, #24282D 0 8px, #0B0D10 8px 10px); }
+body.meter-segmented .meter i { background: repeating-linear-gradient(90deg, var(--accent) 0 8px, transparent 8px 10px); }
+body.meter-needle .meter { position: relative; height: 10px; background: #0B0D10; }
+body.meter-needle .meter i { position: absolute; top: -5px; width: 2px; height: 20px; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+body.meters-stack .ind-right-grid { grid-template-columns: 1fr; }
+body.meters-split .ind-right-grid { grid-template-columns: 1fr 1fr; }
+body.meters-rail .ind-right-grid { grid-template-columns: 1fr 1fr; width: 300px; }
+
+.cinema .viewfinder-stage, .cinema .cinema-stage-ui { position: absolute; inset: 0; }
+.cinema .viewfinder-stage { overflow: hidden; background: #000; }
+.cinema .cinema-stage-ui { z-index: 2; }
+.cinema.panel-left .viewfinder-stage, .cinema.panel-left .cinema-stage-ui { right: var(--panel-size); }
+.cinema.panel-right .viewfinder-stage, .cinema.panel-right .cinema-stage-ui { left: var(--panel-size); }
+.cinema.panel-bottom .viewfinder-stage, .cinema.panel-bottom .cinema-stage-ui { bottom: var(--panel-size); }
+.cinema .parameter-panel { position: absolute; z-index: 3; background: var(--surface); color: var(--text); }
+.cinema.panel-left .parameter-panel { left: 0; top: 0; bottom: 0; width: var(--panel-size); border-right: 1px solid var(--border); }
+.cinema.panel-right .parameter-panel { right: 0; top: 0; bottom: 0; width: var(--panel-size); border-left: 1px solid var(--border); }
+.cinema.panel-bottom .parameter-panel { left: 0; right: 0; bottom: 0; height: var(--panel-size); border-top: 1px solid var(--border); }
+.cinema.panel-style-separated .parameter-panel { background: var(--bg); }
+.cinema.panel-style-inset .parameter-panel { background: var(--surface2); box-shadow: inset 0 0 28px rgba(0,0,0,.45); }
+.cinema .parameter-panel .panel-label { display: flex; align-items: center; justify-content: space-between; color: var(--text-dim); font: 10px ui-monospace, monospace; letter-spacing: .16em; }
+.cinema .parameter-panel .panel-label b { color: var(--accent); font-weight: 600; }
+.cinema.panel-left .parameter-panel, .cinema.panel-right .parameter-panel { display: flex; flex-direction: column; justify-content: space-between; gap: 22px; padding: 22px 18px; }
+.cinema.panel-left .parameter-panel .cinema-readouts, .cinema.panel-right .parameter-panel .cinema-readouts { margin: auto 0; }
+.cinema.panel-bottom .parameter-panel { display: flex; align-items: center; gap: 28px; padding: 14px 22px; }
+.cinema.panel-bottom .parameter-panel .panel-label { min-width: 120px; }
+.cinema .parameter-panel .cinema-readouts { position: static; transform: none; min-width: 0; flex: 1; }
+.cinema.panel-bottom .parameter-panel .cinema-readouts { flex-direction: row; justify-content: space-between; gap: 18px; }
+.cinema.panel-bottom .parameter-panel .readout { flex-direction: column; gap: 3px; align-items: flex-start; }
+.cinema .parameter-panel .readout { text-shadow: none; }
+
+.hw-left-deck.right { left: auto; right: var(--edge); }
+.hw-right-cluster.left { right: auto; left: var(--edge); }
+.ind-left-grid.right { left: auto; right: var(--edge); }
+.ind-right-grid.left { right: auto; left: var(--edge); }
+
+body.control-outline .hw-key { background: transparent; box-shadow: none; }
+body.control-raised .hw-key { background: linear-gradient(180deg, #30353B, #171A1E); box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 3px 0 #050607, 0 5px 10px rgba(0,0,0,.4); }
+body.control-inset .hw-key { background: #0B0D10; box-shadow: inset 0 2px 8px rgba(0,0,0,.65); }
+body.label-inline .hw-key { flex-direction: row; width: auto; min-width: 72px; padding: 0 8px; gap: 6px; }
+body.label-hidden .hw-key span { display: none; }
+body.control-outline .ind-cell { background: transparent; }
+body.control-raised .ind-cell { background: linear-gradient(180deg, rgba(255,255,255,.10), rgba(0,0,0,.18)); }
+body.control-inset .ind-cell { background: #07090B; box-shadow: inset 0 2px 8px rgba(0,0,0,.55); }
+body.label-inline .ind-cell span, body.label-inline .ind-cell b { display: inline; margin-right: 6px; }
+body.label-hidden .ind-cell span { display: none; }
+
+
+</style>
+</head>
+<body class="texture-grain scene-abstract font-system control-raised press-dim selected-fill label-inline icon-mixed readouts-inline dock-classic topbar-minimal deck-2 dial-bottom keys-raised lcd-amber" data-design-id="hardware-a-8e55a631">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="1"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></symbol>
+    <symbol id="i-curve" viewBox="0 0 24 24"><path d="M3 19V5M3 19h18M6 16c3 0 3-8 6-8s3 8 6 8"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4v16M4 12h16"/></symbol>
+    <symbol id="i-glow" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></symbol>
+    <symbol id="i-tone" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></symbol>
+    <symbol id="i-echo" viewBox="0 0 24 24"><path d="M4 12c3-6 5 6 8 0s5 6 8 0M4 18c3-6 5 6 8 0s5 6 8 0"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 13.5v-3l-2-.6a7 7 0 0 0-.7-1.6l1-1.8-2.1-2.1-1.8 1A7 7 0 0 0 11.8 5L11.2 3H8.2l-.6 2a7 7 0 0 0-1.6.7l-1.8-1-2.1 2.1 1 1.8a7 7 0 0 0-.7 1.6l-2 .6v3l2 .6a7 7 0 0 0 .7 1.6l-1 1.8 2.1 2.1 1.8-1a7 7 0 0 0 1.6.7l.6 2h3l.6-2a7 7 0 0 0 1.6-.7l1.8 1 2.1-2.1-1-1.8a7 7 0 0 0 .7-1.6z"/></symbol>
+    <symbol id="i-gallery" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="M4 17l5-5 4 4 3-3 4 4"/></symbol>
+    <symbol id="i-focus" viewBox="0 0 24 24"><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M8 21H3v-5"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-flash" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
+  </defs>
+</svg>
+
+<div class="review-shell">
+  <header class="review-header">
+    <div>
+      <div class="eyebrow">WotaGeiCam · Android UI Language Study</div>
+      <h1>实体相机硬件 · Seed A</h1>
+      <p>2026-12-07T19:21:42+08:00 · sha256 8e55a631a3597a99ed8a8b9a9fc6271b9e198aeb513c1fc5871a4e4ce3f7d1dc</p>
+    </div>
+    <div class="review-actions">
+      <button id="toggle-guides" type="button">显示标注</button>
+      <button id="toggle-spec" type="button">AI 移植规格</button>
+    </div>
+  </header>
+  <main class="viewport-wrap">
+    <section class="viewport" aria-label="实体相机硬件 界面预览">
+
+<div class="app-ui hardware" data-language="hardware">
+  
+<svg class="scene" viewBox="0 0 1600 720" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <defs>
+    <linearGradient id="scene-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#050607"/>
+      <stop offset="0.55" stop-color="#0B0D10"/>
+      <stop offset="1" stop-color="#030405"/>
+    </linearGradient>
+    <radialGradient id="spot-a">
+      <stop offset="0" stop-color="#2FF976" stop-opacity="0.78"/>
+      <stop offset="0.45" stop-color="#2FF976" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#2FF976" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="spot-b">
+      <stop offset="0" stop-color="#E345AC" stop-opacity="0.6799999999999999"/>
+      <stop offset="0.5" stop-color="#E345AC" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#E345AC" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="blur-40"><feGaussianBlur stdDeviation="40"/></filter>
+    <filter id="blur-16"><feGaussianBlur stdDeviation="16"/></filter>
+    <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#111418"/>
+      <stop offset="1" stop-color="#050607"/>
+    </linearGradient>
+  </defs>
+  <rect width="1600" height="720" fill="url(#scene-bg)"/>
+  <ellipse cx="325" cy="229" rx="360" ry="300" fill="url(#spot-a)" filter="url(#blur-40)"/>
+  <ellipse cx="1085" cy="309" rx="330" ry="260" fill="url(#spot-b)" filter="url(#blur-40)"/>
+  <path d="M0 520 L1600 470 L1600 720 L0 720 Z" fill="url(#floor)"/>
+  <g opacity="0.35" stroke="#8FA0B5" stroke-width="2">
+    <path d="M80 0 L80 520"/>
+    <path d="M1520 0 L1520 500"/>
+    <path d="M0 120 L1600 90"/>
+  </g>
+  <g filter="url(#blur-16)">
+    <ellipse cx="655" cy="390" rx="120" ry="210" fill="#090A0C"/>
+    <circle cx="660" cy="205" r="58" fill="#0B0C0E"/>
+    <path d="M575 410 Q655 330 745 410 L900 720 L620 720 Z" fill="#070809"/>
+  </g>
+  <g opacity="0.9">
+    <path d="M455 500 L505 260" stroke="#2FF976" stroke-width="9" stroke-linecap="round" filter="url(#blur-16)"/>
+    <path d="M455 500 L505 260" stroke="#2FF976" stroke-width="3" stroke-linecap="round"/>
+    <path d="M875 470 L825 220" stroke="#E345AC" stroke-width="8" stroke-linecap="round" filter="url(#blur-16)"/>
+    <path d="M875 470 L825 220" stroke="#E345AC" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <rect width="1600" height="720" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="2"/>
+</svg>
+
+  <div class="hw-vignette"></div>
+  
+<div class="safe-guides" aria-hidden="true">
+  <div class="guide-v"></div><div class="guide-h"></div>
+  <span class="guide-label">SAFE AREA</span>
+</div>
+
+  <div class="hw-topbar topbar-minimal" data-component="TopBar">
+    <div class="hw-brand">WOTA<span>/</span>CAM</div>
+    <div class="hw-status-cell"><span class="led"></span>REC <b>00:12</b></div>
+    <div class="hw-status-cell">1920×1080 <b>24p</b></div>
+    <button class="hw-key small" data-component="HardwareKey" aria-label="设置"><svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg></button>
+  </div>
+  <div class="hw-left-deck deck-2 right" data-component="HardwareDeck">
+    <div class="hw-deck-label">TOOL BANK</div>
+    <button class="hw-key selected" data-component="HardwareKey" data-state="selected"><svg class="icon" aria-hidden="true"><use href="#i-grid"></use></svg><span>REF</span></button><button class="hw-key " data-component="HardwareKey" data-state="default"><svg class="icon" aria-hidden="true"><use href="#i-curve"></use></svg><span>RGB</span></button><button class="hw-key " data-component="HardwareKey" data-state="default"><svg class="icon" aria-hidden="true"><use href="#i-monitor"></use></svg><span>MON</span></button><button class="hw-key " data-component="HardwareKey" data-state="default"><svg class="icon" aria-hidden="true"><use href="#i-glow"></use></svg><span>GLOW</span></button><button class="hw-key " data-component="HardwareKey" data-state="default"><svg class="icon" aria-hidden="true"><use href="#i-focus"></use></svg><span>AF</span></button>
+  </div>
+  <div class="hw-right-cluster dial-bottom left" data-component="InstrumentCluster">
+    <div class="hw-dial">
+<svg class="dial-svg" viewBox="0 0 200 200" aria-hidden="true">
+  <circle cx="100" cy="100" r="96" fill="#0A0C0E" stroke="#B7B1A9" stroke-opacity="0.35"/>
+  <circle cx="100" cy="100" r="70" fill="#111418" stroke="#2FF976" stroke-opacity="0.35"/>
+  <line x1="63.00" y1="35.91" x2="55.00" y2="22.06" stroke="#B7B1A9" stroke-opacity="0.9" stroke-width="2"/><line x1="71.95" y1="22.95" x2="69.22" y2="15.43" stroke="#B7B1A9" stroke-opacity="0.35" stroke-width="1"/><line x1="85.76" y1="19.25" x2="84.37" y2="11.37" stroke="#B7B1A9" stroke-opacity="0.35" stroke-width="1"/><line x1="100.00" y1="18.00" x2="100.00" y2="10.00" stroke="#B7B1A9" stroke-opacity="0.35" stroke-width="1"/><line x1="112.85" y1="27.12" x2="115.63" y2="11.37" stroke="#B7B1A9" stroke-opacity="0.9" stroke-width="2"/><line x1="128.05" y1="22.95" x2="130.78" y2="15.43" stroke="#B7B1A9" stroke-opacity="0.35" stroke-width="1"/><line x1="141.00" y1="28.99" x2="145.00" y2="22.06" stroke="#B7B1A9" stroke-opacity="0.35" stroke-width="1"/><line x1="152.71" y1="37.18" x2="157.85" y2="31.06" stroke="#B7B1A9" stroke-opacity="0.35" stroke-width="1"/><line x1="156.69" y1="52.43" x2="168.94" y2="42.15" stroke="#B7B1A9" stroke-opacity="0.9" stroke-width="2"/><line x1="171.01" y1="59.00" x2="177.94" y2="55.00" stroke="#B7B1A9" stroke-opacity="0.35" stroke-width="1"/><line x1="177.05" y1="71.95" x2="184.57" y2="69.22" stroke="#B7B1A9" stroke-opacity="0.35" stroke-width="1"/><line x1="180.75" y1="85.76" x2="188.63" y2="84.37" stroke="#B7B1A9" stroke-opacity="0.35" stroke-width="1"/><line x1="174.00" y1="100.00" x2="190.00" y2="100.00" stroke="#B7B1A9" stroke-opacity="0.9" stroke-width="2"/><line x1="180.75" y1="114.24" x2="188.63" y2="115.63" stroke="#B7B1A9" stroke-opacity="0.35" stroke-width="1"/><line x1="177.05" y1="128.05" x2="184.57" y2="130.78" stroke="#B7B1A9" stroke-opacity="0.35" stroke-width="1"/><line x1="171.01" y1="141.00" x2="177.94" y2="145.00" stroke="#B7B1A9" stroke-opacity="0.35" stroke-width="1"/><line x1="156.69" y1="147.57" x2="168.94" y2="157.85" stroke="#B7B1A9" stroke-opacity="0.9" stroke-width="2"/><line x1="152.71" y1="162.82" x2="157.85" y2="168.94" stroke="#B7B1A9" stroke-opacity="0.35" stroke-width="1"/><line x1="141.00" y1="171.01" x2="145.00" y2="177.94" stroke="#B7B1A9" stroke-opacity="0.35" stroke-width="1"/><line x1="128.05" y1="177.05" x2="130.78" y2="184.57" stroke="#B7B1A9" stroke-opacity="0.35" stroke-width="1"/><line x1="112.85" y1="172.88" x2="115.63" y2="188.63" stroke="#B7B1A9" stroke-opacity="0.9" stroke-width="2"/><line x1="100.00" y1="182.00" x2="100.00" y2="190.00" stroke="#B7B1A9" stroke-opacity="0.35" stroke-width="1"/><line x1="85.76" y1="180.75" x2="84.37" y2="188.63" stroke="#B7B1A9" stroke-opacity="0.35" stroke-width="1"/><line x1="71.95" y1="177.05" x2="69.22" y2="184.57" stroke="#B7B1A9" stroke-opacity="0.35" stroke-width="1"/><line x1="63.00" y1="164.09" x2="55.00" y2="177.94" stroke="#B7B1A9" stroke-opacity="0.9" stroke-width="2"/>
+  <line x1="100" y1="100" x2="49.62" y2="63.86" stroke="#2FF976" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="100" cy="100" r="8" fill="#2FF976"/>
+  <text x="100" y="154" text-anchor="middle" fill="#B7B1A9" font-size="10" font-family="monospace" letter-spacing="2">EXPOSURE</text>
+</svg>
+</div>
+    <div class="hw-lcd"><span>SHUTTER</span><strong>1/24</strong></div>
+    <div class="hw-lcd-row">
+      <div class="hw-lcd"><span>ISO</span><strong>400</strong></div>
+      <div class="hw-lcd"><span>EV</span><strong>+0.3</strong></div>
+    </div>
+    <div class="hw-level">
+<svg class="level-svg" viewBox="0 0 220 54" aria-hidden="true">
+  <rect x="1" y="1" width="218" height="52" fill="#0A0C0E" stroke="#B7B1A9" stroke-opacity="0.35"/>
+  <line x1="110" y1="8" x2="110" y2="46" stroke="#2FF976" stroke-width="2"/>
+  <line x1="20" y1="27" x2="200" y2="27" stroke="#B7B1A9" stroke-opacity="0.45"/>
+  <circle cx="110" cy="27" r="8" fill="#2FF976"/>
+  <text x="12" y="18" fill="#B7B1A9" font-size="8" font-family="monospace">L</text>
+  <text x="202" y="18" fill="#B7B1A9" font-size="8" font-family="monospace">R</text>
+</svg>
+</div>
+  </div>
+  <div class="hw-bottom-deck dock-classic" data-component="BottomDock">
+    <button class="hw-gallery" data-component="HardwareKey" aria-label="媒体库"><span></span></button>
+    <button class="hw-shutter" data-component="PrimaryRecord" aria-label="开始录制"><span></span></button>
+    <div class="hw-rocker" data-component="SegmentedControl">
+      <button class="selected" data-state="selected">广角</button>
+      <button data-state="default">长焦</button>
+    </div>
+    <div class="hw-audio" data-component="Readout"><span>AUDIO</span><b>40%</b></div>
+  </div>
+</div>
+
+    </section>
+  </main>
+  <footer class="review-footer">
+    <span>无依赖 HTML/CSS/JS · 内嵌 Compose 移植规格 · 未写入 App 源码</span>
+    <span>Hardware Console / 8e55a631a359</span>
+  </footer>
+</div>
+<aside class="spec-drawer" id="spec-drawer" aria-hidden="true">
+  <div class="spec-head"><h2>AI 移植规格</h2><button id="close-spec" type="button" aria-label="关闭">×</button></div>
+  <div class="spec-body">
+    <p>只移植 <code>.app-ui</code> 内的界面语义与令牌；不要移植审阅页头、规格抽屉或外层背景。所有尺寸同时提供 dp 与 ARGB，状态包括 default / selected / pressed / disabled / recording。</p>
+    <pre id="spec-json"></pre>
+  </div>
+</aside>
+<script type="application/json" id="design-spec">{
+  "schema": "wotageicam-ui-design/v2",
+  "id": "hardware-a-8e55a631",
+  "language": {
+    "key": "hardware",
+    "name": "实体相机硬件",
+    "en": "Hardware Console",
+    "description": "以实体键、拨盘、LCD 与刻度表达的专业相机控制台语言。"
+  },
+  "seedLabel": "A",
+  "seed": "8e55a631a3597a99ed8a8b9a9fc6271b9e198aeb513c1fc5871a4e4ce3f7d1dc",
+  "timestamp": "2026-12-07T19:21:42+08:00",
+  "frontend": "dependency-free HTML/CSS/JavaScript",
+  "variantId": "4b9df300f9ef",
+  "seedImpact": {
+    "dimensions": [
+      "palette",
+      "layout",
+      "controlStyle",
+      "interfaceStyle",
+      "typography",
+      "motion",
+      "scene",
+      "languageVariant"
+    ],
+    "selected": {
+      "layout": {
+        "density": "compact",
+        "safeAreaDp": 16,
+        "gapDp": 8,
+        "railSide": "right",
+        "readoutSide": "left",
+        "bottomDockLayout": "classic",
+        "topBarLayout": "minimal",
+        "readoutArrangement": "inline",
+        "toolCount": 5,
+        "toolColumns": 1,
+        "meterLayout": "split",
+        "parameterPanelPlacement": null,
+        "parameterPanelSizeDp": null,
+        "parameterPanelStyle": null,
+        "viewfinderStageRectPct": {
+          "left": 0.0,
+          "top": 0.0,
+          "right": 1.0,
+          "bottom": 1.0
+        }
+      },
+      "controlStyle": {
+        "visualHeightDp": 44,
+        "hitHeightDp": 48,
+        "minHitWidthDp": 48,
+        "radiusDp": 8,
+        "surface": "raised",
+        "selectedExpression": "fill",
+        "pressedExpression": "dim",
+        "labelPlacement": "inline",
+        "iconStyle": "mixed"
+      },
+      "interfaceStyle": {
+        "texture": "grain",
+        "scrimStrength": 0.4,
+        "glow": 0.36,
+        "fontFamily": "system",
+        "fontScale": 1.05,
+        "borderStrength": 0.2,
+        "sceneMood": "abstract"
+      },
+      "typography": {
+        "fontFamily": "system",
+        "scale": 1.05,
+        "labelSp": 10,
+        "bodySp": 13,
+        "readoutSp": 22,
+        "titleSp": 19,
+        "iconSizePx": 24,
+        "numericFont": "monospace"
+      },
+      "motionMs": {
+        "press": 110,
+        "state": 100,
+        "enter": 160
+      },
+      "languageVariant": {
+        "deckColumns": 2,
+        "dialPlacement": "bottom",
+        "keyStyle": "raised",
+        "lcdTint": "amber"
+      }
+    },
+    "rulesVersion": 1,
+    "selection": "sha256(seed|language|dimension|option_count)"
+  },
+  "comparisonPolicy": {
+    "method": "color-independent edge structure + region occupancy + design-spec field diff",
+    "script": "audit/compare_designs.py",
+    "thresholds": {
+      "minEdgeMean": 0.005,
+      "minEdgeXor": 0.01,
+      "minSpecFields": 3
+    },
+    "groupedScreenshots": [
+      "audit/compare-cinema-abc.png",
+      "audit/compare-hardware-abc.png",
+      "audit/compare-industrial-abc.png"
+    ],
+    "structuralDimensions": [
+      "layout",
+      "controlStyle",
+      "interfaceStyle",
+      "typography",
+      "motion",
+      "scene",
+      "languageVariant"
+    ]
+  },
+  "tokens": {
+    "color": {
+      "bg": "#110F0E",
+      "surface": "#1F1B19",
+      "surface2": "#2A2522",
+      "text": "#F4F1EC",
+      "textDim": "#B7B1A9",
+      "accent": "#2FF976",
+      "accent2": "#E345AC",
+      "rec": "#FF4D4F",
+      "warn": "#F5A524",
+      "ok": "#4CD07D",
+      "border": "rgba(244, 241, 236, 0.200)"
+    },
+    "colorArgb": {
+      "bg": "0xFF110F0E",
+      "surface": "0xFF1F1B19",
+      "surface2": "0xFF2A2522",
+      "text": "0xFFF4F1EC",
+      "textDim": "0xFFB7B1A9",
+      "accent": "0xFF2FF976",
+      "accent2": "0xFFE345AC",
+      "rec": "0xFFFF4D4F",
+      "warn": "0xFFF5A524",
+      "ok": "0xFF4CD07D",
+      "border": "0x33F4F1EC"
+    },
+    "spacingDp": {
+      "xxs": 2,
+      "xs": 4,
+      "s": 8,
+      "m": 12,
+      "l": 16,
+      "xl": 24,
+      "xxl": 32
+    },
+    "radiusDp": {
+      "control": 8,
+      "panel": 12,
+      "circle": 999
+    },
+    "typography": {
+      "fontFamily": "system",
+      "scale": 1.05,
+      "labelSp": 10,
+      "bodySp": 13,
+      "readoutSp": 22,
+      "titleSp": 19,
+      "iconSizePx": 24,
+      "numericFont": "monospace"
+    },
+    "motionMs": {
+      "press": 110,
+      "state": 100,
+      "enter": 160
+    }
+  },
+  "layout": {
+    "referenceViewportPx": [
+      1600,
+      900
+    ],
+    "safeAreaDp": 16,
+    "gridUnitDp": 8,
+    "gapDp": 8,
+    "railSide": "right",
+    "readoutSide": "left",
+    "bottomDockLayout": "classic",
+    "topBarLayout": "minimal",
+    "readoutArrangement": "inline",
+    "toolCount": 5,
+    "toolColumns": 1,
+    "meterLayout": "split",
+    "density": "compact",
+    "texture": "grain",
+    "dialValue": 9183788256245.898,
+    "parameterPanelPlacement": null,
+    "parameterPanelSizeDp": null,
+    "parameterPanelStyle": null,
+    "viewfinderStageRectPct": {
+      "left": 0.0,
+      "top": 0.0,
+      "right": 1.0,
+      "bottom": 1.0
+    },
+    "variantId": "4b9df300f9ef"
+  },
+  "components": {
+    "actionButton": {
+      "visualHeightDp": 44,
+      "hitHeightDp": 48,
+      "minHitWidthDp": 48,
+      "radiusDp": 8,
+      "surface": "raised",
+      "selectedExpression": "fill",
+      "pressedExpression": "dim",
+      "labelPlacement": "inline",
+      "iconStyle": "mixed"
+    },
+    "readout": {
+      "container": "lcd",
+      "labelSp": 10,
+      "valueSp": 22,
+      "numericFont": "monospace",
+      "alignment": "baseline",
+      "arrangement": "inline"
+    },
+    "status": {
+      "container": "none",
+      "expression": "text + colored dot",
+      "recColor": "#FF4D4F"
+    },
+    "primaryRecord": {
+      "shape": "circle",
+      "visualSizeDp": 72,
+      "hitSizeDp": 72,
+      "color": "#FF4D4F"
+    },
+    "toolRail": {
+      "container": "physical-deck",
+      "itemCount": 5,
+      "hitHeightDp": 48,
+      "mode": "fixed-grid"
+    }
+  },
+  "interfaceStyle": {
+    "texture": "grain",
+    "scrimStrength": 0.4,
+    "glow": 0.36,
+    "fontFamily": "system",
+    "fontScale": 1.05,
+    "borderStrength": 0.2,
+    "sceneMood": "abstract"
+  },
+  "languageVariant": {
+    "deckColumns": 2,
+    "dialPlacement": "bottom",
+    "keyStyle": "raised",
+    "lcdTint": "amber"
+  },
+  "viewfinderPolicy": {
+    "primaryRegion": "center",
+    "clearRectPct": {
+      "left": 0.22,
+      "top": 0.12,
+      "right": 0.78,
+      "bottom": 0.82
+    },
+    "targetMaxUiOcclusionPct": 30,
+    "controlZones": [
+      "top",
+      "left",
+      "right",
+      "bottom"
+    ],
+    "reservedPanel": {
+      "placement": null,
+      "sizeDp": null,
+      "style": null,
+      "outsideViewfinder": true
+    },
+    "stageRectPct": {
+      "left": 0.0,
+      "top": 0.0,
+      "right": 1.0,
+      "bottom": 1.0
+    },
+    "rules": [
+      "No interactive control may intrude into the central clear rectangle.",
+      "Top bar, side rails and bottom dock must remain inside their assigned edge zones.",
+      "Expanded bottom docks must use a four-column grid so no control wraps to a second row.",
+      "Primary record action must remain fully visible and unobstructed.",
+      "Readouts must not cover the subject or the central practice area.",
+      "Cinema parameter panel must be laid out outside the viewfinder stage, never overlaid on it."
+    ]
+  },
+  "states": [
+    "default",
+    "selected",
+    "pressed",
+    "disabled",
+    "recording"
+  ],
+  "composeMapping": {
+    "screen": "CameraScreen",
+    "hudLayer": "HudLayer",
+    "tokens": {
+      "color": "WotaColor",
+      "spacing": "WotaSpace",
+      "shape": "WotaShape",
+      "type": "WotaType"
+    },
+    "variant": "layout + components.actionButton + interfaceStyle + languageVariant",
+    "viewfinderPolicy": "Keep central clearRect free of controls; enforce edge zones and occlusion budget",
+    "parameterPanel": "Row/Column layout: viewfinder stage weight(1f) + reserved parameter panel; never overlay",
+    "components": {
+      "actionButton": "Box/Row + Modifier.sizeIn(minHeight=48.dp) + clickable; apply surface/selected/pressed variant",
+      "readout": "Column(Text(label), Text(value, MonoStyle)); apply arrangement variant",
+      "status": "Row(Box(8.dp dot), Text(status))",
+      "primaryRecord": "Box(size(72.dp)) + CircleShape + clickable; industrial uses rectangular grid cell",
+      "toolRail": "Column/Row/Grid of fixed 48dp hit targets; apply languageVariant"
+    },
+    "doNotPort": [
+      "review header",
+      "spec drawer",
+      "page background outside app viewport"
+    ]
+  },
+  "scene": {
+    "mood": "abstract",
+    "accent": "#2FF976",
+    "accent2": "#E345AC",
+    "glow": 0.36,
+    "shiftX": -105,
+    "shiftY": -21
+  }
+}</script>
+<script>
+const spec = JSON.parse(document.getElementById('design-spec').textContent);
+document.getElementById('spec-json').textContent = JSON.stringify(spec, null, 2);
+const drawer = document.getElementById('spec-drawer');
+const openSpec = () => { drawer.classList.add('open'); drawer.setAttribute('aria-hidden', 'false'); };
+const closeSpec = () => { drawer.classList.remove('open'); drawer.setAttribute('aria-hidden', 'true'); };
+document.getElementById('toggle-spec').addEventListener('click', openSpec);
+document.getElementById('close-spec').addEventListener('click', closeSpec);
+document.getElementById('toggle-guides').addEventListener('click', (event) => {
+  document.body.classList.toggle('show-guides');
+  event.currentTarget.textContent = document.body.classList.contains('show-guides') ? '隐藏标注' : '显示标注';
+});
+document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeSpec(); });
+const params = new URLSearchParams(location.search);
+if (params.get('embed') === '1') document.body.classList.add('embed');
+</script>
+</body>
+</html>

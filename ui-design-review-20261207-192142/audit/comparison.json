@@ -1,0 +1,408 @@
+{
+  "schema": "wotageicam-ui-structural-comparison/v1",
+  "thresholds": {
+    "minEdgeMean": 0.005,
+    "minEdgeXor": 0.01,
+    "minSpecFields": 3
+  },
+  "languages": {
+    "cinema": {
+      "label": "电影机监视器",
+      "pairs": {
+        "A-B": {
+          "image": {
+            "edgeMean": 0.015574,
+            "edgeXor": 0.072844,
+            "regionOccupancyL1": 0.008015
+          },
+          "spec": {
+            "layoutFields": [
+              "density",
+              "safeAreaDp",
+              "railSide",
+              "readoutSide",
+              "bottomDockLayout",
+              "toolCount",
+              "toolColumns",
+              "meterLayout",
+              "parameterPanelPlacement",
+              "parameterPanelSizeDp",
+              "parameterPanelStyle",
+              "viewfinderStageRectPct"
+            ],
+            "controlFields": [
+              "radiusDp",
+              "surface",
+              "pressedExpression"
+            ],
+            "interfaceFields": [
+              "texture",
+              "scrimStrength",
+              "fontFamily",
+              "fontScale",
+              "borderStrength"
+            ],
+            "languageFields": [
+              "panelPlacement",
+              "panelSizeDp",
+              "panelStyle",
+              "railMode",
+              "scrimMode"
+            ],
+            "structuralFieldCount": 25
+          },
+          "onlyTone": false,
+          "structuralPass": true
+        },
+        "A-C": {
+          "image": {
+            "edgeMean": 0.016515,
+            "edgeXor": 0.080933,
+            "regionOccupancyL1": 0.009229
+          },
+          "spec": {
+            "layoutFields": [
+              "safeAreaDp",
+              "railSide",
+              "readoutSide",
+              "bottomDockLayout",
+              "topBarLayout",
+              "readoutArrangement",
+              "toolColumns",
+              "meterLayout",
+              "parameterPanelPlacement",
+              "parameterPanelSizeDp",
+              "parameterPanelStyle",
+              "viewfinderStageRectPct"
+            ],
+            "controlFields": [
+              "visualHeightDp",
+              "radiusDp",
+              "surface",
+              "selectedExpression",
+              "pressedExpression",
+              "labelPlacement"
+            ],
+            "interfaceFields": [
+              "texture",
+              "scrimStrength",
+              "glow",
+              "fontScale",
+              "sceneMood"
+            ],
+            "languageFields": [
+              "panelPlacement",
+              "panelSizeDp",
+              "panelStyle",
+              "railMode",
+              "scrimMode"
+            ],
+            "structuralFieldCount": 28
+          },
+          "onlyTone": false,
+          "structuralPass": true
+        },
+        "B-C": {
+          "image": {
+            "edgeMean": 0.017888,
+            "edgeXor": 0.091644,
+            "regionOccupancyL1": 0.009432
+          },
+          "spec": {
+            "layoutFields": [
+              "density",
+              "safeAreaDp",
+              "readoutSide",
+              "bottomDockLayout",
+              "topBarLayout",
+              "readoutArrangement",
+              "toolCount",
+              "meterLayout",
+              "parameterPanelPlacement",
+              "parameterPanelSizeDp",
+              "parameterPanelStyle",
+              "viewfinderStageRectPct"
+            ],
+            "controlFields": [
+              "visualHeightDp",
+              "surface",
+              "selectedExpression",
+              "pressedExpression",
+              "labelPlacement"
+            ],
+            "interfaceFields": [
+              "texture",
+              "scrimStrength",
+              "glow",
+              "fontFamily",
+              "borderStrength",
+              "sceneMood"
+            ],
+            "languageFields": [
+              "panelPlacement",
+              "panelSizeDp",
+              "panelStyle",
+              "railMode"
+            ],
+            "structuralFieldCount": 27
+          },
+          "onlyTone": false,
+          "structuralPass": true
+        }
+      },
+      "pass": true
+    },
+    "hardware": {
+      "label": "实体相机硬件",
+      "pairs": {
+        "A-B": {
+          "image": {
+            "edgeMean": 0.015308,
+            "edgeXor": 0.066233,
+            "regionOccupancyL1": 0.007487
+          },
+          "spec": {
+            "layoutFields": [
+              "density",
+              "gapDp",
+              "bottomDockLayout",
+              "readoutArrangement",
+              "toolColumns",
+              "meterLayout"
+            ],
+            "controlFields": [
+              "visualHeightDp",
+              "radiusDp",
+              "surface",
+              "pressedExpression",
+              "labelPlacement"
+            ],
+            "interfaceFields": [
+              "texture",
+              "scrimStrength",
+              "glow",
+              "fontFamily",
+              "fontScale",
+              "borderStrength",
+              "sceneMood"
+            ],
+            "languageFields": [
+              "dialPlacement",
+              "lcdTint"
+            ],
+            "structuralFieldCount": 20
+          },
+          "onlyTone": false,
+          "structuralPass": true
+        },
+        "A-C": {
+          "image": {
+            "edgeMean": 0.021582,
+            "edgeXor": 0.102244,
+            "regionOccupancyL1": 0.008354
+          },
+          "spec": {
+            "layoutFields": [
+              "safeAreaDp",
+              "gapDp",
+              "bottomDockLayout",
+              "topBarLayout",
+              "readoutArrangement",
+              "toolCount",
+              "meterLayout"
+            ],
+            "controlFields": [
+              "visualHeightDp",
+              "radiusDp",
+              "surface",
+              "pressedExpression",
+              "labelPlacement",
+              "iconStyle"
+            ],
+            "interfaceFields": [
+              "texture",
+              "scrimStrength",
+              "fontFamily",
+              "fontScale"
+            ],
+            "languageFields": [
+              "dialPlacement",
+              "keyStyle",
+              "lcdTint"
+            ],
+            "structuralFieldCount": 20
+          },
+          "onlyTone": false,
+          "structuralPass": true
+        },
+        "B-C": {
+          "image": {
+            "edgeMean": 0.0214,
+            "edgeXor": 0.108056,
+            "regionOccupancyL1": 0.009993
+          },
+          "spec": {
+            "layoutFields": [
+              "density",
+              "safeAreaDp",
+              "gapDp",
+              "topBarLayout",
+              "readoutArrangement",
+              "toolCount",
+              "toolColumns"
+            ],
+            "controlFields": [
+              "visualHeightDp",
+              "surface",
+              "labelPlacement",
+              "iconStyle"
+            ],
+            "interfaceFields": [
+              "texture",
+              "glow",
+              "fontScale",
+              "borderStrength",
+              "sceneMood"
+            ],
+            "languageFields": [
+              "dialPlacement",
+              "keyStyle",
+              "lcdTint"
+            ],
+            "structuralFieldCount": 19
+          },
+          "onlyTone": false,
+          "structuralPass": true
+        }
+      },
+      "pass": true
+    },
+    "industrial": {
+      "label": "工业仪表",
+      "pairs": {
+        "A-B": {
+          "image": {
+            "edgeMean": 0.014682,
+            "edgeXor": 0.060356,
+            "regionOccupancyL1": 0.004279
+          },
+          "spec": {
+            "layoutFields": [
+              "density",
+              "safeAreaDp",
+              "gapDp",
+              "readoutArrangement",
+              "toolCount",
+              "meterLayout"
+            ],
+            "controlFields": [
+              "visualHeightDp",
+              "radiusDp",
+              "surface",
+              "selectedExpression",
+              "pressedExpression",
+              "iconStyle"
+            ],
+            "interfaceFields": [
+              "texture",
+              "scrimStrength",
+              "fontFamily",
+              "borderStrength",
+              "sceneMood"
+            ],
+            "languageFields": [
+              "gridColumns",
+              "meterStyle"
+            ],
+            "structuralFieldCount": 19
+          },
+          "onlyTone": false,
+          "structuralPass": true
+        },
+        "A-C": {
+          "image": {
+            "edgeMean": 0.013666,
+            "edgeXor": 0.057289,
+            "regionOccupancyL1": 0.004563
+          },
+          "spec": {
+            "layoutFields": [
+              "gapDp",
+              "railSide",
+              "readoutSide",
+              "bottomDockLayout",
+              "topBarLayout",
+              "readoutArrangement",
+              "toolCount",
+              "toolColumns",
+              "meterLayout"
+            ],
+            "controlFields": [
+              "visualHeightDp",
+              "radiusDp",
+              "labelPlacement",
+              "iconStyle"
+            ],
+            "interfaceFields": [
+              "texture",
+              "scrimStrength",
+              "glow",
+              "fontFamily",
+              "sceneMood"
+            ],
+            "languageFields": [
+              "gridColumns",
+              "topBarCells"
+            ],
+            "structuralFieldCount": 20
+          },
+          "onlyTone": false,
+          "structuralPass": true
+        },
+        "B-C": {
+          "image": {
+            "edgeMean": 0.019628,
+            "edgeXor": 0.087244,
+            "regionOccupancyL1": 0.007232
+          },
+          "spec": {
+            "layoutFields": [
+              "density",
+              "safeAreaDp",
+              "railSide",
+              "readoutSide",
+              "bottomDockLayout",
+              "topBarLayout",
+              "toolColumns"
+            ],
+            "controlFields": [
+              "visualHeightDp",
+              "radiusDp",
+              "surface",
+              "selectedExpression",
+              "pressedExpression",
+              "labelPlacement",
+              "iconStyle"
+            ],
+            "interfaceFields": [
+              "texture",
+              "scrimStrength",
+              "glow",
+              "borderStrength",
+              "sceneMood"
+            ],
+            "languageFields": [
+              "gridColumns",
+              "meterStyle",
+              "topBarCells"
+            ],
+            "structuralFieldCount": 22
+          },
+          "onlyTone": false,
+          "structuralPass": true
+        }
+      },
+      "pass": true
+    }
+  }
+}

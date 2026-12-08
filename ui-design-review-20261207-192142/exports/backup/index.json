@@ -1,0 +1,857 @@
+{
+ "generated": "2026-12-08",
+ "count": 85,
+ "with_svg": 80,
+ "items": [
+  {
+   "order": 1,
+   "name": "01-内置相册",
+   "png": "canvases/01-内置相册.png",
+   "svg": null,
+   "size": [
+    3200,
+    1800
+   ]
+  },
+  {
+   "order": 2,
+   "name": "02-内置播放器",
+   "png": "canvases/02-内置播放器.png",
+   "svg": null,
+   "size": [
+    3200,
+    1800
+   ]
+  },
+  {
+   "order": 3,
+   "name": "03-设置页",
+   "png": "canvases/03-设置页.png",
+   "svg": "backup-svg/03-设置页.svg",
+   "size": [
+    3200,
+    2956
+   ]
+  },
+  {
+   "order": 4,
+   "name": "04-规范-Tokens",
+   "png": "canvases/04-规范-Tokens.png",
+   "svg": "backup-svg/04-规范-Tokens.svg",
+   "size": [
+    3200,
+    1704
+   ]
+  },
+  {
+   "order": 5,
+   "name": "05-录制页",
+   "png": "canvases/05-录制页.png",
+   "svg": "backup-svg/05-录制页.svg",
+   "size": [
+    3200,
+    1800
+   ]
+  },
+  {
+   "order": 6,
+   "name": "06-录制页控件总表",
+   "png": "canvases/06-录制页控件总表.png",
+   "svg": "backup-svg/06-录制页控件总表.svg",
+   "size": [
+    3200,
+    2240
+   ]
+  },
+  {
+   "order": 7,
+   "name": "07-HP-分类标签-状态0",
+   "png": "canvases/07-HP-分类标签-状态0.png",
+   "svg": "backup-svg/07-HP-分类标签-状态0.svg",
+   "size": [
+    720,
+    504
+   ]
+  },
+  {
+   "order": 8,
+   "name": "08-HP-分类标签-状态1",
+   "png": "canvases/08-HP-分类标签-状态1.png",
+   "svg": "backup-svg/08-HP-分类标签-状态1.svg",
+   "size": [
+    720,
+    504
+   ]
+  },
+  {
+   "order": 9,
+   "name": "09-HP-彻底删除-状态0",
+   "png": "canvases/09-HP-彻底删除-状态0.png",
+   "svg": "backup-svg/09-HP-彻底删除-状态0.svg",
+   "size": [
+    720,
+    428
+   ]
+  },
+  {
+   "order": 10,
+   "name": "10-HP-彻底删除-状态1",
+   "png": "canvases/10-HP-彻底删除-状态1.png",
+   "svg": "backup-svg/10-HP-彻底删除-状态1.svg",
+   "size": [
+    720,
+    428
+   ]
+  },
+  {
+   "order": 11,
+   "name": "11-三端适配",
+   "png": "canvases/11-三端适配.png",
+   "svg": "backup-svg/11-三端适配.svg",
+   "size": [
+    3200,
+    2240
+   ]
+  },
+  {
+   "order": 12,
+   "name": "12-Dock紧凑化对比",
+   "png": "canvases/12-Dock紧凑化对比.png",
+   "svg": "backup-svg/12-Dock紧凑化对比.svg",
+   "size": [
+    2480,
+    1080
+   ]
+  },
+  {
+   "order": 13,
+   "name": "13-规范-提示与站位提示",
+   "png": "canvases/13-规范-提示与站位提示.png",
+   "svg": null,
+   "size": [
+    3000,
+    1440
+   ]
+  },
+  {
+   "order": 14,
+   "name": "14-提示态6种",
+   "png": "canvases/14-提示态6种.png",
+   "svg": "backup-svg/14-提示态6种.svg",
+   "size": [
+    3000,
+    1520
+   ]
+  },
+  {
+   "order": 15,
+   "name": "15-水平俯仰指示仪",
+   "png": "canvases/15-水平俯仰指示仪.png",
+   "svg": "backup-svg/15-水平俯仰指示仪.svg",
+   "size": [
+    2400,
+    1120
+   ]
+  },
+  {
+   "order": 16,
+   "name": "16-参考线10选项全态",
+   "png": "canvases/16-参考线10选项全态.png",
+   "svg": "backup-svg/16-参考线10选项全态.svg",
+   "size": [
+    2320,
+    1120
+   ]
+  },
+  {
+   "order": 17,
+   "name": "17-相册状态4态",
+   "png": "canvases/17-相册状态4态.png",
+   "svg": "backup-svg/17-相册状态4态.svg",
+   "size": [
+    2400,
+    1520
+   ]
+  },
+  {
+   "order": 18,
+   "name": "18-播放器状态4态",
+   "png": "canvases/18-播放器状态4态.png",
+   "svg": null,
+   "size": [
+    2400,
+    1520
+   ]
+  },
+  {
+   "order": 19,
+   "name": "19-号位叠加4态",
+   "png": "canvases/19-号位叠加4态.png",
+   "svg": "backup-svg/19-号位叠加4态.svg",
+   "size": [
+    3000,
+    1200
+   ]
+  },
+  {
+   "order": 20,
+   "name": "20-HO-站位提示-状态0",
+   "png": "canvases/20-HO-站位提示-状态0.png",
+   "svg": "backup-svg/20-HO-站位提示-状态0.svg",
+   "size": [
+    720,
+    316
+   ]
+  },
+  {
+   "order": 21,
+   "name": "21-HO-站位提示-状态1",
+   "png": "canvases/21-HO-站位提示-状态1.png",
+   "svg": "backup-svg/21-HO-站位提示-状态1.svg",
+   "size": [
+    720,
+    1120
+   ]
+  },
+  {
+   "order": 22,
+   "name": "22-录制键-行星环动画帧",
+   "png": "canvases/22-录制键-行星环动画帧.png",
+   "svg": "backup-svg/22-录制键-行星环动画帧.svg",
+   "size": [
+    2880,
+    1920
+   ]
+  },
+  {
+   "order": 23,
+   "name": "23-设置-更新3态",
+   "png": "canvases/23-设置-更新3态.png",
+   "svg": null,
+   "size": [
+    2520,
+    1280
+   ]
+  },
+  {
+   "order": 24,
+   "name": "24-设置-诊断日志",
+   "png": "canvases/24-设置-诊断日志.png",
+   "svg": "backup-svg/24-设置-诊断日志.svg",
+   "size": [
+    1040,
+    1520
+   ]
+  },
+  {
+   "order": 25,
+   "name": "25-设置-标签管理",
+   "png": "canvases/25-设置-标签管理.png",
+   "svg": "backup-svg/25-设置-标签管理.svg",
+   "size": [
+    920,
+    1280
+   ]
+  },
+  {
+   "order": 26,
+   "name": "26-录制页-分屏对照",
+   "png": "canvases/26-录制页-分屏对照.png",
+   "svg": "backup-svg/26-录制页-分屏对照.svg",
+   "size": [
+    2520,
+    1520
+   ]
+  },
+  {
+   "order": 27,
+   "name": "27-录制页-站位线浮层",
+   "png": "canvases/27-录制页-站位线浮层.png",
+   "svg": "backup-svg/27-录制页-站位线浮层.svg",
+   "size": [
+    1840,
+    1200
+   ]
+  },
+  {
+   "order": 28,
+   "name": "28-HP-选择音轨-状态0",
+   "png": "canvases/28-HP-选择音轨-状态0.png",
+   "svg": "backup-svg/28-HP-选择音轨-状态0.svg",
+   "size": [
+    760,
+    814
+   ]
+  },
+  {
+   "order": 29,
+   "name": "29-HP-选择音轨-状态1",
+   "png": "canvases/29-HP-选择音轨-状态1.png",
+   "svg": "backup-svg/29-HP-选择音轨-状态1.svg",
+   "size": [
+    760,
+    814
+   ]
+  },
+  {
+   "order": 30,
+   "name": "30-HP-光弧修复-状态0",
+   "png": "canvases/30-HP-光弧修复-状态0.png",
+   "svg": "backup-svg/30-HP-光弧修复-状态0.svg",
+   "size": [
+    760,
+    820
+   ]
+  },
+  {
+   "order": 31,
+   "name": "31-HP-光弧修复-状态1",
+   "png": "canvases/31-HP-光弧修复-状态1.png",
+   "svg": "backup-svg/31-HP-光弧修复-状态1.svg",
+   "size": [
+    760,
+    820
+   ]
+  },
+  {
+   "order": 32,
+   "name": "32-HO-感光度-状态0",
+   "png": "canvases/32-HO-感光度-状态0.png",
+   "svg": "backup-svg/32-HO-感光度-状态0.svg",
+   "size": [
+    760,
+    430
+   ]
+  },
+  {
+   "order": 33,
+   "name": "33-HO-感光度-状态1",
+   "png": "canvases/33-HO-感光度-状态1.png",
+   "svg": "backup-svg/33-HO-感光度-状态1.svg",
+   "size": [
+    760,
+    430
+   ]
+  },
+  {
+   "order": 34,
+   "name": "34-HO-曝光补偿-状态0",
+   "png": "canvases/34-HO-曝光补偿-状态0.png",
+   "svg": "backup-svg/34-HO-曝光补偿-状态0.svg",
+   "size": [
+    760,
+    430
+   ]
+  },
+  {
+   "order": 35,
+   "name": "35-HO-曝光补偿-状态1",
+   "png": "canvases/35-HO-曝光补偿-状态1.png",
+   "svg": "backup-svg/35-HO-曝光补偿-状态1.svg",
+   "size": [
+    760,
+    430
+   ]
+  },
+  {
+   "order": 36,
+   "name": "36-HO-白平衡-状态0",
+   "png": "canvases/36-HO-白平衡-状态0.png",
+   "svg": "backup-svg/36-HO-白平衡-状态0.svg",
+   "size": [
+    760,
+    678
+   ]
+  },
+  {
+   "order": 37,
+   "name": "37-HO-白平衡-状态1",
+   "png": "canvases/37-HO-白平衡-状态1.png",
+   "svg": "backup-svg/37-HO-白平衡-状态1.svg",
+   "size": [
+    760,
+    678
+   ]
+  },
+  {
+   "order": 38,
+   "name": "38-HO-变焦-状态0",
+   "png": "canvases/38-HO-变焦-状态0.png",
+   "svg": "backup-svg/38-HO-变焦-状态0.svg",
+   "size": [
+    760,
+    342
+   ]
+  },
+  {
+   "order": 39,
+   "name": "39-HO-变焦-状态1",
+   "png": "canvases/39-HO-变焦-状态1.png",
+   "svg": "backup-svg/39-HO-变焦-状态1.svg",
+   "size": [
+    760,
+    342
+   ]
+  },
+  {
+   "order": 40,
+   "name": "40-HO-码率-状态0",
+   "png": "canvases/40-HO-码率-状态0.png",
+   "svg": "backup-svg/40-HO-码率-状态0.svg",
+   "size": [
+    760,
+    434
+   ]
+  },
+  {
+   "order": 41,
+   "name": "41-HO-码率-状态1",
+   "png": "canvases/41-HO-码率-状态1.png",
+   "svg": "backup-svg/41-HO-码率-状态1.svg",
+   "size": [
+    760,
+    434
+   ]
+  },
+  {
+   "order": 42,
+   "name": "42-HO-存储空间-状态0",
+   "png": "canvases/42-HO-存储空间-状态0.png",
+   "svg": "backup-svg/42-HO-存储空间-状态0.svg",
+   "size": [
+    760,
+    586
+   ]
+  },
+  {
+   "order": 43,
+   "name": "43-HO-存储空间-状态1",
+   "png": "canvases/43-HO-存储空间-状态1.png",
+   "svg": "backup-svg/43-HO-存储空间-状态1.svg",
+   "size": [
+    760,
+    586
+   ]
+  },
+  {
+   "order": 44,
+   "name": "44-HO-参考线-状态0",
+   "png": "canvases/44-HO-参考线-状态0.png",
+   "svg": "backup-svg/44-HO-参考线-状态0.svg",
+   "size": [
+    840,
+    762
+   ]
+  },
+  {
+   "order": 45,
+   "name": "45-HO-参考线-状态1",
+   "png": "canvases/45-HO-参考线-状态1.png",
+   "svg": "backup-svg/45-HO-参考线-状态1.svg",
+   "size": [
+    840,
+    762
+   ]
+  },
+  {
+   "order": 46,
+   "name": "46-HO-对焦-状态0",
+   "png": "canvases/46-HO-对焦-状态0.png",
+   "svg": "backup-svg/46-HO-对焦-状态0.svg",
+   "size": [
+    720,
+    668
+   ]
+  },
+  {
+   "order": 47,
+   "name": "47-HO-对焦-状态1",
+   "png": "canvases/47-HO-对焦-状态1.png",
+   "svg": "backup-svg/47-HO-对焦-状态1.svg",
+   "size": [
+    720,
+    668
+   ]
+  },
+  {
+   "order": 48,
+   "name": "48-HO-色调-状态0",
+   "png": "canvases/48-HO-色调-状态0.png",
+   "svg": "backup-svg/48-HO-色调-状态0.svg",
+   "size": [
+    720,
+    720
+   ]
+  },
+  {
+   "order": 49,
+   "name": "49-HO-色调-状态1",
+   "png": "canvases/49-HO-色调-状态1.png",
+   "svg": "backup-svg/49-HO-色调-状态1.svg",
+   "size": [
+    720,
+    720
+   ]
+  },
+  {
+   "order": 50,
+   "name": "50-HO-闪光灯-状态0",
+   "png": "canvases/50-HO-闪光灯-状态0.png",
+   "svg": "backup-svg/50-HO-闪光灯-状态0.svg",
+   "size": [
+    720,
+    468
+   ]
+  },
+  {
+   "order": 51,
+   "name": "51-HO-闪光灯-状态1",
+   "png": "canvases/51-HO-闪光灯-状态1.png",
+   "svg": "backup-svg/51-HO-闪光灯-状态1.svg",
+   "size": [
+    720,
+    468
+   ]
+  },
+  {
+   "order": 52,
+   "name": "52-HO-防抖-状态0",
+   "png": "canvases/52-HO-防抖-状态0.png",
+   "svg": "backup-svg/52-HO-防抖-状态0.svg",
+   "size": [
+    720,
+    468
+   ]
+  },
+  {
+   "order": 53,
+   "name": "53-HO-防抖-状态1",
+   "png": "canvases/53-HO-防抖-状态1.png",
+   "svg": "backup-svg/53-HO-防抖-状态1.svg",
+   "size": [
+    720,
+    468
+   ]
+  },
+  {
+   "order": 54,
+   "name": "54-HO-降噪-状态0",
+   "png": "canvases/54-HO-降噪-状态0.png",
+   "svg": "backup-svg/54-HO-降噪-状态0.svg",
+   "size": [
+    760,
+    744
+   ]
+  },
+  {
+   "order": 55,
+   "name": "55-HO-降噪-状态1",
+   "png": "canvases/55-HO-降噪-状态1.png",
+   "svg": "backup-svg/55-HO-降噪-状态1.svg",
+   "size": [
+    760,
+    744
+   ]
+  },
+  {
+   "order": 56,
+   "name": "56-HO-镜头-状态0",
+   "png": "canvases/56-HO-镜头-状态0.png",
+   "svg": "backup-svg/56-HO-镜头-状态0.svg",
+   "size": [
+    800,
+    680
+   ]
+  },
+  {
+   "order": 57,
+   "name": "57-HO-镜头-状态1",
+   "png": "canvases/57-HO-镜头-状态1.png",
+   "svg": "backup-svg/57-HO-镜头-状态1.svg",
+   "size": [
+    800,
+    680
+   ]
+  },
+  {
+   "order": 58,
+   "name": "58-HO-快门速度-状态0",
+   "png": "canvases/58-HO-快门速度-状态0.png",
+   "svg": "backup-svg/58-HO-快门速度-状态0.svg",
+   "size": [
+    720,
+    784
+   ]
+  },
+  {
+   "order": 59,
+   "name": "59-HO-快门速度-状态1",
+   "png": "canvases/59-HO-快门速度-状态1.png",
+   "svg": "backup-svg/59-HO-快门速度-状态1.svg",
+   "size": [
+    720,
+    784
+   ]
+  },
+  {
+   "order": 60,
+   "name": "60-HO-屏幕监看-状态0",
+   "png": "canvases/60-HO-屏幕监看-状态0.png",
+   "svg": "backup-svg/60-HO-屏幕监看-状态0.svg",
+   "size": [
+    760,
+    936
+   ]
+  },
+  {
+   "order": 61,
+   "name": "61-HO-屏幕监看-状态1",
+   "png": "canvases/61-HO-屏幕监看-状态1.png",
+   "svg": "backup-svg/61-HO-屏幕监看-状态1.svg",
+   "size": [
+    760,
+    936
+   ]
+  },
+  {
+   "order": 62,
+   "name": "62-HO-音频-状态0",
+   "png": "canvases/62-HO-音频-状态0.png",
+   "svg": "backup-svg/62-HO-音频-状态0.svg",
+   "size": [
+    800,
+    860
+   ]
+  },
+  {
+   "order": 63,
+   "name": "63-HO-音频-状态1",
+   "png": "canvases/63-HO-音频-状态1.png",
+   "svg": "backup-svg/63-HO-音频-状态1.svg",
+   "size": [
+    800,
+    860
+   ]
+  },
+  {
+   "order": 64,
+   "name": "64-HO-RGB曲线-状态0",
+   "png": "canvases/64-HO-RGB曲线-状态0.png",
+   "svg": "backup-svg/64-HO-RGB曲线-状态0.svg",
+   "size": [
+    720,
+    860
+   ]
+  },
+  {
+   "order": 65,
+   "name": "65-HO-RGB曲线-状态1",
+   "png": "canvases/65-HO-RGB曲线-状态1.png",
+   "svg": "backup-svg/65-HO-RGB曲线-状态1.svg",
+   "size": [
+    720,
+    860
+   ]
+  },
+  {
+   "order": 66,
+   "name": "66-HP-播放倍速-状态0",
+   "png": "canvases/66-HP-播放倍速-状态0.png",
+   "svg": "backup-svg/66-HP-播放倍速-状态0.svg",
+   "size": [
+    400,
+    484
+   ]
+  },
+  {
+   "order": 67,
+   "name": "67-HP-播放倍速-状态1",
+   "png": "canvases/67-HP-播放倍速-状态1.png",
+   "svg": "backup-svg/67-HP-播放倍速-状态1.svg",
+   "size": [
+    400,
+    484
+   ]
+  },
+  {
+   "order": 68,
+   "name": "68-HO-光晕-状态0",
+   "png": "canvases/68-HO-光晕-状态0.png",
+   "svg": "backup-svg/68-HO-光晕-状态0.svg",
+   "size": [
+    760,
+    1534
+   ]
+  },
+  {
+   "order": 69,
+   "name": "69-HO-光晕-状态1",
+   "png": "canvases/69-HO-光晕-状态1.png",
+   "svg": "backup-svg/69-HO-光晕-状态1.svg",
+   "size": [
+    760,
+    1534
+   ]
+  },
+  {
+   "order": 70,
+   "name": "70-HO-残影-状态0",
+   "png": "canvases/70-HO-残影-状态0.png",
+   "svg": "backup-svg/70-HO-残影-状态0.svg",
+   "size": [
+    760,
+    1746
+   ]
+  },
+  {
+   "order": 71,
+   "name": "71-HO-残影-状态1",
+   "png": "canvases/71-HO-残影-状态1.png",
+   "svg": "backup-svg/71-HO-残影-状态1.svg",
+   "size": [
+    760,
+    1746
+   ]
+  },
+  {
+   "order": 72,
+   "name": "72-HP-剪辑导出-状态0",
+   "png": "canvases/72-HP-剪辑导出-状态0.png",
+   "svg": "backup-svg/72-HP-剪辑导出-状态0.svg",
+   "size": [
+    800,
+    520
+   ]
+  },
+  {
+   "order": 73,
+   "name": "73-HP-剪辑导出-状态1",
+   "png": "canvases/73-HP-剪辑导出-状态1.png",
+   "svg": "backup-svg/73-HP-剪辑导出-状态1.svg",
+   "size": [
+    800,
+    1200
+   ]
+  },
+  {
+   "order": 74,
+   "name": "74-HP-剪辑导出-状态2",
+   "png": "canvases/74-HP-剪辑导出-状态2.png",
+   "svg": "backup-svg/74-HP-剪辑导出-状态2.svg",
+   "size": [
+    800,
+    1200
+   ]
+  },
+  {
+   "order": 75,
+   "name": "75-HP-剪辑导出-状态3",
+   "png": "canvases/75-HP-剪辑导出-状态3.png",
+   "svg": "backup-svg/75-HP-剪辑导出-状态3.svg",
+   "size": [
+    800,
+    840
+   ]
+  },
+  {
+   "order": 76,
+   "name": "76-HO-光晕-DIRECT",
+   "png": "canvases/76-HO-光晕-DIRECT.png",
+   "svg": "backup-svg/76-HO-光晕-DIRECT.svg",
+   "size": [
+    760,
+    400
+   ]
+  },
+  {
+   "order": 77,
+   "name": "77-HO-残影-DIRECT",
+   "png": "canvases/77-HO-残影-DIRECT.png",
+   "svg": "backup-svg/77-HO-残影-DIRECT.svg",
+   "size": [
+    760,
+    400
+   ]
+  },
+  {
+   "order": 78,
+   "name": "78-HO-屏幕监看-DIRECT",
+   "png": "canvases/78-HO-屏幕监看-DIRECT.png",
+   "svg": "backup-svg/78-HO-屏幕监看-DIRECT.svg",
+   "size": [
+    760,
+    400
+   ]
+  },
+  {
+   "order": 79,
+   "name": "79-HO-分辨率帧率-状态0",
+   "png": "canvases/79-HO-分辨率帧率-状态0.png",
+   "svg": "backup-svg/79-HO-分辨率帧率-状态0.svg",
+   "size": [
+    800,
+    1130
+   ]
+  },
+  {
+   "order": 80,
+   "name": "80-HO-分辨率帧率-状态1",
+   "png": "canvases/80-HO-分辨率帧率-状态1.png",
+   "svg": "backup-svg/80-HO-分辨率帧率-状态1.svg",
+   "size": [
+    800,
+    1130
+   ]
+  },
+  {
+   "order": 81,
+   "name": "81-异常态-规范与播放器",
+   "png": "canvases/81-异常态-规范与播放器.png",
+   "svg": "backup-svg/81-异常态-规范与播放器.svg",
+   "size": [
+    3000,
+    2020
+   ]
+  },
+  {
+   "order": 82,
+   "name": "82-异常态-内录导出更新相册录制",
+   "png": "canvases/82-异常态-内录导出更新相册录制.png",
+   "svg": "backup-svg/82-异常态-内录导出更新相册录制.svg",
+   "size": [
+    3200,
+    2360
+   ]
+  },
+  {
+   "order": 83,
+   "name": "83-异常态-设置能力运行期",
+   "png": "canvases/83-异常态-设置能力运行期.png",
+   "svg": "backup-svg/83-异常态-设置能力运行期.svg",
+   "size": [
+    3000,
+    1800
+   ]
+  },
+  {
+   "order": 84,
+   "name": "84-异常态-相机与录制中断",
+   "png": "canvases/84-异常态-相机与录制中断.png",
+   "svg": "backup-svg/84-异常态-相机与录制中断.svg",
+   "size": [
+    2600,
+    1560
+   ]
+  },
+  {
+   "order": 85,
+   "name": "85-异常态-音轨缺失与进行中",
+   "png": "canvases/85-异常态-音轨缺失与进行中.png",
+   "svg": "backup-svg/85-异常态-音轨缺失与进行中.svg",
+   "size": [
+    2400,
+    1120
+   ]
+  }
+ ]
+}

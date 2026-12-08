@@ -1,0 +1,3530 @@
+{
+  "schema": "wotageicam-ui-design/v2",
+  "variantRules": {
+    "version": 1,
+    "selection": "sha256(seed|language|dimension|option_count)",
+    "notes": [
+      "All option pools are configurable defaults; renderers consume semantic values, not raw option indices.",
+      "Touch targets are clamped to at least 48dp after variant selection.",
+      "Capsule radii are excluded from every control radius pool; circle is reserved for shutter/dial/status dots."
+    ],
+    "dimensions": {
+      "palette": {
+        "accentHue": {
+          "options": [
+            8,
+            18,
+            28,
+            42,
+            52,
+            96,
+            142,
+            168,
+            188,
+            208,
+            232,
+            258,
+            282,
+            318,
+            338
+          ],
+          "jitter": 7
+        },
+        "secondaryOffset": {
+          "options": [
+            28,
+            42,
+            120,
+            150,
+            180,
+            210
+          ]
+        },
+        "accentSaturation": {
+          "options": [
+            72,
+            78,
+            84,
+            90,
+            94
+          ]
+        },
+        "accentLightness": {
+          "options": [
+            54,
+            58,
+            62,
+            66
+          ]
+        },
+        "secondarySaturation": {
+          "options": [
+            58,
+            66,
+            74,
+            82
+          ]
+        },
+        "secondaryLightness": {
+          "options": [
+            42,
+            48,
+            54,
+            58
+          ]
+        },
+        "backgroundHue": {
+          "options": [
+            18,
+            24,
+            30,
+            36
+          ]
+        },
+        "backgroundSaturation": {
+          "options": [
+            4,
+            6,
+            8,
+            10
+          ]
+        },
+        "backgroundLightness": {
+          "options": [
+            5,
+            6,
+            7,
+            8
+          ]
+        }
+      },
+      "layout": {
+        "density": {
+          "options": [
+            "compact",
+            "balanced",
+            "airy"
+          ]
+        },
+        "safeAreaDp": {
+          "options": [
+            8,
+            12,
+            16
+          ]
+        },
+        "gapDp": {
+          "options": [
+            4,
+            6,
+            8
+          ]
+        },
+        "railSide": {
+          "options": [
+            "left",
+            "right"
+          ]
+        },
+        "bottomDockLayout": {
+          "options": [
+            "classic",
+            "compact",
+            "expanded"
+          ]
+        },
+        "topBarLayout": {
+          "options": [
+            "minimal",
+            "split",
+            "stacked"
+          ]
+        },
+        "readoutArrangement": {
+          "options": [
+            "stacked",
+            "two-column",
+            "inline"
+          ]
+        },
+        "toolCount": {
+          "options": [
+            4,
+            5,
+            6
+          ]
+        },
+        "toolColumns": {
+          "options": [
+            1,
+            2,
+            3
+          ]
+        },
+        "meterLayout": {
+          "options": [
+            "stack",
+            "split",
+            "rail"
+          ]
+        }
+      },
+      "controlStyle": {
+        "visualHeightDp": {
+          "options": [
+            34,
+            36,
+            38,
+            40,
+            42,
+            44,
+            46,
+            48
+          ]
+        },
+        "radiusDp": {
+          "options": [
+            0,
+            2,
+            4,
+            6,
+            8,
+            10,
+            12
+          ]
+        },
+        "surface": {
+          "options": [
+            "flat",
+            "outline",
+            "raised",
+            "inset"
+          ]
+        },
+        "pressedExpression": {
+          "options": [
+            "scale",
+            "translate",
+            "dim",
+            "scale+translate"
+          ]
+        },
+        "labelPlacement": {
+          "options": [
+            "below",
+            "inline",
+            "hidden"
+          ]
+        },
+        "iconStyle": {
+          "options": [
+            "outline",
+            "solid",
+            "mixed"
+          ]
+        },
+        "pressMs": {
+          "options": [
+            70,
+            90,
+            110
+          ]
+        },
+        "stateMs": {
+          "options": [
+            100,
+            120,
+            160
+          ]
+        },
+        "enterMs": {
+          "options": [
+            160,
+            180,
+            220
+          ]
+        }
+      },
+      "controlStyleByLanguage": {
+        "cinema": {
+          "visualHeightDp": {
+            "options": [
+              34,
+              36,
+              38,
+              40
+            ]
+          },
+          "radiusDp": {
+            "options": [
+              0,
+              2,
+              4
+            ]
+          },
+          "selectedExpression": {
+            "options": [
+              "color",
+              "indicator",
+              "color+indicator"
+            ]
+          }
+        },
+        "hardware": {
+          "visualHeightDp": {
+            "options": [
+              42,
+              44,
+              46,
+              48
+            ]
+          },
+          "radiusDp": {
+            "options": [
+              6,
+              8,
+              10,
+              12
+            ]
+          },
+          "selectedExpression": {
+            "options": [
+              "border",
+              "fill",
+              "glow",
+              "border+indicator"
+            ]
+          }
+        },
+        "industrial": {
+          "visualHeightDp": {
+            "options": [
+              32,
+              34,
+              36,
+              38
+            ]
+          },
+          "radiusDp": {
+            "options": [
+              0,
+              2,
+              4
+            ]
+          },
+          "selectedExpression": {
+            "options": [
+              "underline",
+              "fill",
+              "left-bar",
+              "corner"
+            ]
+          }
+        }
+      },
+      "interfaceStyle": {
+        "texture": {
+          "options": [
+            "none",
+            "grain",
+            "grid",
+            "scanline"
+          ]
+        },
+        "scrimStrength": {
+          "options": [
+            0.18,
+            0.28,
+            0.4,
+            0.55
+          ]
+        },
+        "glow": {
+          "options": [
+            0.0,
+            0.12,
+            0.24,
+            0.36
+          ]
+        },
+        "fontScale": {
+          "options": [
+            0.95,
+            1.0,
+            1.05
+          ]
+        },
+        "fontFamily": {
+          "options": [
+            "system",
+            "mono",
+            "humanist"
+          ]
+        },
+        "borderStrength": {
+          "options": [
+            0.12,
+            0.16,
+            0.2,
+            0.26
+          ]
+        },
+        "sceneMood": {
+          "options": [
+            "stage",
+            "studio",
+            "street",
+            "abstract"
+          ]
+        }
+      },
+      "cinema": {
+        "railMode": {
+          "options": [
+            "icon-label",
+            "icon-only",
+            "text-only"
+          ]
+        },
+        "scrimMode": {
+          "options": [
+            "top-bottom",
+            "left-right",
+            "full"
+          ]
+        },
+        "panelPlacement": {
+          "options": [
+            "left",
+            "right",
+            "bottom"
+          ]
+        },
+        "panelSizeSideDp": {
+          "options": [
+            240,
+            280,
+            320
+          ]
+        },
+        "panelSizeBottomDp": {
+          "options": [
+            120,
+            144,
+            168
+          ]
+        },
+        "panelStyle": {
+          "options": [
+            "solid",
+            "separated",
+            "inset"
+          ]
+        }
+      },
+      "hardware": {
+        "deckSide": {
+          "options": [
+            "left",
+            "right"
+          ]
+        },
+        "deckColumns": {
+          "options": [
+            2,
+            3
+          ]
+        },
+        "dialPlacement": {
+          "options": [
+            "top",
+            "side",
+            "bottom"
+          ]
+        },
+        "keyStyle": {
+          "options": [
+            "raised",
+            "low-profile",
+            "metal"
+          ]
+        },
+        "lcdTint": {
+          "options": [
+            "green",
+            "amber",
+            "ice"
+          ]
+        }
+      },
+      "industrial": {
+        "gridSide": {
+          "options": [
+            "left",
+            "right"
+          ]
+        },
+        "gridColumns": {
+          "options": [
+            2,
+            3,
+            4
+          ]
+        },
+        "meterStyle": {
+          "options": [
+            "bar",
+            "segmented",
+            "needle"
+          ]
+        },
+        "topBarCells": {
+          "options": [
+            3,
+            4,
+            5
+          ]
+        }
+      }
+    }
+  },
+  "comparisonPolicy": {
+    "method": "color-independent edge structure + region occupancy + design-spec field diff",
+    "script": "audit/compare_designs.py",
+    "thresholds": {
+      "minEdgeMean": 0.005,
+      "minEdgeXor": 0.01,
+      "minSpecFields": 3
+    },
+    "groupedScreenshots": [
+      "audit/compare-cinema-abc.png",
+      "audit/compare-hardware-abc.png",
+      "audit/compare-industrial-abc.png"
+    ],
+    "structuralDimensions": [
+      "layout",
+      "controlStyle",
+      "interfaceStyle",
+      "typography",
+      "motion",
+      "scene",
+      "languageVariant"
+    ]
+  },
+  "seeds": [
+    {
+      "label": "A",
+      "timestamp": "2026-12-07T19:21:42+08:00",
+      "seed": "8e55a631a3597a99ed8a8b9a9fc6271b9e198aeb513c1fc5871a4e4ce3f7d1dc"
+    },
+    {
+      "label": "B",
+      "timestamp": "2026-12-06T19:21:42+08:00",
+      "seed": "9743ab8618199a9a1dd531cdb1bc3ef514be197732f9be11185bc5c374190be4"
+    },
+    {
+      "label": "C",
+      "timestamp": "2026-12-05T19:21:42+08:00",
+      "seed": "d65cdf95638b309dd17a1d21bfad4ae6cd35a8eed7a6c2fb4642e63cac76e9f8"
+    }
+  ],
+  "designs": [
+    {
+      "schema": "wotageicam-ui-design/v2",
+      "id": "cinema-a-8e55a631",
+      "language": {
+        "key": "cinema",
+        "name": "电影机监视器",
+        "en": "Cinema Monitor",
+        "description": "无胶囊、低遮挡、以文字/图标/暗衬表达的电影机取景器语言。"
+      },
+      "seedLabel": "A",
+      "seed": "8e55a631a3597a99ed8a8b9a9fc6271b9e198aeb513c1fc5871a4e4ce3f7d1dc",
+      "timestamp": "2026-12-07T19:21:42+08:00",
+      "frontend": "dependency-free HTML/CSS/JavaScript",
+      "variantId": "99338b9c1c60",
+      "seedImpact": {
+        "dimensions": [
+          "palette",
+          "layout",
+          "controlStyle",
+          "interfaceStyle",
+          "typography",
+          "motion",
+          "scene",
+          "languageVariant"
+        ],
+        "selected": {
+          "layout": {
+            "density": "balanced",
+            "safeAreaDp": 16,
+            "gapDp": 8,
+            "railSide": "left",
+            "readoutSide": "right",
+            "bottomDockLayout": "compact",
+            "topBarLayout": "stacked",
+            "readoutArrangement": "inline",
+            "toolCount": 5,
+            "toolColumns": 2,
+            "meterLayout": "rail",
+            "parameterPanelPlacement": "right",
+            "parameterPanelSizeDp": 320,
+            "parameterPanelStyle": "solid",
+            "viewfinderStageRectPct": {
+              "left": 0.0,
+              "top": 0.0,
+              "right": 0.8,
+              "bottom": 1.0
+            }
+          },
+          "controlStyle": {
+            "visualHeightDp": 34,
+            "hitHeightDp": 48,
+            "minHitWidthDp": 48,
+            "radiusDp": 0,
+            "surface": "flat",
+            "selectedExpression": "color+indicator",
+            "pressedExpression": "scale+translate",
+            "labelPlacement": "inline",
+            "iconStyle": "mixed"
+          },
+          "interfaceStyle": {
+            "texture": "grain",
+            "scrimStrength": 0.4,
+            "glow": 0.24,
+            "fontFamily": "system",
+            "fontScale": 0.95,
+            "borderStrength": 0.2,
+            "sceneMood": "stage"
+          },
+          "typography": {
+            "fontFamily": "system",
+            "scale": 0.95,
+            "labelSp": 12,
+            "bodySp": 13,
+            "readoutSp": 24,
+            "titleSp": 19,
+            "iconSizePx": 22,
+            "numericFont": "monospace"
+          },
+          "motionMs": {
+            "press": 110,
+            "state": 120,
+            "enter": 180
+          },
+          "languageVariant": {
+            "railMode": "icon-only",
+            "scrimMode": "left-right",
+            "panelPlacement": "right",
+            "panelSizeDp": 320,
+            "panelStyle": "solid"
+          }
+        },
+        "rulesVersion": 1,
+        "selection": "sha256(seed|language|dimension|option_count)"
+      },
+      "comparisonPolicy": {
+        "method": "color-independent edge structure + region occupancy + design-spec field diff",
+        "script": "audit/compare_designs.py",
+        "thresholds": {
+          "minEdgeMean": 0.005,
+          "minEdgeXor": 0.01,
+          "minSpecFields": 3
+        },
+        "groupedScreenshots": [
+          "audit/compare-cinema-abc.png",
+          "audit/compare-hardware-abc.png",
+          "audit/compare-industrial-abc.png"
+        ],
+        "structuralDimensions": [
+          "layout",
+          "controlStyle",
+          "interfaceStyle",
+          "typography",
+          "motion",
+          "scene",
+          "languageVariant"
+        ]
+      },
+      "tokens": {
+        "color": {
+          "bg": "#131210",
+          "surface": "#24221E",
+          "surface2": "#322F2A",
+          "text": "#F4F1EC",
+          "textDim": "#B7B1A9",
+          "accent": "#E5BA2E",
+          "accent2": "#C3EC3C",
+          "rec": "#FF4D4F",
+          "warn": "#F5A524",
+          "ok": "#4CD07D",
+          "border": "rgba(244, 241, 236, 0.200)"
+        },
+        "colorArgb": {
+          "bg": "0xFF131210",
+          "surface": "0xFF24221E",
+          "surface2": "0xFF322F2A",
+          "text": "0xFFF4F1EC",
+          "textDim": "0xFFB7B1A9",
+          "accent": "0xFFE5BA2E",
+          "accent2": "0xFFC3EC3C",
+          "rec": "0xFFFF4D4F",
+          "warn": "0xFFF5A524",
+          "ok": "0xFF4CD07D",
+          "border": "0x33F4F1EC"
+        },
+        "spacingDp": {
+          "xxs": 2,
+          "xs": 4,
+          "s": 8,
+          "m": 12,
+          "l": 16,
+          "xl": 24,
+          "xxl": 32
+        },
+        "radiusDp": {
+          "control": 0,
+          "panel": 16,
+          "circle": 999
+        },
+        "typography": {
+          "fontFamily": "system",
+          "scale": 0.95,
+          "labelSp": 12,
+          "bodySp": 13,
+          "readoutSp": 24,
+          "titleSp": 19,
+          "iconSizePx": 22,
+          "numericFont": "monospace"
+        },
+        "motionMs": {
+          "press": 110,
+          "state": 120,
+          "enter": 180
+        }
+      },
+      "layout": {
+        "referenceViewportPx": [
+          1600,
+          900
+        ],
+        "safeAreaDp": 16,
+        "gridUnitDp": 8,
+        "gapDp": 8,
+        "railSide": "left",
+        "readoutSide": "right",
+        "bottomDockLayout": "compact",
+        "topBarLayout": "stacked",
+        "readoutArrangement": "inline",
+        "toolCount": 5,
+        "toolColumns": 2,
+        "meterLayout": "rail",
+        "density": "balanced",
+        "texture": "grain",
+        "dialValue": 10228531401929.422,
+        "parameterPanelPlacement": "right",
+        "parameterPanelSizeDp": 320,
+        "parameterPanelStyle": "solid",
+        "viewfinderStageRectPct": {
+          "left": 0.0,
+          "top": 0.0,
+          "right": 0.8,
+          "bottom": 1.0
+        },
+        "variantId": "99338b9c1c60"
+      },
+      "components": {
+        "actionButton": {
+          "visualHeightDp": 34,
+          "hitHeightDp": 48,
+          "minHitWidthDp": 48,
+          "radiusDp": 0,
+          "surface": "flat",
+          "selectedExpression": "color+indicator",
+          "pressedExpression": "scale+translate",
+          "labelPlacement": "inline",
+          "iconStyle": "mixed"
+        },
+        "readout": {
+          "container": "reserved-panel",
+          "labelSp": 12,
+          "valueSp": 24,
+          "numericFont": "monospace",
+          "alignment": "baseline",
+          "arrangement": "inline"
+        },
+        "status": {
+          "container": "none",
+          "expression": "text + colored dot",
+          "recColor": "#FF4D4F"
+        },
+        "primaryRecord": {
+          "shape": "circle",
+          "visualSizeDp": 72,
+          "hitSizeDp": 72,
+          "color": "#FF4D4F"
+        },
+        "toolRail": {
+          "container": "none",
+          "itemCount": 5,
+          "hitHeightDp": 48,
+          "mode": "icon-only"
+        }
+      },
+      "interfaceStyle": {
+        "texture": "grain",
+        "scrimStrength": 0.4,
+        "glow": 0.24,
+        "fontFamily": "system",
+        "fontScale": 0.95,
+        "borderStrength": 0.2,
+        "sceneMood": "stage"
+      },
+      "languageVariant": {
+        "railMode": "icon-only",
+        "scrimMode": "left-right",
+        "panelPlacement": "right",
+        "panelSizeDp": 320,
+        "panelStyle": "solid"
+      },
+      "viewfinderPolicy": {
+        "primaryRegion": "center",
+        "clearRectPct": {
+          "left": 0.22,
+          "top": 0.12,
+          "right": 0.78,
+          "bottom": 0.82
+        },
+        "targetMaxUiOcclusionPct": 30,
+        "controlZones": [
+          "top",
+          "left",
+          "right",
+          "bottom"
+        ],
+        "reservedPanel": {
+          "placement": "right",
+          "sizeDp": 320,
+          "style": "solid",
+          "outsideViewfinder": true
+        },
+        "stageRectPct": {
+          "left": 0.0,
+          "top": 0.0,
+          "right": 0.8,
+          "bottom": 1.0
+        },
+        "rules": [
+          "No interactive control may intrude into the central clear rectangle.",
+          "Top bar, side rails and bottom dock must remain inside their assigned edge zones.",
+          "Expanded bottom docks must use a four-column grid so no control wraps to a second row.",
+          "Primary record action must remain fully visible and unobstructed.",
+          "Readouts must not cover the subject or the central practice area.",
+          "Cinema parameter panel must be laid out outside the viewfinder stage, never overlaid on it."
+        ]
+      },
+      "states": [
+        "default",
+        "selected",
+        "pressed",
+        "disabled",
+        "recording"
+      ],
+      "composeMapping": {
+        "screen": "CameraScreen",
+        "hudLayer": "HudLayer",
+        "tokens": {
+          "color": "WotaColor",
+          "spacing": "WotaSpace",
+          "shape": "WotaShape",
+          "type": "WotaType"
+        },
+        "variant": "layout + components.actionButton + interfaceStyle + languageVariant",
+        "viewfinderPolicy": "Keep central clearRect free of controls; enforce edge zones and occlusion budget",
+        "parameterPanel": "Row/Column layout: viewfinder stage weight(1f) + reserved parameter panel; never overlay",
+        "components": {
+          "actionButton": "Box/Row + Modifier.sizeIn(minHeight=48.dp) + clickable; apply surface/selected/pressed variant",
+          "readout": "Column(Text(label), Text(value, MonoStyle)); apply arrangement variant",
+          "status": "Row(Box(8.dp dot), Text(status))",
+          "primaryRecord": "Box(size(72.dp)) + CircleShape + clickable; industrial uses rectangular grid cell",
+          "toolRail": "Column/Row/Grid of fixed 48dp hit targets; apply languageVariant"
+        },
+        "doNotPort": [
+          "review header",
+          "spec drawer",
+          "page background outside app viewport"
+        ]
+      },
+      "scene": {
+        "mood": "stage",
+        "accent": "#E5BA2E",
+        "accent2": "#C3EC3C",
+        "glow": 0.24,
+        "shiftX": -114,
+        "shiftY": -8
+      }
+    },
+    {
+      "schema": "wotageicam-ui-design/v2",
+      "id": "hardware-a-8e55a631",
+      "language": {
+        "key": "hardware",
+        "name": "实体相机硬件",
+        "en": "Hardware Console",
+        "description": "以实体键、拨盘、LCD 与刻度表达的专业相机控制台语言。"
+      },
+      "seedLabel": "A",
+      "seed": "8e55a631a3597a99ed8a8b9a9fc6271b9e198aeb513c1fc5871a4e4ce3f7d1dc",
+      "timestamp": "2026-12-07T19:21:42+08:00",
+      "frontend": "dependency-free HTML/CSS/JavaScript",
+      "variantId": "4b9df300f9ef",
+      "seedImpact": {
+        "dimensions": [
+          "palette",
+          "layout",
+          "controlStyle",
+          "interfaceStyle",
+          "typography",
+          "motion",
+          "scene",
+          "languageVariant"
+        ],
+        "selected": {
+          "layout": {
+            "density": "compact",
+            "safeAreaDp": 16,
+            "gapDp": 8,
+            "railSide": "right",
+            "readoutSide": "left",
+            "bottomDockLayout": "classic",
+            "topBarLayout": "minimal",
+            "readoutArrangement": "inline",
+            "toolCount": 5,
+            "toolColumns": 1,
+            "meterLayout": "split",
+            "parameterPanelPlacement": null,
+            "parameterPanelSizeDp": null,
+            "parameterPanelStyle": null,
+            "viewfinderStageRectPct": {
+              "left": 0.0,
+              "top": 0.0,
+              "right": 1.0,
+              "bottom": 1.0
+            }
+          },
+          "controlStyle": {
+            "visualHeightDp": 44,
+            "hitHeightDp": 48,
+            "minHitWidthDp": 48,
+            "radiusDp": 8,
+            "surface": "raised",
+            "selectedExpression": "fill",
+            "pressedExpression": "dim",
+            "labelPlacement": "inline",
+            "iconStyle": "mixed"
+          },
+          "interfaceStyle": {
+            "texture": "grain",
+            "scrimStrength": 0.4,
+            "glow": 0.36,
+            "fontFamily": "system",
+            "fontScale": 1.05,
+            "borderStrength": 0.2,
+            "sceneMood": "abstract"
+          },
+          "typography": {
+            "fontFamily": "system",
+            "scale": 1.05,
+            "labelSp": 10,
+            "bodySp": 13,
+            "readoutSp": 22,
+            "titleSp": 19,
+            "iconSizePx": 24,
+            "numericFont": "monospace"
+          },
+          "motionMs": {
+            "press": 110,
+            "state": 100,
+            "enter": 160
+          },
+          "languageVariant": {
+            "deckColumns": 2,
+            "dialPlacement": "bottom",
+            "keyStyle": "raised",
+            "lcdTint": "amber"
+          }
+        },
+        "rulesVersion": 1,
+        "selection": "sha256(seed|language|dimension|option_count)"
+      },
+      "comparisonPolicy": {
+        "method": "color-independent edge structure + region occupancy + design-spec field diff",
+        "script": "audit/compare_designs.py",
+        "thresholds": {
+          "minEdgeMean": 0.005,
+          "minEdgeXor": 0.01,
+          "minSpecFields": 3
+        },
+        "groupedScreenshots": [
+          "audit/compare-cinema-abc.png",
+          "audit/compare-hardware-abc.png",
+          "audit/compare-industrial-abc.png"
+        ],
+        "structuralDimensions": [
+          "layout",
+          "controlStyle",
+          "interfaceStyle",
+          "typography",
+          "motion",
+          "scene",
+          "languageVariant"
+        ]
+      },
+      "tokens": {
+        "color": {
+          "bg": "#110F0E",
+          "surface": "#1F1B19",
+          "surface2": "#2A2522",
+          "text": "#F4F1EC",
+          "textDim": "#B7B1A9",
+          "accent": "#2FF976",
+          "accent2": "#E345AC",
+          "rec": "#FF4D4F",
+          "warn": "#F5A524",
+          "ok": "#4CD07D",
+          "border": "rgba(244, 241, 236, 0.200)"
+        },
+        "colorArgb": {
+          "bg": "0xFF110F0E",
+          "surface": "0xFF1F1B19",
+          "surface2": "0xFF2A2522",
+          "text": "0xFFF4F1EC",
+          "textDim": "0xFFB7B1A9",
+          "accent": "0xFF2FF976",
+          "accent2": "0xFFE345AC",
+          "rec": "0xFFFF4D4F",
+          "warn": "0xFFF5A524",
+          "ok": "0xFF4CD07D",
+          "border": "0x33F4F1EC"
+        },
+        "spacingDp": {
+          "xxs": 2,
+          "xs": 4,
+          "s": 8,
+          "m": 12,
+          "l": 16,
+          "xl": 24,
+          "xxl": 32
+        },
+        "radiusDp": {
+          "control": 8,
+          "panel": 12,
+          "circle": 999
+        },
+        "typography": {
+          "fontFamily": "system",
+          "scale": 1.05,
+          "labelSp": 10,
+          "bodySp": 13,
+          "readoutSp": 22,
+          "titleSp": 19,
+          "iconSizePx": 24,
+          "numericFont": "monospace"
+        },
+        "motionMs": {
+          "press": 110,
+          "state": 100,
+          "enter": 160
+        }
+      },
+      "layout": {
+        "referenceViewportPx": [
+          1600,
+          900
+        ],
+        "safeAreaDp": 16,
+        "gridUnitDp": 8,
+        "gapDp": 8,
+        "railSide": "right",
+        "readoutSide": "left",
+        "bottomDockLayout": "classic",
+        "topBarLayout": "minimal",
+        "readoutArrangement": "inline",
+        "toolCount": 5,
+        "toolColumns": 1,
+        "meterLayout": "split",
+        "density": "compact",
+        "texture": "grain",
+        "dialValue": 9183788256245.898,
+        "parameterPanelPlacement": null,
+        "parameterPanelSizeDp": null,
+        "parameterPanelStyle": null,
+        "viewfinderStageRectPct": {
+          "left": 0.0,
+          "top": 0.0,
+          "right": 1.0,
+          "bottom": 1.0
+        },
+        "variantId": "4b9df300f9ef"
+      },
+      "components": {
+        "actionButton": {
+          "visualHeightDp": 44,
+          "hitHeightDp": 48,
+          "minHitWidthDp": 48,
+          "radiusDp": 8,
+          "surface": "raised",
+          "selectedExpression": "fill",
+          "pressedExpression": "dim",
+          "labelPlacement": "inline",
+          "iconStyle": "mixed"
+        },
+        "readout": {
+          "container": "lcd",
+          "labelSp": 10,
+          "valueSp": 22,
+          "numericFont": "monospace",
+          "alignment": "baseline",
+          "arrangement": "inline"
+        },
+        "status": {
+          "container": "none",
+          "expression": "text + colored dot",
+          "recColor": "#FF4D4F"
+        },
+        "primaryRecord": {
+          "shape": "circle",
+          "visualSizeDp": 72,
+          "hitSizeDp": 72,
+          "color": "#FF4D4F"
+        },
+        "toolRail": {
+          "container": "physical-deck",
+          "itemCount": 5,
+          "hitHeightDp": 48,
+          "mode": "fixed-grid"
+        }
+      },
+      "interfaceStyle": {
+        "texture": "grain",
+        "scrimStrength": 0.4,
+        "glow": 0.36,
+        "fontFamily": "system",
+        "fontScale": 1.05,
+        "borderStrength": 0.2,
+        "sceneMood": "abstract"
+      },
+      "languageVariant": {
+        "deckColumns": 2,
+        "dialPlacement": "bottom",
+        "keyStyle": "raised",
+        "lcdTint": "amber"
+      },
+      "viewfinderPolicy": {
+        "primaryRegion": "center",
+        "clearRectPct": {
+          "left": 0.22,
+          "top": 0.12,
+          "right": 0.78,
+          "bottom": 0.82
+        },
+        "targetMaxUiOcclusionPct": 30,
+        "controlZones": [
+          "top",
+          "left",
+          "right",
+          "bottom"
+        ],
+        "reservedPanel": {
+          "placement": null,
+          "sizeDp": null,
+          "style": null,
+          "outsideViewfinder": true
+        },
+        "stageRectPct": {
+          "left": 0.0,
+          "top": 0.0,
+          "right": 1.0,
+          "bottom": 1.0
+        },
+        "rules": [
+          "No interactive control may intrude into the central clear rectangle.",
+          "Top bar, side rails and bottom dock must remain inside their assigned edge zones.",
+          "Expanded bottom docks must use a four-column grid so no control wraps to a second row.",
+          "Primary record action must remain fully visible and unobstructed.",
+          "Readouts must not cover the subject or the central practice area.",
+          "Cinema parameter panel must be laid out outside the viewfinder stage, never overlaid on it."
+        ]
+      },
+      "states": [
+        "default",
+        "selected",
+        "pressed",
+        "disabled",
+        "recording"
+      ],
+      "composeMapping": {
+        "screen": "CameraScreen",
+        "hudLayer": "HudLayer",
+        "tokens": {
+          "color": "WotaColor",
+          "spacing": "WotaSpace",
+          "shape": "WotaShape",
+          "type": "WotaType"
+        },
+        "variant": "layout + components.actionButton + interfaceStyle + languageVariant",
+        "viewfinderPolicy": "Keep central clearRect free of controls; enforce edge zones and occlusion budget",
+        "parameterPanel": "Row/Column layout: viewfinder stage weight(1f) + reserved parameter panel; never overlay",
+        "components": {
+          "actionButton": "Box/Row + Modifier.sizeIn(minHeight=48.dp) + clickable; apply surface/selected/pressed variant",
+          "readout": "Column(Text(label), Text(value, MonoStyle)); apply arrangement variant",
+          "status": "Row(Box(8.dp dot), Text(status))",
+          "primaryRecord": "Box(size(72.dp)) + CircleShape + clickable; industrial uses rectangular grid cell",
+          "toolRail": "Column/Row/Grid of fixed 48dp hit targets; apply languageVariant"
+        },
+        "doNotPort": [
+          "review header",
+          "spec drawer",
+          "page background outside app viewport"
+        ]
+      },
+      "scene": {
+        "mood": "abstract",
+        "accent": "#2FF976",
+        "accent2": "#E345AC",
+        "glow": 0.36,
+        "shiftX": -105,
+        "shiftY": -21
+      }
+    },
+    {
+      "schema": "wotageicam-ui-design/v2",
+      "id": "industrial-a-8e55a631",
+      "language": {
+        "key": "industrial",
+        "name": "工业仪表",
+        "en": "Industrial Instrument",
+        "description": "以固定网格、分段控件、细线、仪表条表达的高密度工业语言。"
+      },
+      "seedLabel": "A",
+      "seed": "8e55a631a3597a99ed8a8b9a9fc6271b9e198aeb513c1fc5871a4e4ce3f7d1dc",
+      "timestamp": "2026-12-07T19:21:42+08:00",
+      "frontend": "dependency-free HTML/CSS/JavaScript",
+      "variantId": "33596217bdf9",
+      "seedImpact": {
+        "dimensions": [
+          "palette",
+          "layout",
+          "controlStyle",
+          "interfaceStyle",
+          "typography",
+          "motion",
+          "scene",
+          "languageVariant"
+        ],
+        "selected": {
+          "layout": {
+            "density": "balanced",
+            "safeAreaDp": 8,
+            "gapDp": 6,
+            "railSide": "right",
+            "readoutSide": "left",
+            "bottomDockLayout": "compact",
+            "topBarLayout": "stacked",
+            "readoutArrangement": "inline",
+            "toolCount": 6,
+            "toolColumns": 3,
+            "meterLayout": "rail",
+            "parameterPanelPlacement": null,
+            "parameterPanelSizeDp": null,
+            "parameterPanelStyle": null,
+            "viewfinderStageRectPct": {
+              "left": 0.0,
+              "top": 0.0,
+              "right": 1.0,
+              "bottom": 1.0
+            }
+          },
+          "controlStyle": {
+            "visualHeightDp": 36,
+            "hitHeightDp": 48,
+            "minHitWidthDp": 48,
+            "radiusDp": 2,
+            "surface": "inset",
+            "selectedExpression": "underline",
+            "pressedExpression": "scale+translate",
+            "labelPlacement": "hidden",
+            "iconStyle": "mixed"
+          },
+          "interfaceStyle": {
+            "texture": "grid",
+            "scrimStrength": 0.28,
+            "glow": 0.24,
+            "fontFamily": "system",
+            "fontScale": 1.0,
+            "borderStrength": 0.12,
+            "sceneMood": "stage"
+          },
+          "typography": {
+            "fontFamily": "system",
+            "scale": 1.0,
+            "labelSp": 12,
+            "bodySp": 13,
+            "readoutSp": 18,
+            "titleSp": 19,
+            "iconSizePx": 21,
+            "numericFont": "monospace"
+          },
+          "motionMs": {
+            "press": 90,
+            "state": 120,
+            "enter": 220
+          },
+          "languageVariant": {
+            "gridColumns": 3,
+            "meterStyle": "needle",
+            "topBarCells": 4
+          }
+        },
+        "rulesVersion": 1,
+        "selection": "sha256(seed|language|dimension|option_count)"
+      },
+      "comparisonPolicy": {
+        "method": "color-independent edge structure + region occupancy + design-spec field diff",
+        "script": "audit/compare_designs.py",
+        "thresholds": {
+          "minEdgeMean": 0.005,
+          "minEdgeXor": 0.01,
+          "minSpecFields": 3
+        },
+        "groupedScreenshots": [
+          "audit/compare-cinema-abc.png",
+          "audit/compare-hardware-abc.png",
+          "audit/compare-industrial-abc.png"
+        ],
+        "structuralDimensions": [
+          "layout",
+          "controlStyle",
+          "interfaceStyle",
+          "typography",
+          "motion",
+          "scene",
+          "languageVariant"
+        ]
+      },
+      "tokens": {
+        "color": {
+          "bg": "#0D0D0C",
+          "surface": "#1B1918",
+          "surface2": "#252322",
+          "text": "#F4F1EC",
+          "textDim": "#B7B1A9",
+          "accent": "#53EADB",
+          "accent2": "#EC3CA5",
+          "rec": "#FF4D4F",
+          "warn": "#F5A524",
+          "ok": "#4CD07D",
+          "border": "rgba(244, 241, 236, 0.120)"
+        },
+        "colorArgb": {
+          "bg": "0xFF0D0D0C",
+          "surface": "0xFF1B1918",
+          "surface2": "0xFF252322",
+          "text": "0xFFF4F1EC",
+          "textDim": "0xFFB7B1A9",
+          "accent": "0xFF53EADB",
+          "accent2": "0xFFEC3CA5",
+          "rec": "0xFFFF4D4F",
+          "warn": "0xFFF5A524",
+          "ok": "0xFF4CD07D",
+          "border": "0x1FF4F1EC"
+        },
+        "spacingDp": {
+          "xxs": 2,
+          "xs": 4,
+          "s": 8,
+          "m": 12,
+          "l": 16,
+          "xl": 24,
+          "xxl": 32
+        },
+        "radiusDp": {
+          "control": 2,
+          "panel": 14,
+          "circle": 999
+        },
+        "typography": {
+          "fontFamily": "system",
+          "scale": 1.0,
+          "labelSp": 12,
+          "bodySp": 13,
+          "readoutSp": 18,
+          "titleSp": 19,
+          "iconSizePx": 21,
+          "numericFont": "monospace"
+        },
+        "motionMs": {
+          "press": 90,
+          "state": 120,
+          "enter": 220
+        }
+      },
+      "layout": {
+        "referenceViewportPx": [
+          1600,
+          900
+        ],
+        "safeAreaDp": 8,
+        "gridUnitDp": 8,
+        "gapDp": 6,
+        "railSide": "right",
+        "readoutSide": "left",
+        "bottomDockLayout": "compact",
+        "topBarLayout": "stacked",
+        "readoutArrangement": "inline",
+        "toolCount": 6,
+        "toolColumns": 3,
+        "meterLayout": "rail",
+        "density": "balanced",
+        "texture": "grid",
+        "dialValue": 9159813241471.668,
+        "parameterPanelPlacement": null,
+        "parameterPanelSizeDp": null,
+        "parameterPanelStyle": null,
+        "viewfinderStageRectPct": {
+          "left": 0.0,
+          "top": 0.0,
+          "right": 1.0,
+          "bottom": 1.0
+        },
+        "variantId": "33596217bdf9"
+      },
+      "components": {
+        "actionButton": {
+          "visualHeightDp": 36,
+          "hitHeightDp": 48,
+          "minHitWidthDp": 48,
+          "radiusDp": 2,
+          "surface": "inset",
+          "selectedExpression": "underline",
+          "pressedExpression": "scale+translate",
+          "labelPlacement": "hidden",
+          "iconStyle": "mixed"
+        },
+        "readout": {
+          "container": "grid-cell",
+          "labelSp": 12,
+          "valueSp": 18,
+          "numericFont": "monospace",
+          "alignment": "baseline",
+          "arrangement": "inline"
+        },
+        "status": {
+          "container": "none",
+          "expression": "text + colored dot",
+          "recColor": "#FF4D4F"
+        },
+        "primaryRecord": {
+          "shape": "rectangle",
+          "visualSizeDp": 48,
+          "hitSizeDp": 48,
+          "color": "#FF4D4F"
+        },
+        "toolRail": {
+          "container": "fixed-grid",
+          "itemCount": 6,
+          "hitHeightDp": 48,
+          "mode": "fixed-grid"
+        }
+      },
+      "interfaceStyle": {
+        "texture": "grid",
+        "scrimStrength": 0.28,
+        "glow": 0.24,
+        "fontFamily": "system",
+        "fontScale": 1.0,
+        "borderStrength": 0.12,
+        "sceneMood": "stage"
+      },
+      "languageVariant": {
+        "gridColumns": 3,
+        "meterStyle": "needle",
+        "topBarCells": 4
+      },
+      "viewfinderPolicy": {
+        "primaryRegion": "center",
+        "clearRectPct": {
+          "left": 0.22,
+          "top": 0.12,
+          "right": 0.78,
+          "bottom": 0.82
+        },
+        "targetMaxUiOcclusionPct": 30,
+        "controlZones": [
+          "top",
+          "left",
+          "right",
+          "bottom"
+        ],
+        "reservedPanel": {
+          "placement": null,
+          "sizeDp": null,
+          "style": null,
+          "outsideViewfinder": true
+        },
+        "stageRectPct": {
+          "left": 0.0,
+          "top": 0.0,
+          "right": 1.0,
+          "bottom": 1.0
+        },
+        "rules": [
+          "No interactive control may intrude into the central clear rectangle.",
+          "Top bar, side rails and bottom dock must remain inside their assigned edge zones.",
+          "Expanded bottom docks must use a four-column grid so no control wraps to a second row.",
+          "Primary record action must remain fully visible and unobstructed.",
+          "Readouts must not cover the subject or the central practice area.",
+          "Cinema parameter panel must be laid out outside the viewfinder stage, never overlaid on it."
+        ]
+      },
+      "states": [
+        "default",
+        "selected",
+        "pressed",
+        "disabled",
+        "recording"
+      ],
+      "composeMapping": {
+        "screen": "CameraScreen",
+        "hudLayer": "HudLayer",
+        "tokens": {
+          "color": "WotaColor",
+          "spacing": "WotaSpace",
+          "shape": "WotaShape",
+          "type": "WotaType"
+        },
+        "variant": "layout + components.actionButton + interfaceStyle + languageVariant",
+        "viewfinderPolicy": "Keep central clearRect free of controls; enforce edge zones and occlusion budget",
+        "parameterPanel": "Row/Column layout: viewfinder stage weight(1f) + reserved parameter panel; never overlay",
+        "components": {
+          "actionButton": "Box/Row + Modifier.sizeIn(minHeight=48.dp) + clickable; apply surface/selected/pressed variant",
+          "readout": "Column(Text(label), Text(value, MonoStyle)); apply arrangement variant",
+          "status": "Row(Box(8.dp dot), Text(status))",
+          "primaryRecord": "Box(size(72.dp)) + CircleShape + clickable; industrial uses rectangular grid cell",
+          "toolRail": "Column/Row/Grid of fixed 48dp hit targets; apply languageVariant"
+        },
+        "doNotPort": [
+          "review header",
+          "spec drawer",
+          "page background outside app viewport"
+        ]
+      },
+      "scene": {
+        "mood": "stage",
+        "accent": "#53EADB",
+        "accent2": "#EC3CA5",
+        "glow": 0.24,
+        "shiftX": -73,
+        "shiftY": -19
+      }
+    },
+    {
+      "schema": "wotageicam-ui-design/v2",
+      "id": "cinema-b-9743ab86",
+      "language": {
+        "key": "cinema",
+        "name": "电影机监视器",
+        "en": "Cinema Monitor",
+        "description": "无胶囊、低遮挡、以文字/图标/暗衬表达的电影机取景器语言。"
+      },
+      "seedLabel": "B",
+      "seed": "9743ab8618199a9a1dd531cdb1bc3ef514be197732f9be11185bc5c374190be4",
+      "timestamp": "2026-12-06T19:21:42+08:00",
+      "frontend": "dependency-free HTML/CSS/JavaScript",
+      "variantId": "909a2788c191",
+      "seedImpact": {
+        "dimensions": [
+          "palette",
+          "layout",
+          "controlStyle",
+          "interfaceStyle",
+          "typography",
+          "motion",
+          "scene",
+          "languageVariant"
+        ],
+        "selected": {
+          "layout": {
+            "density": "airy",
+            "safeAreaDp": 12,
+            "gapDp": 8,
+            "railSide": "right",
+            "readoutSide": "left",
+            "bottomDockLayout": "expanded",
+            "topBarLayout": "stacked",
+            "readoutArrangement": "inline",
+            "toolCount": 4,
+            "toolColumns": 1,
+            "meterLayout": "split",
+            "parameterPanelPlacement": "left",
+            "parameterPanelSizeDp": 280,
+            "parameterPanelStyle": "inset",
+            "viewfinderStageRectPct": {
+              "left": 0.175,
+              "top": 0.0,
+              "right": 1.0,
+              "bottom": 1.0
+            }
+          },
+          "controlStyle": {
+            "visualHeightDp": 34,
+            "hitHeightDp": 48,
+            "minHitWidthDp": 48,
+            "radiusDp": 4,
+            "surface": "outline",
+            "selectedExpression": "color+indicator",
+            "pressedExpression": "dim",
+            "labelPlacement": "inline",
+            "iconStyle": "mixed"
+          },
+          "interfaceStyle": {
+            "texture": "grid",
+            "scrimStrength": 0.55,
+            "glow": 0.24,
+            "fontFamily": "humanist",
+            "fontScale": 1.05,
+            "borderStrength": 0.26,
+            "sceneMood": "stage"
+          },
+          "typography": {
+            "fontFamily": "humanist",
+            "scale": 1.05,
+            "labelSp": 12,
+            "bodySp": 13,
+            "readoutSp": 22,
+            "titleSp": 19,
+            "iconSizePx": 21,
+            "numericFont": "monospace"
+          },
+          "motionMs": {
+            "press": 110,
+            "state": 160,
+            "enter": 220
+          },
+          "languageVariant": {
+            "railMode": "icon-label",
+            "scrimMode": "top-bottom",
+            "panelPlacement": "left",
+            "panelSizeDp": 280,
+            "panelStyle": "inset"
+          }
+        },
+        "rulesVersion": 1,
+        "selection": "sha256(seed|language|dimension|option_count)"
+      },
+      "comparisonPolicy": {
+        "method": "color-independent edge structure + region occupancy + design-spec field diff",
+        "script": "audit/compare_designs.py",
+        "thresholds": {
+          "minEdgeMean": 0.005,
+          "minEdgeXor": 0.01,
+          "minSpecFields": 3
+        },
+        "groupedScreenshots": [
+          "audit/compare-cinema-abc.png",
+          "audit/compare-hardware-abc.png",
+          "audit/compare-industrial-abc.png"
+        ],
+        "structuralDimensions": [
+          "layout",
+          "controlStyle",
+          "interfaceStyle",
+          "typography",
+          "motion",
+          "scene",
+          "languageVariant"
+        ]
+      },
+      "tokens": {
+        "color": {
+          "bg": "#0E0C0C",
+          "surface": "#23201F",
+          "surface2": "#332F2E",
+          "text": "#F4F1EC",
+          "textDim": "#B7B1A9",
+          "accent": "#F81B65",
+          "accent2": "#79E345",
+          "rec": "#FF4D4F",
+          "warn": "#F5A524",
+          "ok": "#4CD07D",
+          "border": "rgba(244, 241, 236, 0.260)"
+        },
+        "colorArgb": {
+          "bg": "0xFF0E0C0C",
+          "surface": "0xFF23201F",
+          "surface2": "0xFF332F2E",
+          "text": "0xFFF4F1EC",
+          "textDim": "0xFFB7B1A9",
+          "accent": "0xFFF81B65",
+          "accent2": "0xFF79E345",
+          "rec": "0xFFFF4D4F",
+          "warn": "0xFFF5A524",
+          "ok": "0xFF4CD07D",
+          "border": "0x42F4F1EC"
+        },
+        "spacingDp": {
+          "xxs": 2,
+          "xs": 4,
+          "s": 8,
+          "m": 12,
+          "l": 16,
+          "xl": 24,
+          "xxl": 32
+        },
+        "radiusDp": {
+          "control": 4,
+          "panel": 14,
+          "circle": 999
+        },
+        "typography": {
+          "fontFamily": "humanist",
+          "scale": 1.05,
+          "labelSp": 12,
+          "bodySp": 13,
+          "readoutSp": 22,
+          "titleSp": 19,
+          "iconSizePx": 21,
+          "numericFont": "monospace"
+        },
+        "motionMs": {
+          "press": 110,
+          "state": 160,
+          "enter": 220
+        }
+      },
+      "layout": {
+        "referenceViewportPx": [
+          1600,
+          900
+        ],
+        "safeAreaDp": 12,
+        "gridUnitDp": 8,
+        "gapDp": 8,
+        "railSide": "right",
+        "readoutSide": "left",
+        "bottomDockLayout": "expanded",
+        "topBarLayout": "stacked",
+        "readoutArrangement": "inline",
+        "toolCount": 4,
+        "toolColumns": 1,
+        "meterLayout": "split",
+        "density": "airy",
+        "texture": "grid",
+        "dialValue": 795858506938.219,
+        "parameterPanelPlacement": "left",
+        "parameterPanelSizeDp": 280,
+        "parameterPanelStyle": "inset",
+        "viewfinderStageRectPct": {
+          "left": 0.175,
+          "top": 0.0,
+          "right": 1.0,
+          "bottom": 1.0
+        },
+        "variantId": "909a2788c191"
+      },
+      "components": {
+        "actionButton": {
+          "visualHeightDp": 34,
+          "hitHeightDp": 48,
+          "minHitWidthDp": 48,
+          "radiusDp": 4,
+          "surface": "outline",
+          "selectedExpression": "color+indicator",
+          "pressedExpression": "dim",
+          "labelPlacement": "inline",
+          "iconStyle": "mixed"
+        },
+        "readout": {
+          "container": "reserved-panel",
+          "labelSp": 12,
+          "valueSp": 22,
+          "numericFont": "monospace",
+          "alignment": "baseline",
+          "arrangement": "inline"
+        },
+        "status": {
+          "container": "none",
+          "expression": "text + colored dot",
+          "recColor": "#FF4D4F"
+        },
+        "primaryRecord": {
+          "shape": "circle",
+          "visualSizeDp": 72,
+          "hitSizeDp": 72,
+          "color": "#FF4D4F"
+        },
+        "toolRail": {
+          "container": "none",
+          "itemCount": 4,
+          "hitHeightDp": 48,
+          "mode": "icon-label"
+        }
+      },
+      "interfaceStyle": {
+        "texture": "grid",
+        "scrimStrength": 0.55,
+        "glow": 0.24,
+        "fontFamily": "humanist",
+        "fontScale": 1.05,
+        "borderStrength": 0.26,
+        "sceneMood": "stage"
+      },
+      "languageVariant": {
+        "railMode": "icon-label",
+        "scrimMode": "top-bottom",
+        "panelPlacement": "left",
+        "panelSizeDp": 280,
+        "panelStyle": "inset"
+      },
+      "viewfinderPolicy": {
+        "primaryRegion": "center",
+        "clearRectPct": {
+          "left": 0.22,
+          "top": 0.12,
+          "right": 0.78,
+          "bottom": 0.82
+        },
+        "targetMaxUiOcclusionPct": 30,
+        "controlZones": [
+          "top",
+          "left",
+          "right",
+          "bottom"
+        ],
+        "reservedPanel": {
+          "placement": "left",
+          "sizeDp": 280,
+          "style": "inset",
+          "outsideViewfinder": true
+        },
+        "stageRectPct": {
+          "left": 0.175,
+          "top": 0.0,
+          "right": 1.0,
+          "bottom": 1.0
+        },
+        "rules": [
+          "No interactive control may intrude into the central clear rectangle.",
+          "Top bar, side rails and bottom dock must remain inside their assigned edge zones.",
+          "Expanded bottom docks must use a four-column grid so no control wraps to a second row.",
+          "Primary record action must remain fully visible and unobstructed.",
+          "Readouts must not cover the subject or the central practice area.",
+          "Cinema parameter panel must be laid out outside the viewfinder stage, never overlaid on it."
+        ]
+      },
+      "states": [
+        "default",
+        "selected",
+        "pressed",
+        "disabled",
+        "recording"
+      ],
+      "composeMapping": {
+        "screen": "CameraScreen",
+        "hudLayer": "HudLayer",
+        "tokens": {
+          "color": "WotaColor",
+          "spacing": "WotaSpace",
+          "shape": "WotaShape",
+          "type": "WotaType"
+        },
+        "variant": "layout + components.actionButton + interfaceStyle + languageVariant",
+        "viewfinderPolicy": "Keep central clearRect free of controls; enforce edge zones and occlusion budget",
+        "parameterPanel": "Row/Column layout: viewfinder stage weight(1f) + reserved parameter panel; never overlay",
+        "components": {
+          "actionButton": "Box/Row + Modifier.sizeIn(minHeight=48.dp) + clickable; apply surface/selected/pressed variant",
+          "readout": "Column(Text(label), Text(value, MonoStyle)); apply arrangement variant",
+          "status": "Row(Box(8.dp dot), Text(status))",
+          "primaryRecord": "Box(size(72.dp)) + CircleShape + clickable; industrial uses rectangular grid cell",
+          "toolRail": "Column/Row/Grid of fixed 48dp hit targets; apply languageVariant"
+        },
+        "doNotPort": [
+          "review header",
+          "spec drawer",
+          "page background outside app viewport"
+        ]
+      },
+      "scene": {
+        "mood": "stage",
+        "accent": "#F81B65",
+        "accent2": "#79E345",
+        "glow": 0.24,
+        "shiftX": 83,
+        "shiftY": 39
+      }
+    },
+    {
+      "schema": "wotageicam-ui-design/v2",
+      "id": "hardware-b-9743ab86",
+      "language": {
+        "key": "hardware",
+        "name": "实体相机硬件",
+        "en": "Hardware Console",
+        "description": "以实体键、拨盘、LCD 与刻度表达的专业相机控制台语言。"
+      },
+      "seedLabel": "B",
+      "seed": "9743ab8618199a9a1dd531cdb1bc3ef514be197732f9be11185bc5c374190be4",
+      "timestamp": "2026-12-06T19:21:42+08:00",
+      "frontend": "dependency-free HTML/CSS/JavaScript",
+      "variantId": "088b8d992e20",
+      "seedImpact": {
+        "dimensions": [
+          "palette",
+          "layout",
+          "controlStyle",
+          "interfaceStyle",
+          "typography",
+          "motion",
+          "scene",
+          "languageVariant"
+        ],
+        "selected": {
+          "layout": {
+            "density": "airy",
+            "safeAreaDp": 16,
+            "gapDp": 6,
+            "railSide": "right",
+            "readoutSide": "left",
+            "bottomDockLayout": "expanded",
+            "topBarLayout": "minimal",
+            "readoutArrangement": "stacked",
+            "toolCount": 5,
+            "toolColumns": 3,
+            "meterLayout": "stack",
+            "parameterPanelPlacement": null,
+            "parameterPanelSizeDp": null,
+            "parameterPanelStyle": null,
+            "viewfinderStageRectPct": {
+              "left": 0.0,
+              "top": 0.0,
+              "right": 1.0,
+              "bottom": 1.0
+            }
+          },
+          "controlStyle": {
+            "visualHeightDp": 46,
+            "hitHeightDp": 48,
+            "minHitWidthDp": 48,
+            "radiusDp": 12,
+            "surface": "inset",
+            "selectedExpression": "fill",
+            "pressedExpression": "translate",
+            "labelPlacement": "hidden",
+            "iconStyle": "mixed"
+          },
+          "interfaceStyle": {
+            "texture": "scanline",
+            "scrimStrength": 0.18,
+            "glow": 0.12,
+            "fontFamily": "humanist",
+            "fontScale": 0.95,
+            "borderStrength": 0.12,
+            "sceneMood": "studio"
+          },
+          "typography": {
+            "fontFamily": "humanist",
+            "scale": 0.95,
+            "labelSp": 10,
+            "bodySp": 13,
+            "readoutSp": 20,
+            "titleSp": 19,
+            "iconSizePx": 22,
+            "numericFont": "monospace"
+          },
+          "motionMs": {
+            "press": 90,
+            "state": 120,
+            "enter": 220
+          },
+          "languageVariant": {
+            "deckColumns": 2,
+            "dialPlacement": "top",
+            "keyStyle": "raised",
+            "lcdTint": "ice"
+          }
+        },
+        "rulesVersion": 1,
+        "selection": "sha256(seed|language|dimension|option_count)"
+      },
+      "comparisonPolicy": {
+        "method": "color-independent edge structure + region occupancy + design-spec field diff",
+        "script": "audit/compare_designs.py",
+        "thresholds": {
+          "minEdgeMean": 0.005,
+          "minEdgeXor": 0.01,
+          "minSpecFields": 3
+        },
+        "groupedScreenshots": [
+          "audit/compare-cinema-abc.png",
+          "audit/compare-hardware-abc.png",
+          "audit/compare-industrial-abc.png"
+        ],
+        "structuralDimensions": [
+          "layout",
+          "controlStyle",
+          "interfaceStyle",
+          "typography",
+          "motion",
+          "scene",
+          "languageVariant"
+        ]
+      },
+      "tokens": {
+        "color": {
+          "bg": "#131110",
+          "surface": "#272321",
+          "surface2": "#342F2D",
+          "text": "#F4F1EC",
+          "textDim": "#B7B1A9",
+          "accent": "#8BEE3A",
+          "accent2": "#20D523",
+          "rec": "#FF4D4F",
+          "warn": "#F5A524",
+          "ok": "#4CD07D",
+          "border": "rgba(244, 241, 236, 0.120)"
+        },
+        "colorArgb": {
+          "bg": "0xFF131110",
+          "surface": "0xFF272321",
+          "surface2": "0xFF342F2D",
+          "text": "0xFFF4F1EC",
+          "textDim": "0xFFB7B1A9",
+          "accent": "0xFF8BEE3A",
+          "accent2": "0xFF20D523",
+          "rec": "0xFFFF4D4F",
+          "warn": "0xFFF5A524",
+          "ok": "0xFF4CD07D",
+          "border": "0x1FF4F1EC"
+        },
+        "spacingDp": {
+          "xxs": 2,
+          "xs": 4,
+          "s": 8,
+          "m": 12,
+          "l": 16,
+          "xl": 24,
+          "xxl": 32
+        },
+        "radiusDp": {
+          "control": 12,
+          "panel": 12,
+          "circle": 999
+        },
+        "typography": {
+          "fontFamily": "humanist",
+          "scale": 0.95,
+          "labelSp": 10,
+          "bodySp": 13,
+          "readoutSp": 20,
+          "titleSp": 19,
+          "iconSizePx": 22,
+          "numericFont": "monospace"
+        },
+        "motionMs": {
+          "press": 90,
+          "state": 120,
+          "enter": 220
+        }
+      },
+      "layout": {
+        "referenceViewportPx": [
+          1600,
+          900
+        ],
+        "safeAreaDp": 16,
+        "gridUnitDp": 8,
+        "gapDp": 6,
+        "railSide": "right",
+        "readoutSide": "left",
+        "bottomDockLayout": "expanded",
+        "topBarLayout": "minimal",
+        "readoutArrangement": "stacked",
+        "toolCount": 5,
+        "toolColumns": 3,
+        "meterLayout": "stack",
+        "density": "airy",
+        "texture": "scanline",
+        "dialValue": 764237773282.617,
+        "parameterPanelPlacement": null,
+        "parameterPanelSizeDp": null,
+        "parameterPanelStyle": null,
+        "viewfinderStageRectPct": {
+          "left": 0.0,
+          "top": 0.0,
+          "right": 1.0,
+          "bottom": 1.0
+        },
+        "variantId": "088b8d992e20"
+      },
+      "components": {
+        "actionButton": {
+          "visualHeightDp": 46,
+          "hitHeightDp": 48,
+          "minHitWidthDp": 48,
+          "radiusDp": 12,
+          "surface": "inset",
+          "selectedExpression": "fill",
+          "pressedExpression": "translate",
+          "labelPlacement": "hidden",
+          "iconStyle": "mixed"
+        },
+        "readout": {
+          "container": "lcd",
+          "labelSp": 10,
+          "valueSp": 20,
+          "numericFont": "monospace",
+          "alignment": "baseline",
+          "arrangement": "stacked"
+        },
+        "status": {
+          "container": "none",
+          "expression": "text + colored dot",
+          "recColor": "#FF4D4F"
+        },
+        "primaryRecord": {
+          "shape": "circle",
+          "visualSizeDp": 72,
+          "hitSizeDp": 72,
+          "color": "#FF4D4F"
+        },
+        "toolRail": {
+          "container": "physical-deck",
+          "itemCount": 5,
+          "hitHeightDp": 48,
+          "mode": "fixed-grid"
+        }
+      },
+      "interfaceStyle": {
+        "texture": "scanline",
+        "scrimStrength": 0.18,
+        "glow": 0.12,
+        "fontFamily": "humanist",
+        "fontScale": 0.95,
+        "borderStrength": 0.12,
+        "sceneMood": "studio"
+      },
+      "languageVariant": {
+        "deckColumns": 2,
+        "dialPlacement": "top",
+        "keyStyle": "raised",
+        "lcdTint": "ice"
+      },
+      "viewfinderPolicy": {
+        "primaryRegion": "center",
+        "clearRectPct": {
+          "left": 0.22,
+          "top": 0.12,
+          "right": 0.78,
+          "bottom": 0.82
+        },
+        "targetMaxUiOcclusionPct": 30,
+        "controlZones": [
+          "top",
+          "left",
+          "right",
+          "bottom"
+        ],
+        "reservedPanel": {
+          "placement": null,
+          "sizeDp": null,
+          "style": null,
+          "outsideViewfinder": true
+        },
+        "stageRectPct": {
+          "left": 0.0,
+          "top": 0.0,
+          "right": 1.0,
+          "bottom": 1.0
+        },
+        "rules": [
+          "No interactive control may intrude into the central clear rectangle.",
+          "Top bar, side rails and bottom dock must remain inside their assigned edge zones.",
+          "Expanded bottom docks must use a four-column grid so no control wraps to a second row.",
+          "Primary record action must remain fully visible and unobstructed.",
+          "Readouts must not cover the subject or the central practice area.",
+          "Cinema parameter panel must be laid out outside the viewfinder stage, never overlaid on it."
+        ]
+      },
+      "states": [
+        "default",
+        "selected",
+        "pressed",
+        "disabled",
+        "recording"
+      ],
+      "composeMapping": {
+        "screen": "CameraScreen",
+        "hudLayer": "HudLayer",
+        "tokens": {
+          "color": "WotaColor",
+          "spacing": "WotaSpace",
+          "shape": "WotaShape",
+          "type": "WotaType"
+        },
+        "variant": "layout + components.actionButton + interfaceStyle + languageVariant",
+        "viewfinderPolicy": "Keep central clearRect free of controls; enforce edge zones and occlusion budget",
+        "parameterPanel": "Row/Column layout: viewfinder stage weight(1f) + reserved parameter panel; never overlay",
+        "components": {
+          "actionButton": "Box/Row + Modifier.sizeIn(minHeight=48.dp) + clickable; apply surface/selected/pressed variant",
+          "readout": "Column(Text(label), Text(value, MonoStyle)); apply arrangement variant",
+          "status": "Row(Box(8.dp dot), Text(status))",
+          "primaryRecord": "Box(size(72.dp)) + CircleShape + clickable; industrial uses rectangular grid cell",
+          "toolRail": "Column/Row/Grid of fixed 48dp hit targets; apply languageVariant"
+        },
+        "doNotPort": [
+          "review header",
+          "spec drawer",
+          "page background outside app viewport"
+        ]
+      },
+      "scene": {
+        "mood": "studio",
+        "accent": "#8BEE3A",
+        "accent2": "#20D523",
+        "glow": 0.12,
+        "shiftX": 107,
+        "shiftY": -7
+      }
+    },
+    {
+      "schema": "wotageicam-ui-design/v2",
+      "id": "industrial-b-9743ab86",
+      "language": {
+        "key": "industrial",
+        "name": "工业仪表",
+        "en": "Industrial Instrument",
+        "description": "以固定网格、分段控件、细线、仪表条表达的高密度工业语言。"
+      },
+      "seedLabel": "B",
+      "seed": "9743ab8618199a9a1dd531cdb1bc3ef514be197732f9be11185bc5c374190be4",
+      "timestamp": "2026-12-06T19:21:42+08:00",
+      "frontend": "dependency-free HTML/CSS/JavaScript",
+      "variantId": "4bd6bfd100ab",
+      "seedImpact": {
+        "dimensions": [
+          "palette",
+          "layout",
+          "controlStyle",
+          "interfaceStyle",
+          "typography",
+          "motion",
+          "scene",
+          "languageVariant"
+        ],
+        "selected": {
+          "layout": {
+            "density": "compact",
+            "safeAreaDp": 16,
+            "gapDp": 4,
+            "railSide": "right",
+            "readoutSide": "left",
+            "bottomDockLayout": "compact",
+            "topBarLayout": "stacked",
+            "readoutArrangement": "two-column",
+            "toolCount": 4,
+            "toolColumns": 3,
+            "meterLayout": "split",
+            "parameterPanelPlacement": null,
+            "parameterPanelSizeDp": null,
+            "parameterPanelStyle": null,
+            "viewfinderStageRectPct": {
+              "left": 0.0,
+              "top": 0.0,
+              "right": 1.0,
+              "bottom": 1.0
+            }
+          },
+          "controlStyle": {
+            "visualHeightDp": 38,
+            "hitHeightDp": 48,
+            "minHitWidthDp": 48,
+            "radiusDp": 4,
+            "surface": "outline",
+            "selectedExpression": "fill",
+            "pressedExpression": "dim",
+            "labelPlacement": "hidden",
+            "iconStyle": "outline"
+          },
+          "interfaceStyle": {
+            "texture": "none",
+            "scrimStrength": 0.4,
+            "glow": 0.24,
+            "fontFamily": "mono",
+            "fontScale": 1.0,
+            "borderStrength": 0.16,
+            "sceneMood": "abstract"
+          },
+          "typography": {
+            "fontFamily": "mono",
+            "scale": 1.0,
+            "labelSp": 11,
+            "bodySp": 13,
+            "readoutSp": 22,
+            "titleSp": 19,
+            "iconSizePx": 21,
+            "numericFont": "monospace"
+          },
+          "motionMs": {
+            "press": 110,
+            "state": 100,
+            "enter": 180
+          },
+          "languageVariant": {
+            "gridColumns": 4,
+            "meterStyle": "bar",
+            "topBarCells": 4
+          }
+        },
+        "rulesVersion": 1,
+        "selection": "sha256(seed|language|dimension|option_count)"
+      },
+      "comparisonPolicy": {
+        "method": "color-independent edge structure + region occupancy + design-spec field diff",
+        "script": "audit/compare_designs.py",
+        "thresholds": {
+          "minEdgeMean": 0.005,
+          "minEdgeXor": 0.01,
+          "minSpecFields": 3
+        },
+        "groupedScreenshots": [
+          "audit/compare-cinema-abc.png",
+          "audit/compare-hardware-abc.png",
+          "audit/compare-industrial-abc.png"
+        ],
+        "structuralDimensions": [
+          "layout",
+          "controlStyle",
+          "interfaceStyle",
+          "typography",
+          "motion",
+          "scene",
+          "languageVariant"
+        ]
+      },
+      "tokens": {
+        "color": {
+          "bg": "#151414",
+          "surface": "#2A2827",
+          "surface2": "#353231",
+          "text": "#F4F1EC",
+          "textDim": "#B7B1A9",
+          "accent": "#27DFEC",
+          "accent2": "#2445B2",
+          "rec": "#FF4D4F",
+          "warn": "#F5A524",
+          "ok": "#4CD07D",
+          "border": "rgba(244, 241, 236, 0.160)"
+        },
+        "colorArgb": {
+          "bg": "0xFF151414",
+          "surface": "0xFF2A2827",
+          "surface2": "0xFF353231",
+          "text": "0xFFF4F1EC",
+          "textDim": "0xFFB7B1A9",
+          "accent": "0xFF27DFEC",
+          "accent2": "0xFF2445B2",
+          "rec": "0xFFFF4D4F",
+          "warn": "0xFFF5A524",
+          "ok": "0xFF4CD07D",
+          "border": "0x29F4F1EC"
+        },
+        "spacingDp": {
+          "xxs": 2,
+          "xs": 4,
+          "s": 8,
+          "m": 12,
+          "l": 16,
+          "xl": 24,
+          "xxl": 32
+        },
+        "radiusDp": {
+          "control": 4,
+          "panel": 12,
+          "circle": 999
+        },
+        "typography": {
+          "fontFamily": "mono",
+          "scale": 1.0,
+          "labelSp": 11,
+          "bodySp": 13,
+          "readoutSp": 22,
+          "titleSp": 19,
+          "iconSizePx": 21,
+          "numericFont": "monospace"
+        },
+        "motionMs": {
+          "press": 110,
+          "state": 100,
+          "enter": 180
+        }
+      },
+      "layout": {
+        "referenceViewportPx": [
+          1600,
+          900
+        ],
+        "safeAreaDp": 16,
+        "gridUnitDp": 8,
+        "gapDp": 4,
+        "railSide": "right",
+        "readoutSide": "left",
+        "bottomDockLayout": "compact",
+        "topBarLayout": "stacked",
+        "readoutArrangement": "two-column",
+        "toolCount": 4,
+        "toolColumns": 3,
+        "meterLayout": "split",
+        "density": "compact",
+        "texture": "none",
+        "dialValue": 8804529015464.566,
+        "parameterPanelPlacement": null,
+        "parameterPanelSizeDp": null,
+        "parameterPanelStyle": null,
+        "viewfinderStageRectPct": {
+          "left": 0.0,
+          "top": 0.0,
+          "right": 1.0,
+          "bottom": 1.0
+        },
+        "variantId": "4bd6bfd100ab"
+      },
+      "components": {
+        "actionButton": {
+          "visualHeightDp": 38,
+          "hitHeightDp": 48,
+          "minHitWidthDp": 48,
+          "radiusDp": 4,
+          "surface": "outline",
+          "selectedExpression": "fill",
+          "pressedExpression": "dim",
+          "labelPlacement": "hidden",
+          "iconStyle": "outline"
+        },
+        "readout": {
+          "container": "grid-cell",
+          "labelSp": 11,
+          "valueSp": 22,
+          "numericFont": "monospace",
+          "alignment": "baseline",
+          "arrangement": "two-column"
+        },
+        "status": {
+          "container": "none",
+          "expression": "text + colored dot",
+          "recColor": "#FF4D4F"
+        },
+        "primaryRecord": {
+          "shape": "rectangle",
+          "visualSizeDp": 48,
+          "hitSizeDp": 48,
+          "color": "#FF4D4F"
+        },
+        "toolRail": {
+          "container": "fixed-grid",
+          "itemCount": 4,
+          "hitHeightDp": 48,
+          "mode": "fixed-grid"
+        }
+      },
+      "interfaceStyle": {
+        "texture": "none",
+        "scrimStrength": 0.4,
+        "glow": 0.24,
+        "fontFamily": "mono",
+        "fontScale": 1.0,
+        "borderStrength": 0.16,
+        "sceneMood": "abstract"
+      },
+      "languageVariant": {
+        "gridColumns": 4,
+        "meterStyle": "bar",
+        "topBarCells": 4
+      },
+      "viewfinderPolicy": {
+        "primaryRegion": "center",
+        "clearRectPct": {
+          "left": 0.22,
+          "top": 0.12,
+          "right": 0.78,
+          "bottom": 0.82
+        },
+        "targetMaxUiOcclusionPct": 30,
+        "controlZones": [
+          "top",
+          "left",
+          "right",
+          "bottom"
+        ],
+        "reservedPanel": {
+          "placement": null,
+          "sizeDp": null,
+          "style": null,
+          "outsideViewfinder": true
+        },
+        "stageRectPct": {
+          "left": 0.0,
+          "top": 0.0,
+          "right": 1.0,
+          "bottom": 1.0
+        },
+        "rules": [
+          "No interactive control may intrude into the central clear rectangle.",
+          "Top bar, side rails and bottom dock must remain inside their assigned edge zones.",
+          "Expanded bottom docks must use a four-column grid so no control wraps to a second row.",
+          "Primary record action must remain fully visible and unobstructed.",
+          "Readouts must not cover the subject or the central practice area.",
+          "Cinema parameter panel must be laid out outside the viewfinder stage, never overlaid on it."
+        ]
+      },
+      "states": [
+        "default",
+        "selected",
+        "pressed",
+        "disabled",
+        "recording"
+      ],
+      "composeMapping": {
+        "screen": "CameraScreen",
+        "hudLayer": "HudLayer",
+        "tokens": {
+          "color": "WotaColor",
+          "spacing": "WotaSpace",
+          "shape": "WotaShape",
+          "type": "WotaType"
+        },
+        "variant": "layout + components.actionButton + interfaceStyle + languageVariant",
+        "viewfinderPolicy": "Keep central clearRect free of controls; enforce edge zones and occlusion budget",
+        "parameterPanel": "Row/Column layout: viewfinder stage weight(1f) + reserved parameter panel; never overlay",
+        "components": {
+          "actionButton": "Box/Row + Modifier.sizeIn(minHeight=48.dp) + clickable; apply surface/selected/pressed variant",
+          "readout": "Column(Text(label), Text(value, MonoStyle)); apply arrangement variant",
+          "status": "Row(Box(8.dp dot), Text(status))",
+          "primaryRecord": "Box(size(72.dp)) + CircleShape + clickable; industrial uses rectangular grid cell",
+          "toolRail": "Column/Row/Grid of fixed 48dp hit targets; apply languageVariant"
+        },
+        "doNotPort": [
+          "review header",
+          "spec drawer",
+          "page background outside app viewport"
+        ]
+      },
+      "scene": {
+        "mood": "abstract",
+        "accent": "#27DFEC",
+        "accent2": "#2445B2",
+        "glow": 0.24,
+        "shiftX": 115,
+        "shiftY": -15
+      }
+    },
+    {
+      "schema": "wotageicam-ui-design/v2",
+      "id": "cinema-c-d65cdf95",
+      "language": {
+        "key": "cinema",
+        "name": "电影机监视器",
+        "en": "Cinema Monitor",
+        "description": "无胶囊、低遮挡、以文字/图标/暗衬表达的电影机取景器语言。"
+      },
+      "seedLabel": "C",
+      "seed": "d65cdf95638b309dd17a1d21bfad4ae6cd35a8eed7a6c2fb4642e63cac76e9f8",
+      "timestamp": "2026-12-05T19:21:42+08:00",
+      "frontend": "dependency-free HTML/CSS/JavaScript",
+      "variantId": "ceec2a02ddfa",
+      "seedImpact": {
+        "dimensions": [
+          "palette",
+          "layout",
+          "controlStyle",
+          "interfaceStyle",
+          "typography",
+          "motion",
+          "scene",
+          "languageVariant"
+        ],
+        "selected": {
+          "layout": {
+            "density": "balanced",
+            "safeAreaDp": 8,
+            "gapDp": 8,
+            "railSide": "right",
+            "readoutSide": "bottom",
+            "bottomDockLayout": "classic",
+            "topBarLayout": "minimal",
+            "readoutArrangement": "stacked",
+            "toolCount": 5,
+            "toolColumns": 1,
+            "meterLayout": "stack",
+            "parameterPanelPlacement": "bottom",
+            "parameterPanelSizeDp": 144,
+            "parameterPanelStyle": "separated",
+            "viewfinderStageRectPct": {
+              "left": 0.0,
+              "top": 0.0,
+              "right": 1.0,
+              "bottom": 0.84
+            }
+          },
+          "controlStyle": {
+            "visualHeightDp": 36,
+            "hitHeightDp": 48,
+            "minHitWidthDp": 48,
+            "radiusDp": 4,
+            "surface": "raised",
+            "selectedExpression": "color",
+            "pressedExpression": "translate",
+            "labelPlacement": "hidden",
+            "iconStyle": "mixed"
+          },
+          "interfaceStyle": {
+            "texture": "scanline",
+            "scrimStrength": 0.18,
+            "glow": 0.12,
+            "fontFamily": "system",
+            "fontScale": 1.05,
+            "borderStrength": 0.2,
+            "sceneMood": "studio"
+          },
+          "typography": {
+            "fontFamily": "system",
+            "scale": 1.05,
+            "labelSp": 9,
+            "bodySp": 13,
+            "readoutSp": 17,
+            "titleSp": 19,
+            "iconSizePx": 23,
+            "numericFont": "monospace"
+          },
+          "motionMs": {
+            "press": 90,
+            "state": 100,
+            "enter": 160
+          },
+          "languageVariant": {
+            "railMode": "text-only",
+            "scrimMode": "top-bottom",
+            "panelPlacement": "bottom",
+            "panelSizeDp": 144,
+            "panelStyle": "separated"
+          }
+        },
+        "rulesVersion": 1,
+        "selection": "sha256(seed|language|dimension|option_count)"
+      },
+      "comparisonPolicy": {
+        "method": "color-independent edge structure + region occupancy + design-spec field diff",
+        "script": "audit/compare_designs.py",
+        "thresholds": {
+          "minEdgeMean": 0.005,
+          "minEdgeXor": 0.01,
+          "minSpecFields": 3
+        },
+        "groupedScreenshots": [
+          "audit/compare-cinema-abc.png",
+          "audit/compare-hardware-abc.png",
+          "audit/compare-industrial-abc.png"
+        ],
+        "structuralDimensions": [
+          "layout",
+          "controlStyle",
+          "interfaceStyle",
+          "typography",
+          "motion",
+          "scene",
+          "languageVariant"
+        ]
+      },
+      "tokens": {
+        "color": {
+          "bg": "#110F0E",
+          "surface": "#1E1C1A",
+          "surface2": "#2F2B28",
+          "text": "#F4F1EC",
+          "textDim": "#B7B1A9",
+          "accent": "#F9652F",
+          "accent2": "#D7AE3C",
+          "rec": "#FF4D4F",
+          "warn": "#F5A524",
+          "ok": "#4CD07D",
+          "border": "rgba(244, 241, 236, 0.200)"
+        },
+        "colorArgb": {
+          "bg": "0xFF110F0E",
+          "surface": "0xFF1E1C1A",
+          "surface2": "0xFF2F2B28",
+          "text": "0xFFF4F1EC",
+          "textDim": "0xFFB7B1A9",
+          "accent": "0xFFF9652F",
+          "accent2": "0xFFD7AE3C",
+          "rec": "0xFFFF4D4F",
+          "warn": "0xFFF5A524",
+          "ok": "0xFF4CD07D",
+          "border": "0x33F4F1EC"
+        },
+        "spacingDp": {
+          "xxs": 2,
+          "xs": 4,
+          "s": 8,
+          "m": 12,
+          "l": 16,
+          "xl": 24,
+          "xxl": 32
+        },
+        "radiusDp": {
+          "control": 4,
+          "panel": 14,
+          "circle": 999
+        },
+        "typography": {
+          "fontFamily": "system",
+          "scale": 1.05,
+          "labelSp": 9,
+          "bodySp": 13,
+          "readoutSp": 17,
+          "titleSp": 19,
+          "iconSizePx": 23,
+          "numericFont": "monospace"
+        },
+        "motionMs": {
+          "press": 90,
+          "state": 100,
+          "enter": 160
+        }
+      },
+      "layout": {
+        "referenceViewportPx": [
+          1600,
+          900
+        ],
+        "safeAreaDp": 8,
+        "gridUnitDp": 8,
+        "gapDp": 8,
+        "railSide": "right",
+        "readoutSide": "bottom",
+        "bottomDockLayout": "classic",
+        "topBarLayout": "minimal",
+        "readoutArrangement": "stacked",
+        "toolCount": 5,
+        "toolColumns": 1,
+        "meterLayout": "stack",
+        "density": "balanced",
+        "texture": "scanline",
+        "dialValue": 4188213118826.483,
+        "parameterPanelPlacement": "bottom",
+        "parameterPanelSizeDp": 144,
+        "parameterPanelStyle": "separated",
+        "viewfinderStageRectPct": {
+          "left": 0.0,
+          "top": 0.0,
+          "right": 1.0,
+          "bottom": 0.84
+        },
+        "variantId": "ceec2a02ddfa"
+      },
+      "components": {
+        "actionButton": {
+          "visualHeightDp": 36,
+          "hitHeightDp": 48,
+          "minHitWidthDp": 48,
+          "radiusDp": 4,
+          "surface": "raised",
+          "selectedExpression": "color",
+          "pressedExpression": "translate",
+          "labelPlacement": "hidden",
+          "iconStyle": "mixed"
+        },
+        "readout": {
+          "container": "reserved-panel",
+          "labelSp": 9,
+          "valueSp": 17,
+          "numericFont": "monospace",
+          "alignment": "baseline",
+          "arrangement": "stacked"
+        },
+        "status": {
+          "container": "none",
+          "expression": "text + colored dot",
+          "recColor": "#FF4D4F"
+        },
+        "primaryRecord": {
+          "shape": "circle",
+          "visualSizeDp": 72,
+          "hitSizeDp": 72,
+          "color": "#FF4D4F"
+        },
+        "toolRail": {
+          "container": "none",
+          "itemCount": 5,
+          "hitHeightDp": 48,
+          "mode": "text-only"
+        }
+      },
+      "interfaceStyle": {
+        "texture": "scanline",
+        "scrimStrength": 0.18,
+        "glow": 0.12,
+        "fontFamily": "system",
+        "fontScale": 1.05,
+        "borderStrength": 0.2,
+        "sceneMood": "studio"
+      },
+      "languageVariant": {
+        "railMode": "text-only",
+        "scrimMode": "top-bottom",
+        "panelPlacement": "bottom",
+        "panelSizeDp": 144,
+        "panelStyle": "separated"
+      },
+      "viewfinderPolicy": {
+        "primaryRegion": "center",
+        "clearRectPct": {
+          "left": 0.22,
+          "top": 0.12,
+          "right": 0.78,
+          "bottom": 0.82
+        },
+        "targetMaxUiOcclusionPct": 30,
+        "controlZones": [
+          "top",
+          "left",
+          "right",
+          "bottom"
+        ],
+        "reservedPanel": {
+          "placement": "bottom",
+          "sizeDp": 144,
+          "style": "separated",
+          "outsideViewfinder": true
+        },
+        "stageRectPct": {
+          "left": 0.0,
+          "top": 0.0,
+          "right": 1.0,
+          "bottom": 0.84
+        },
+        "rules": [
+          "No interactive control may intrude into the central clear rectangle.",
+          "Top bar, side rails and bottom dock must remain inside their assigned edge zones.",
+          "Expanded bottom docks must use a four-column grid so no control wraps to a second row.",
+          "Primary record action must remain fully visible and unobstructed.",
+          "Readouts must not cover the subject or the central practice area.",
+          "Cinema parameter panel must be laid out outside the viewfinder stage, never overlaid on it."
+        ]
+      },
+      "states": [
+        "default",
+        "selected",
+        "pressed",
+        "disabled",
+        "recording"
+      ],
+      "composeMapping": {
+        "screen": "CameraScreen",
+        "hudLayer": "HudLayer",
+        "tokens": {
+          "color": "WotaColor",
+          "spacing": "WotaSpace",
+          "shape": "WotaShape",
+          "type": "WotaType"
+        },
+        "variant": "layout + components.actionButton + interfaceStyle + languageVariant",
+        "viewfinderPolicy": "Keep central clearRect free of controls; enforce edge zones and occlusion budget",
+        "parameterPanel": "Row/Column layout: viewfinder stage weight(1f) + reserved parameter panel; never overlay",
+        "components": {
+          "actionButton": "Box/Row + Modifier.sizeIn(minHeight=48.dp) + clickable; apply surface/selected/pressed variant",
+          "readout": "Column(Text(label), Text(value, MonoStyle)); apply arrangement variant",
+          "status": "Row(Box(8.dp dot), Text(status))",
+          "primaryRecord": "Box(size(72.dp)) + CircleShape + clickable; industrial uses rectangular grid cell",
+          "toolRail": "Column/Row/Grid of fixed 48dp hit targets; apply languageVariant"
+        },
+        "doNotPort": [
+          "review header",
+          "spec drawer",
+          "page background outside app viewport"
+        ]
+      },
+      "scene": {
+        "mood": "studio",
+        "accent": "#F9652F",
+        "accent2": "#D7AE3C",
+        "glow": 0.12,
+        "shiftX": -94,
+        "shiftY": -22
+      }
+    },
+    {
+      "schema": "wotageicam-ui-design/v2",
+      "id": "hardware-c-d65cdf95",
+      "language": {
+        "key": "hardware",
+        "name": "实体相机硬件",
+        "en": "Hardware Console",
+        "description": "以实体键、拨盘、LCD 与刻度表达的专业相机控制台语言。"
+      },
+      "seedLabel": "C",
+      "seed": "d65cdf95638b309dd17a1d21bfad4ae6cd35a8eed7a6c2fb4642e63cac76e9f8",
+      "timestamp": "2026-12-05T19:21:42+08:00",
+      "frontend": "dependency-free HTML/CSS/JavaScript",
+      "variantId": "93cf5219c737",
+      "seedImpact": {
+        "dimensions": [
+          "palette",
+          "layout",
+          "controlStyle",
+          "interfaceStyle",
+          "typography",
+          "motion",
+          "scene",
+          "languageVariant"
+        ],
+        "selected": {
+          "layout": {
+            "density": "compact",
+            "safeAreaDp": 8,
+            "gapDp": 4,
+            "railSide": "right",
+            "readoutSide": "left",
+            "bottomDockLayout": "expanded",
+            "topBarLayout": "stacked",
+            "readoutArrangement": "two-column",
+            "toolCount": 4,
+            "toolColumns": 1,
+            "meterLayout": "stack",
+            "parameterPanelPlacement": null,
+            "parameterPanelSizeDp": null,
+            "parameterPanelStyle": null,
+            "viewfinderStageRectPct": {
+              "left": 0.0,
+              "top": 0.0,
+              "right": 1.0,
+              "bottom": 1.0
+            }
+          },
+          "controlStyle": {
+            "visualHeightDp": 48,
+            "hitHeightDp": 48,
+            "minHitWidthDp": 48,
+            "radiusDp": 12,
+            "surface": "flat",
+            "selectedExpression": "fill",
+            "pressedExpression": "translate",
+            "labelPlacement": "below",
+            "iconStyle": "outline"
+          },
+          "interfaceStyle": {
+            "texture": "none",
+            "scrimStrength": 0.18,
+            "glow": 0.36,
+            "fontFamily": "humanist",
+            "fontScale": 1.0,
+            "borderStrength": 0.2,
+            "sceneMood": "abstract"
+          },
+          "typography": {
+            "fontFamily": "humanist",
+            "scale": 1.0,
+            "labelSp": 11,
+            "bodySp": 13,
+            "readoutSp": 22,
+            "titleSp": 19,
+            "iconSizePx": 20,
+            "numericFont": "monospace"
+          },
+          "motionMs": {
+            "press": 70,
+            "state": 100,
+            "enter": 180
+          },
+          "languageVariant": {
+            "deckColumns": 2,
+            "dialPlacement": "side",
+            "keyStyle": "low-profile",
+            "lcdTint": "green"
+          }
+        },
+        "rulesVersion": 1,
+        "selection": "sha256(seed|language|dimension|option_count)"
+      },
+      "comparisonPolicy": {
+        "method": "color-independent edge structure + region occupancy + design-spec field diff",
+        "script": "audit/compare_designs.py",
+        "thresholds": {
+          "minEdgeMean": 0.005,
+          "minEdgeXor": 0.01,
+          "minSpecFields": 3
+        },
+        "groupedScreenshots": [
+          "audit/compare-cinema-abc.png",
+          "audit/compare-hardware-abc.png",
+          "audit/compare-industrial-abc.png"
+        ],
+        "structuralDimensions": [
+          "layout",
+          "controlStyle",
+          "interfaceStyle",
+          "typography",
+          "motion",
+          "scene",
+          "languageVariant"
+        ]
+      },
+      "tokens": {
+        "color": {
+          "bg": "#161413",
+          "surface": "#292623",
+          "surface2": "#37332F",
+          "text": "#F4F1EC",
+          "textDim": "#B7B1A9",
+          "accent": "#F33C20",
+          "accent2": "#CE9746",
+          "rec": "#FF4D4F",
+          "warn": "#F5A524",
+          "ok": "#4CD07D",
+          "border": "rgba(244, 241, 236, 0.200)"
+        },
+        "colorArgb": {
+          "bg": "0xFF161413",
+          "surface": "0xFF292623",
+          "surface2": "0xFF37332F",
+          "text": "0xFFF4F1EC",
+          "textDim": "0xFFB7B1A9",
+          "accent": "0xFFF33C20",
+          "accent2": "0xFFCE9746",
+          "rec": "0xFFFF4D4F",
+          "warn": "0xFFF5A524",
+          "ok": "0xFF4CD07D",
+          "border": "0x33F4F1EC"
+        },
+        "spacingDp": {
+          "xxs": 2,
+          "xs": 4,
+          "s": 8,
+          "m": 12,
+          "l": 16,
+          "xl": 24,
+          "xxl": 32
+        },
+        "radiusDp": {
+          "control": 12,
+          "panel": 16,
+          "circle": 999
+        },
+        "typography": {
+          "fontFamily": "humanist",
+          "scale": 1.0,
+          "labelSp": 11,
+          "bodySp": 13,
+          "readoutSp": 22,
+          "titleSp": 19,
+          "iconSizePx": 20,
+          "numericFont": "monospace"
+        },
+        "motionMs": {
+          "press": 70,
+          "state": 100,
+          "enter": 180
+        }
+      },
+      "layout": {
+        "referenceViewportPx": [
+          1600,
+          900
+        ],
+        "safeAreaDp": 8,
+        "gridUnitDp": 8,
+        "gapDp": 4,
+        "railSide": "right",
+        "readoutSide": "left",
+        "bottomDockLayout": "expanded",
+        "topBarLayout": "stacked",
+        "readoutArrangement": "two-column",
+        "toolCount": 4,
+        "toolColumns": 1,
+        "meterLayout": "stack",
+        "density": "compact",
+        "texture": "none",
+        "dialValue": 9357453711503.898,
+        "parameterPanelPlacement": null,
+        "parameterPanelSizeDp": null,
+        "parameterPanelStyle": null,
+        "viewfinderStageRectPct": {
+          "left": 0.0,
+          "top": 0.0,
+          "right": 1.0,
+          "bottom": 1.0
+        },
+        "variantId": "93cf5219c737"
+      },
+      "components": {
+        "actionButton": {
+          "visualHeightDp": 48,
+          "hitHeightDp": 48,
+          "minHitWidthDp": 48,
+          "radiusDp": 12,
+          "surface": "flat",
+          "selectedExpression": "fill",
+          "pressedExpression": "translate",
+          "labelPlacement": "below",
+          "iconStyle": "outline"
+        },
+        "readout": {
+          "container": "lcd",
+          "labelSp": 11,
+          "valueSp": 22,
+          "numericFont": "monospace",
+          "alignment": "baseline",
+          "arrangement": "two-column"
+        },
+        "status": {
+          "container": "none",
+          "expression": "text + colored dot",
+          "recColor": "#FF4D4F"
+        },
+        "primaryRecord": {
+          "shape": "circle",
+          "visualSizeDp": 72,
+          "hitSizeDp": 72,
+          "color": "#FF4D4F"
+        },
+        "toolRail": {
+          "container": "physical-deck",
+          "itemCount": 4,
+          "hitHeightDp": 48,
+          "mode": "fixed-grid"
+        }
+      },
+      "interfaceStyle": {
+        "texture": "none",
+        "scrimStrength": 0.18,
+        "glow": 0.36,
+        "fontFamily": "humanist",
+        "fontScale": 1.0,
+        "borderStrength": 0.2,
+        "sceneMood": "abstract"
+      },
+      "languageVariant": {
+        "deckColumns": 2,
+        "dialPlacement": "side",
+        "keyStyle": "low-profile",
+        "lcdTint": "green"
+      },
+      "viewfinderPolicy": {
+        "primaryRegion": "center",
+        "clearRectPct": {
+          "left": 0.22,
+          "top": 0.12,
+          "right": 0.78,
+          "bottom": 0.82
+        },
+        "targetMaxUiOcclusionPct": 30,
+        "controlZones": [
+          "top",
+          "left",
+          "right",
+          "bottom"
+        ],
+        "reservedPanel": {
+          "placement": null,
+          "sizeDp": null,
+          "style": null,
+          "outsideViewfinder": true
+        },
+        "stageRectPct": {
+          "left": 0.0,
+          "top": 0.0,
+          "right": 1.0,
+          "bottom": 1.0
+        },
+        "rules": [
+          "No interactive control may intrude into the central clear rectangle.",
+          "Top bar, side rails and bottom dock must remain inside their assigned edge zones.",
+          "Expanded bottom docks must use a four-column grid so no control wraps to a second row.",
+          "Primary record action must remain fully visible and unobstructed.",
+          "Readouts must not cover the subject or the central practice area.",
+          "Cinema parameter panel must be laid out outside the viewfinder stage, never overlaid on it."
+        ]
+      },
+      "states": [
+        "default",
+        "selected",
+        "pressed",
+        "disabled",
+        "recording"
+      ],
+      "composeMapping": {
+        "screen": "CameraScreen",
+        "hudLayer": "HudLayer",
+        "tokens": {
+          "color": "WotaColor",
+          "spacing": "WotaSpace",
+          "shape": "WotaShape",
+          "type": "WotaType"
+        },
+        "variant": "layout + components.actionButton + interfaceStyle + languageVariant",
+        "viewfinderPolicy": "Keep central clearRect free of controls; enforce edge zones and occlusion budget",
+        "parameterPanel": "Row/Column layout: viewfinder stage weight(1f) + reserved parameter panel; never overlay",
+        "components": {
+          "actionButton": "Box/Row + Modifier.sizeIn(minHeight=48.dp) + clickable; apply surface/selected/pressed variant",
+          "readout": "Column(Text(label), Text(value, MonoStyle)); apply arrangement variant",
+          "status": "Row(Box(8.dp dot), Text(status))",
+          "primaryRecord": "Box(size(72.dp)) + CircleShape + clickable; industrial uses rectangular grid cell",
+          "toolRail": "Column/Row/Grid of fixed 48dp hit targets; apply languageVariant"
+        },
+        "doNotPort": [
+          "review header",
+          "spec drawer",
+          "page background outside app viewport"
+        ]
+      },
+      "scene": {
+        "mood": "abstract",
+        "accent": "#F33C20",
+        "accent2": "#CE9746",
+        "glow": 0.36,
+        "shiftX": -8,
+        "shiftY": 32
+      }
+    },
+    {
+      "schema": "wotageicam-ui-design/v2",
+      "id": "industrial-c-d65cdf95",
+      "language": {
+        "key": "industrial",
+        "name": "工业仪表",
+        "en": "Industrial Instrument",
+        "description": "以固定网格、分段控件、细线、仪表条表达的高密度工业语言。"
+      },
+      "seedLabel": "C",
+      "seed": "d65cdf95638b309dd17a1d21bfad4ae6cd35a8eed7a6c2fb4642e63cac76e9f8",
+      "timestamp": "2026-12-05T19:21:42+08:00",
+      "frontend": "dependency-free HTML/CSS/JavaScript",
+      "variantId": "44853fd185c1",
+      "seedImpact": {
+        "dimensions": [
+          "palette",
+          "layout",
+          "controlStyle",
+          "interfaceStyle",
+          "typography",
+          "motion",
+          "scene",
+          "languageVariant"
+        ],
+        "selected": {
+          "layout": {
+            "density": "balanced",
+            "safeAreaDp": 8,
+            "gapDp": 4,
+            "railSide": "left",
+            "readoutSide": "right",
+            "bottomDockLayout": "expanded",
+            "topBarLayout": "minimal",
+            "readoutArrangement": "two-column",
+            "toolCount": 4,
+            "toolColumns": 1,
+            "meterLayout": "split",
+            "parameterPanelPlacement": null,
+            "parameterPanelSizeDp": null,
+            "parameterPanelStyle": null,
+            "viewfinderStageRectPct": {
+              "left": 0.0,
+              "top": 0.0,
+              "right": 1.0,
+              "bottom": 1.0
+            }
+          },
+          "controlStyle": {
+            "visualHeightDp": 34,
+            "hitHeightDp": 48,
+            "minHitWidthDp": 48,
+            "radiusDp": 0,
+            "surface": "inset",
+            "selectedExpression": "underline",
+            "pressedExpression": "scale+translate",
+            "labelPlacement": "below",
+            "iconStyle": "solid"
+          },
+          "interfaceStyle": {
+            "texture": "grain",
+            "scrimStrength": 0.55,
+            "glow": 0.36,
+            "fontFamily": "mono",
+            "fontScale": 1.0,
+            "borderStrength": 0.12,
+            "sceneMood": "studio"
+          },
+          "typography": {
+            "fontFamily": "mono",
+            "scale": 1.0,
+            "labelSp": 10,
+            "bodySp": 13,
+            "readoutSp": 17,
+            "titleSp": 19,
+            "iconSizePx": 24,
+            "numericFont": "monospace"
+          },
+          "motionMs": {
+            "press": 90,
+            "state": 100,
+            "enter": 220
+          },
+          "languageVariant": {
+            "gridColumns": 2,
+            "meterStyle": "needle",
+            "topBarCells": 3
+          }
+        },
+        "rulesVersion": 1,
+        "selection": "sha256(seed|language|dimension|option_count)"
+      },
+      "comparisonPolicy": {
+        "method": "color-independent edge structure + region occupancy + design-spec field diff",
+        "script": "audit/compare_designs.py",
+        "thresholds": {
+          "minEdgeMean": 0.005,
+          "minEdgeXor": 0.01,
+          "minSpecFields": 3
+        },
+        "groupedScreenshots": [
+          "audit/compare-cinema-abc.png",
+          "audit/compare-hardware-abc.png",
+          "audit/compare-industrial-abc.png"
+        ],
+        "structuralDimensions": [
+          "layout",
+          "controlStyle",
+          "interfaceStyle",
+          "typography",
+          "motion",
+          "scene",
+          "languageVariant"
+        ]
+      },
+      "tokens": {
+        "color": {
+          "bg": "#110F0E",
+          "surface": "#221F1C",
+          "surface2": "#2D2925",
+          "text": "#F4F1EC",
+          "textDim": "#B7B1A9",
+          "accent": "#EF9B4D",
+          "accent2": "#DFD516",
+          "rec": "#FF4D4F",
+          "warn": "#F5A524",
+          "ok": "#4CD07D",
+          "border": "rgba(244, 241, 236, 0.120)"
+        },
+        "colorArgb": {
+          "bg": "0xFF110F0E",
+          "surface": "0xFF221F1C",
+          "surface2": "0xFF2D2925",
+          "text": "0xFFF4F1EC",
+          "textDim": "0xFFB7B1A9",
+          "accent": "0xFFEF9B4D",
+          "accent2": "0xFFDFD516",
+          "rec": "0xFFFF4D4F",
+          "warn": "0xFFF5A524",
+          "ok": "0xFF4CD07D",
+          "border": "0x1FF4F1EC"
+        },
+        "spacingDp": {
+          "xxs": 2,
+          "xs": 4,
+          "s": 8,
+          "m": 12,
+          "l": 16,
+          "xl": 24,
+          "xxl": 32
+        },
+        "radiusDp": {
+          "control": 0,
+          "panel": 6,
+          "circle": 999
+        },
+        "typography": {
+          "fontFamily": "mono",
+          "scale": 1.0,
+          "labelSp": 10,
+          "bodySp": 13,
+          "readoutSp": 17,
+          "titleSp": 19,
+          "iconSizePx": 24,
+          "numericFont": "monospace"
+        },
+        "motionMs": {
+          "press": 90,
+          "state": 100,
+          "enter": 220
+        }
+      },
+      "layout": {
+        "referenceViewportPx": [
+          1600,
+          900
+        ],
+        "safeAreaDp": 8,
+        "gridUnitDp": 8,
+        "gapDp": 4,
+        "railSide": "left",
+        "readoutSide": "right",
+        "bottomDockLayout": "expanded",
+        "topBarLayout": "minimal",
+        "readoutArrangement": "two-column",
+        "toolCount": 4,
+        "toolColumns": 1,
+        "meterLayout": "split",
+        "density": "balanced",
+        "texture": "grain",
+        "dialValue": 10153613236479.676,
+        "parameterPanelPlacement": null,
+        "parameterPanelSizeDp": null,
+        "parameterPanelStyle": null,
+        "viewfinderStageRectPct": {
+          "left": 0.0,
+          "top": 0.0,
+          "right": 1.0,
+          "bottom": 1.0
+        },
+        "variantId": "44853fd185c1"
+      },
+      "components": {
+        "actionButton": {
+          "visualHeightDp": 34,
+          "hitHeightDp": 48,
+          "minHitWidthDp": 48,
+          "radiusDp": 0,
+          "surface": "inset",
+          "selectedExpression": "underline",
+          "pressedExpression": "scale+translate",
+          "labelPlacement": "below",
+          "iconStyle": "solid"
+        },
+        "readout": {
+          "container": "grid-cell",
+          "labelSp": 10,
+          "valueSp": 17,
+          "numericFont": "monospace",
+          "alignment": "baseline",
+          "arrangement": "two-column"
+        },
+        "status": {
+          "container": "none",
+          "expression": "text + colored dot",
+          "recColor": "#FF4D4F"
+        },
+        "primaryRecord": {
+          "shape": "rectangle",
+          "visualSizeDp": 48,
+          "hitSizeDp": 48,
+          "color": "#FF4D4F"
+        },
+        "toolRail": {
+          "container": "fixed-grid",
+          "itemCount": 4,
+          "hitHeightDp": 48,
+          "mode": "fixed-grid"
+        }
+      },
+      "interfaceStyle": {
+        "texture": "grain",
+        "scrimStrength": 0.55,
+        "glow": 0.36,
+        "fontFamily": "mono",
+        "fontScale": 1.0,
+        "borderStrength": 0.12,
+        "sceneMood": "studio"
+      },
+      "languageVariant": {
+        "gridColumns": 2,
+        "meterStyle": "needle",
+        "topBarCells": 3
+      },
+      "viewfinderPolicy": {
+        "primaryRegion": "center",
+        "clearRectPct": {
+          "left": 0.22,
+          "top": 0.12,
+          "right": 0.78,
+          "bottom": 0.82
+        },
+        "targetMaxUiOcclusionPct": 30,
+        "controlZones": [
+          "top",
+          "left",
+          "right",
+          "bottom"
+        ],
+        "reservedPanel": {
+          "placement": null,
+          "sizeDp": null,
+          "style": null,
+          "outsideViewfinder": true
+        },
+        "stageRectPct": {
+          "left": 0.0,
+          "top": 0.0,
+          "right": 1.0,
+          "bottom": 1.0
+        },
+        "rules": [
+          "No interactive control may intrude into the central clear rectangle.",
+          "Top bar, side rails and bottom dock must remain inside their assigned edge zones.",
+          "Expanded bottom docks must use a four-column grid so no control wraps to a second row.",
+          "Primary record action must remain fully visible and unobstructed.",
+          "Readouts must not cover the subject or the central practice area.",
+          "Cinema parameter panel must be laid out outside the viewfinder stage, never overlaid on it."
+        ]
+      },
+      "states": [
+        "default",
+        "selected",
+        "pressed",
+        "disabled",
+        "recording"
+      ],
+      "composeMapping": {
+        "screen": "CameraScreen",
+        "hudLayer": "HudLayer",
+        "tokens": {
+          "color": "WotaColor",
+          "spacing": "WotaSpace",
+          "shape": "WotaShape",
+          "type": "WotaType"
+        },
+        "variant": "layout + components.actionButton + interfaceStyle + languageVariant",
+        "viewfinderPolicy": "Keep central clearRect free of controls; enforce edge zones and occlusion budget",
+        "parameterPanel": "Row/Column layout: viewfinder stage weight(1f) + reserved parameter panel; never overlay",
+        "components": {
+          "actionButton": "Box/Row + Modifier.sizeIn(minHeight=48.dp) + clickable; apply surface/selected/pressed variant",
+          "readout": "Column(Text(label), Text(value, MonoStyle)); apply arrangement variant",
+          "status": "Row(Box(8.dp dot), Text(status))",
+          "primaryRecord": "Box(size(72.dp)) + CircleShape + clickable; industrial uses rectangular grid cell",
+          "toolRail": "Column/Row/Grid of fixed 48dp hit targets; apply languageVariant"
+        },
+        "doNotPort": [
+          "review header",
+          "spec drawer",
+          "page background outside app viewport"
+        ]
+      },
+      "scene": {
+        "mood": "studio",
+        "accent": "#EF9B4D",
+        "accent2": "#DFD516",
+        "glow": 0.36,
+        "shiftX": -97,
+        "shiftY": -15
+      }
+    }
+  ]
+}

@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WotaGeiCam · 9 套界面语言审阅</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #090B0E; color: #ECE8E2; font-family: Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+header { padding: 34px 36px 24px; border-bottom: 1px solid rgba(255,255,255,.08); background: radial-gradient(circle at 20% 0%, rgba(80,120,180,.12), transparent 45%); }
+.eyebrow { color: #858D98; font-size: 11px; letter-spacing: .18em; text-transform: uppercase; }
+h1 { margin: 8px 0 8px; font-size: 30px; letter-spacing: -.03em; }
+header p { margin: 0; max-width: 860px; color: #9AA1AB; font-size: 13px; line-height: 1.7; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 18px 36px; position: sticky; top: 0; z-index: 10; background: rgba(9,11,14,.92); backdrop-filter: blur(12px); border-bottom: 1px solid rgba(255,255,255,.07); }
+.filter { min-height: 36px; padding: 0 14px; border: 1px solid rgba(255,255,255,.12); border-radius: 5px; background: #12161B; color: #AAB0B8; font-size: 12px; }
+.filter.active { color: #fff; border-color: rgba(255,255,255,.34); background: #20262E; }
+main { padding: 24px 36px 60px; display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 22px; }
+.card { border: 1px solid rgba(255,255,255,.1); border-radius: 8px; overflow: hidden; background: #0E1116; }
+.preview { aspect-ratio: 16/9; background: #000; overflow: hidden; }
+.preview iframe { width: 200%; height: 200%; border: 0; transform: scale(.5); transform-origin: top left; pointer-events: none; }
+.meta { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; }
+.meta h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.meta p { margin: 4px 0 0; color: #737C88; font: 10px ui-monospace, monospace; }
+.meta a { color: #9FC2FF; font-size: 12px; text-decoration: none; white-space: nowrap; }
+.meta a:hover { color: #fff; }
+@media (max-width: 720px) { main { grid-template-columns: 1fr; padding: 16px; } header, .toolbar { padding-left: 16px; padding-right: 16px; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="eyebrow">WotaGeiCam · Android UI Review Lab</div>
+  <h1>3 套设计语言 × 3 个 SHA-256 种子</h1>
+  <p>全部为独立 HTML/CSS/JavaScript 审阅文件，不依赖构建工具，不写入 Android App 源码。点击“单独审阅”可查看完整尺寸、切换安全区标注，并打开内嵌的 AI/Compose 移植规格。</p>
+</header>
+<div class="toolbar">
+  <button class="filter active" data-filter="all">全部 9</button>
+  <button class="filter" data-filter="cinema">电影机监视器</button>
+  <button class="filter" data-filter="hardware">实体相机硬件</button>
+  <button class="filter" data-filter="industrial">工业仪表</button>
+</div>
+<main>
+
+<article class="card" data-lang="cinema" data-seed="A">
+  <div class="preview"><iframe src="cinema-seed-a.html?embed=1" loading="lazy" tabindex="-1" title="电影机监视器 Seed A"></iframe></div>
+  <div class="meta">
+    <div><h2>电影机监视器 · A</h2><p>8e55a631a359 · balanced/left/compact · panel right · flat/color+indicator · grain/stage</p></div>
+    <a href="cinema-seed-a.html">单独审阅 →</a>
+  </div>
+</article>
+<article class="card" data-lang="hardware" data-seed="A">
+  <div class="preview"><iframe src="hardware-seed-a.html?embed=1" loading="lazy" tabindex="-1" title="实体相机硬件 Seed A"></iframe></div>
+  <div class="meta">
+    <div><h2>实体相机硬件 · A</h2><p>8e55a631a359 · compact/right/classic · panel - · raised/fill · grain/abstract</p></div>
+    <a href="hardware-seed-a.html">单独审阅 →</a>
+  </div>
+</article>
+<article class="card" data-lang="industrial" data-seed="A">
+  <div class="preview"><iframe src="industrial-seed-a.html?embed=1" loading="lazy" tabindex="-1" title="工业仪表 Seed A"></iframe></div>
+  <div class="meta">
+    <div><h2>工业仪表 · A</h2><p>8e55a631a359 · balanced/right/compact · panel - · inset/underline · grid/stage</p></div>
+    <a href="industrial-seed-a.html">单独审阅 →</a>
+  </div>
+</article>
+<article class="card" data-lang="cinema" data-seed="B">
+  <div class="preview"><iframe src="cinema-seed-b.html?embed=1" loading="lazy" tabindex="-1" title="电影机监视器 Seed B"></iframe></div>
+  <div class="meta">
+    <div><h2>电影机监视器 · B</h2><p>9743ab861819 · airy/right/expanded · panel left · outline/color+indicator · grid/stage</p></div>
+    <a href="cinema-seed-b.html">单独审阅 →</a>
+  </div>
+</article>
+<article class="card" data-lang="hardware" data-seed="B">
+  <div class="preview"><iframe src="hardware-seed-b.html?embed=1" loading="lazy" tabindex="-1" title="实体相机硬件 Seed B"></iframe></div>
+  <div class="meta">
+    <div><h2>实体相机硬件 · B</h2><p>9743ab861819 · airy/right/expanded · panel - · inset/fill · scanline/studio</p></div>
+    <a href="hardware-seed-b.html">单独审阅 →</a>
+  </div>
+</article>
+<article class="card" data-lang="industrial" data-seed="B">
+  <div class="preview"><iframe src="industrial-seed-b.html?embed=1" loading="lazy" tabindex="-1" title="工业仪表 Seed B"></iframe></div>
+  <div class="meta">
+    <div><h2>工业仪表 · B</h2><p>9743ab861819 · compact/right/compact · panel - · outline/fill · none/abstract</p></div>
+    <a href="industrial-seed-b.html">单独审阅 →</a>
+  </div>
+</article>
+<article class="card" data-lang="cinema" data-seed="C">
+  <div class="preview"><iframe src="cinema-seed-c.html?embed=1" loading="lazy" tabindex="-1" title="电影机监视器 Seed C"></iframe></div>
+  <div class="meta">
+    <div><h2>电影机监视器 · C</h2><p>d65cdf95638b · balanced/right/classic · panel bottom · raised/color · scanline/studio</p></div>
+    <a href="cinema-seed-c.html">单独审阅 →</a>
+  </div>
+</article>
+<article class="card" data-lang="hardware" data-seed="C">
+  <div class="preview"><iframe src="hardware-seed-c.html?embed=1" loading="lazy" tabindex="-1" title="实体相机硬件 Seed C"></iframe></div>
+  <div class="meta">
+    <div><h2>实体相机硬件 · C</h2><p>d65cdf95638b · compact/right/expanded · panel - · flat/fill · none/abstract</p></div>
+    <a href="hardware-seed-c.html">单独审阅 →</a>
+  </div>
+</article>
+<article class="card" data-lang="industrial" data-seed="C">
+  <div class="preview"><iframe src="industrial-seed-c.html?embed=1" loading="lazy" tabindex="-1" title="工业仪表 Seed C"></iframe></div>
+  <div class="meta">
+    <div><h2>工业仪表 · C</h2><p>d65cdf95638b · balanced/left/expanded · panel - · inset/underline · grain/studio</p></div>
+    <a href="industrial-seed-c.html">单独审阅 →</a>
+  </div>
+</article>
+</main>
+<script>
+const buttons = document.querySelectorAll('.filter');
+const cards = document.querySelectorAll('.card');
+buttons.forEach((button) => button.addEventListener('click', () => {
+  buttons.forEach((item) => item.classList.remove('active'));
+  button.classList.add('active');
+  const filter = button.dataset.filter;
+  cards.forEach((card) => { card.style.display = filter === 'all' || card.dataset.lang === filter ? '' : 'none'; });
+}));
+</script>
+</body>
+</html>
