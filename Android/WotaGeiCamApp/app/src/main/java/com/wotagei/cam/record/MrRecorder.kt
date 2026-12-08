@@ -29,8 +29,8 @@ import java.io.IOException
  * reset→configure→prepare→start。真机（WIKO GAR-AN60 / Android 11、32MiB 测试阈值 + 50Mbps）
  * 实测：第一段正常、**第二次换段之后彻底停摆**——第 2 次换段在 createPending 之后失败
  * （createPending / open / applyConfig / start 四者之一），旧段已封段 commit、新段连 pending
- * 都没留下，UI 计时冻结且无提示。换段流程是 stop → release（字段置 null）
- * → 500ms → 新实例 → 重挂输入面 → prepare → start，本类按此口径换代。
+ * 都没留下，UI 计时冻结且无提示。修复方向是把实例复用整条拿掉：换段 stop 之后
+ * release（字段置 null）→ 500ms → 新实例 → 重挂输入面 → prepare → start。
  */
 internal class MrRecorder(
     private val ctx: Context,
