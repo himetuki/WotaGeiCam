@@ -590,6 +590,7 @@ internal object Shaders {
         uniform vec2 uTexel;
         uniform float uG;
         uniform float uThreshold;
+        uniform float uMotion;
 
         float lumaOf(vec3 c) {
             return dot(c, vec3(0.299, 0.587, 0.114));
@@ -608,9 +609,13 @@ internal object Shaders {
                 vec2 d = vec2(cos(ang), sin(ang));
                 vec3 ahead = texture2D(uCur, vUv + d * uTexel * uG).rgb;
                 vec3 behind = texture2D(uPrev, vUv - d * uTexel * uG).rgb;
+                // 同位置前后帧差：静态路灯/亮边前后不变，不能当弧桥接；
+                // 移动弧在前一帧的同一位置通常已离开，差值才会过门限。
+                vec3 prevAhead = texture2D(uPrev, vUv + d * uTexel * uG).rgb;
                 float la = lumaOf(ahead);
                 float lb = lumaOf(behind);
-                if (la >= uThreshold && lb >= uThreshold && la + lb > best) {
+                float motion = abs(la - lumaOf(prevAhead));
+                if (la >= uThreshold && lb >= uThreshold && motion >= uMotion && la + lb > best) {
                     best = la + lb;
                     // 整颗颜色来自前方当前帧；多方向只选一条，不做颜色混合
                     add = ahead;

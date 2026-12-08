@@ -45,9 +45,12 @@ internal class ArcWeldPass {
     private var weldUTexel = -1
     private var weldUG = -1
     private var weldUThreshold = -1
+    private var weldUMotion = -1
 
     private var gPx = 1.5f
     private var threshold = 0.55f
+    /** 同位置前后帧 luma 差门限（0..1）：静态高光前后不变，不能焊 */
+    private var motion = 0.06f
     private var hasPrev = false
 
     private val identity = floatArrayOf(
@@ -96,6 +99,7 @@ internal class ArcWeldPass {
         weldUTexel = GLES20.glGetUniformLocation(weldProgram, "uTexel")
         weldUG = GLES20.glGetUniformLocation(weldProgram, "uG")
         weldUThreshold = GLES20.glGetUniformLocation(weldProgram, "uThreshold")
+        weldUMotion = GLES20.glGetUniformLocation(weldProgram, "uMotion")
         hasPrev = false
         drainGlError("weldEnsure")
         return true
@@ -144,6 +148,7 @@ internal class ArcWeldPass {
         if (weldUTexel >= 0) GLES20.glUniform2f(weldUTexel, 1f / width.coerceAtLeast(1), 1f / height.coerceAtLeast(1))
         if (weldUG >= 0) GLES20.glUniform1f(weldUG, gPx)
         if (weldUThreshold >= 0) GLES20.glUniform1f(weldUThreshold, threshold)
+        if (weldUMotion >= 0) GLES20.glUniform1f(weldUMotion, motion)
         if (weldUTexMatrix >= 0) GLES20.glUniformMatrix4fv(weldUTexMatrix, 1, false, identity, 0)
         drawQuad(weldAPosition, weldATexCoord)
         unbindUnits()

@@ -25,12 +25,17 @@ class ArcWeldGuardTest {
             "uniform sampler2D uPrev",
             "uniform float uG",
             "uniform float uThreshold",
+            "uniform float uMotion",
+            "prevAhead",
+            "motion >= uMotion",
             "la + lb > best",
             "add = ahead",
             "best > 0.0 ? add : cur"
         ).forEach {
             assertTrue("L3 shader 缺少桥接不变量：$it", shaders.contains(it))
         }
+        val pass = main("camera/ArcWeldPass.kt")
+        assertTrue("ArcWeldPass 必须下发运动门控", pass.contains("weldUMotion") && pass.contains("motion = 0.06f"))
     }
 
     @Test
