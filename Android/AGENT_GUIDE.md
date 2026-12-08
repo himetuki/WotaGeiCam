@@ -46,7 +46,9 @@ WotaGeiCam 是面向 **WOTA 艺日常练习与临时录制** 的个人开源应�
 5. 找到对应生产入口和一组现有测试，再开始修改；用[任务配方](#recipes)检查连带修改。
 6. 明确报告哪些是源码证明、哪些是 JVM 验证、哪些经过设备验证，不混用证据等级。
 
-**公开 Fork 不依赖作者本机材料。** 根目录的 `docs/`、`camera-knowledge/`、`tools/`、`tasks/`、`deliverable/` 等被忽略；`Android/AGENTS.md` 也是本机材料，不保证随 clone 提供。源码注释中出现的 `docs/plan/NN`、历史任务编号和本机绝对路径只是历史背景，不能当成 Fork 上必定存在的构建依赖。公开开发入口以本文、已跟踪源码和测试为准。
+**公开 Fork 不依赖作者本机材料。** 根目录的 `docs/`、`camera-knowledge/`、`tools/`、`tasks/`、`deliverable/` 等被忽略；旧的 `Android/AGENTS.md`（本机 agent 规则）已于 2026-12-07 并入本文并删除。源码注释中出现的 `docs/plan/NN`、历史任务编号和本机绝对路径只是历史背景，不能当成 Fork 上必定存在的构建依赖。公开开发入口以本文、已跟踪源码和测试为准。
+
+第三方应用的私有材料（源码、中间码、安装包）禁止复制进本仓库；机制与数值只以公开文档和 Android 官方 API 语义为准，示例代码自行编写（2026-10 用户口径）。
 
 **常见“按名字找不到”的类**（先看这张表，少走弯路）：
 
@@ -95,6 +97,13 @@ WotaGeiCam 是面向 **WOTA 艺日常练习与临时录制** 的个人开源应�
 | KB / TRAIL | 残影“保持亮度” / “提亮拖尾” |
 | owner | 某线程、Surface、编解码器或长任务的唯一负责方 |
 | BUSY | 上一轮任务未收尾，拒绝新请求（不是失败） |
+
+### 1.5 协作与维护约定（本机）
+
+- **需求先行**：用户需求发出前，不产出架构设计、技术选型、功能清单、实施计划等规划性内容；需求发出后先给需求确认与实施计划，批准后再写代码。禁止在无需求文档时创建功能代码、项目脚手架或目录。
+- **提交节奏**：每完成一次小功能或界面变动，就在本地 git 提交一次（只本地、不推远端），保证任何时刻可回退；大功能或界面轮次另出 release APK 留档（见 §13.2）。
+- **验收收尾**：显隐 / 开关类功能验收后逐项复原默认态再收尾；UI 元素「不在节点树里」先怀疑持久化开关（`hud_pills` / `hud_items`），再改布局归因。
+- **进程收尾**：用户说「工作结束」或长打包 / 长测试结束后，按 §5.3 的流程 `gradlew --stop` 并按 PID 清残留 Java 进程。
 
 <a id="quick-start"></a>
 ## 2. 十分钟上手
@@ -350,7 +359,7 @@ python -I scripts/test-echo-color-gles.py \
   --gles-dir "$ANDROID_HOME/emulator/lib64/gles_swiftshader"
 ```
 
-对比度脚本报告 PASS / FAIL 数字，不等于整页可用性审查；shader 脚本实际编译 / 执行相关 GLES 片元，但仍不代替真机。构建任务结束后，可在 Gradle 根目录执行 `bash ./gradlew --stop` 释放该环境的 Gradle daemon；不要按进程名批量杀掉其他项目的 Java 进程。
+对比度脚本报告 PASS / FAIL 数字，不等于整页可用性审查；shader 脚本实际编译 / 执行相关 GLES 片元，但仍不代替真机。构建任务结束后，可在 Gradle 根目录执行 `bash ./gradlew --stop` 释放该环境的 Gradle daemon；不要按进程名批量杀掉其他项目的 Java 进程。长打包 / 长测试结束或用户说「工作结束」时，先 `bash ./gradlew --stop`，再查残留 `java.exe`（`tasklist`）并按 PID 逐个 `taskkill //F //PID <pid>`，最后复核列表为空；**只能按 PID 杀，禁止按进程名批量杀**。
 
 <a id="architecture"></a>
 ## 6. 架构、数据流与资源归属
@@ -1083,6 +1092,7 @@ yolo11n_fp32.tflite
 ### 11.3 应用内更新
 
 - 唯一允许运行时联网的包是 `update/`。`UpdateNetworkGuardTest` 会 grep 全源码：网络符号只许命中该包；**不要在别的包加 HTTP / URL / Socket**。
+- **manifest 权限审计口径**：`INTERNET` 只为更新功能存在，且只在用户点击检查 / 下载更新时联网；另有 `MANAGE_EXTERNAL_STORAGE` 用于删改其他应用录制的视频。`androidx.media3:media3-exoplayer` 会在合并 manifest 中带进 `ACCESS_NETWORK_STATE`（只读“有没有网”，没有 `INTERNET` 就发不了 socket），这是依赖副作用、不是违规，审计时不要误报。
 - 仓库常量在 `UpdateConfig`：`REPO_API_LATEST` / `RELEASES_LATEST_PAGE` / `DOWNLOAD_BASE` 都指向 `himetuki/WotaGeiCam`。Fork 必须替换这三处，以及 `RedirectProbe.guessUniversalAssetName` 里的资产名规则（若项目名 / 命名规则变了）。
 - 探测三段：GitHub API latest → API 镜像 → `releases/latest` 302 页解析 tag。任一段成功即可；都不通才判失败。
 - 下载候选 = 直连 + 镜像；先并发测速（6 秒预算、256 KB 采样、首块验 `PK` 魔数），按实测字节率降序；失败按速回退。
@@ -1262,7 +1272,7 @@ yolo11n_fp32.tflite
 
 > 改包名 / 命名空间前，先在仓库根跑 `rg -n 'com\.wotagei\.cam' Android/`，把 Gradle、Manifest、`scripts/`、`test/`、`androidTest/`、`baselineprofile/` 的命中逐条判断；不要只改 `build.gradle.kts` 与 Manifest。`Android/README.md`、根 README 与发布说明里的展示名可以保留或另改，但**运行时身份**必须与安装包一致。
 
-> 只改 `applicationId` 而保留 `namespace` 是可行的最小改名方式（源码不用动），但 provider authority 仍必须改，否则与原版冲突。若同时改 namespace，记得移动 `com/wotagei/cam` 目录并全局替换 import；`Android/AGENTS.md` 里的旧路径不要当依据。
+> 只改 `applicationId` 而保留 `namespace` 是可行的最小改名方式（源码不用动），但 provider authority 仍必须改，否则与原版冲突。若同时改 namespace，记得移动 `com/wotagei/cam` 目录并全局替换 import；源码注释或旧文档里的旧路径不要当依据。
 
 ### 13.2 版本与发布命名
 
@@ -1270,6 +1280,7 @@ yolo11n_fp32.tflite
 - CI 产物名：`WotaGeiCam-v<version>-<flavor>[-<abi>]-release-Android.apk`；compat = lite universal 的副本，名字字母序最前。
 - 更新器按资产名挑包（universal 优先、flavor 分组）；改产物命名规则必须同步改更新器与 CI 校验，否则用户收到“检测到新版本但下不到包”。
 - `.github/release-notes/<tag>.md` 是发布说明入口；CI 会回填三行 SHA。手写说明里不要自己写错哈希。
+- **本机发布留档**（作者机器约定，不属于公开 Fork 义务）：每完成一次大功能或界面变动，另出一份 release APK 放 `deliverable/<版本>/apk/`，并在 `deliverable/<版本>/APK-LOG.md` 记一行（时间、包大小、MD5、本轮装了什么、门禁数字）；APK 本体不进 git，靠清单追溯。这些数字只能在最后一次构建之后回填，不得沿用上一轮的值。
 
 ### 13.3 许可与致谢
 

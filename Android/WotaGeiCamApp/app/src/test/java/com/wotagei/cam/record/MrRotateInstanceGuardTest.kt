@@ -21,7 +21,7 @@ import org.junit.Test
  * / `mr.start()` 四者之一。四者的共同前提都是「同一个 MediaRecorder 实例的第 3 次
  * reset→configure→prepare→start」，所以修法是把「实例复用」整条拿掉：换段 stop 之后**销毁旧实例**，
  * 由 `ensureRecorder` 新建；`inputSurface`（persistent 面）属本类、**跨实例复用**，由 `applyConfig`
- * 重挂到新实例上（ 的 `目标实现` 同款：stop → release → 置 null → 500ms →
+ * 重挂到新实例上（流程：stop → release → 置 null → 500ms →
  * 新实例 → 重挂输入面 → prepare → start）。
  *
  * 这里钉四条红线，谁把实例复用接回去、谁把面改成每实例一份、谁把交接漏掉，都当场红：
