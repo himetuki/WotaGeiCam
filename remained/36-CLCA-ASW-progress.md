@@ -2,8 +2,8 @@
 
 - 日期：2026-12-08
 - 状态：**代码收口，L3-C 相机 A/B 未完成；等待实机拍摄环境**
-- 最新代码提交：`4383ae31`（L3 运动门限现场滑杆）
-- 最新 APK：`4383ae3-20261208-210544`（r23，Full/Lite，v0.0.12）
+- 最新代码提交：`70eff97a`（r 包打包强制要求 r 号）
+- 最新 APK：`70eff97-20261209-113653`（r23，versionName `0.0.12-r23`，Full/Lite）
 - 门禁：Full 3,257 / Lite 3,078 单测，0 失败
 
 ## 已完成
@@ -49,13 +49,14 @@
 
 ## 包与证据
 
-- 最终候选：`deliverable/v0.0.12/final/`（构建 `4383ae3-20261208-210544`）
-- r23 发布包：`deliverable/v0.0.12/r23/`（构建 `4383ae3-20261208-210544`）
+- 最终候选：`deliverable/v0.0.12/final/`（构建 `70eff97-20261209-113653`，versionName `0.0.12-r23`）
+- r23 发布包：`deliverable/v0.0.12/r23/`（构建 `70eff97-20261209-113653`）
 - 离线真实弧证据：`deliverable/v0.0.12/l3c-real-arc-offline/`
 - 历史 r36 内部包：`deliverable/v0.0.12/r36-*`
 
 ## 注意
 
 - `docs/` 与 `deliverable/` 被 gitignore；本文件是提交到 git 的进度快照。
+- `packageReleaseWithBuildId` 必须带 `-Prbuild=NN`；首版 r23 漏传导致 versionName 无 r 号、更新器误报 r14，已修正为 `0.0.12-r23` 并真机验证“已是最新版本”。
 - 工作区 `ui-design-review-20261207-192142/` 是无关改动，不要提交。
 - 提交 = 仅本地 commit，不 push。
