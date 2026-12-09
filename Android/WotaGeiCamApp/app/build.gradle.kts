@@ -21,6 +21,18 @@ val rbuildProp = (project.findProperty("rbuild") as? String)?.trim().orEmpty().r
 val rSuffix = if (rbuildProp.isEmpty()) "" else "-r$rbuildProp"
 val appVersionName = appVersionBase + rSuffix
 
+// r 包必须带 r 号：更新器把“无 r 号”记为 r=0，会误把旧的 r14 当新版。
+// 只在请求 packageReleaseWithBuildId 时硬拦，普通 assemble/测试不受影响。
+val packagingWithBuildId = gradle.startParameter.taskNames.any {
+    it.substringAfterLast(':') == "packageReleaseWithBuildId"
+}
+if (packagingWithBuildId && rbuildProp.isEmpty()) {
+    throw GradleException(
+        "packageReleaseWithBuildId 必须带 -Prbuild=NN（例如 -Prbuild=23）：" +
+            "否则 versionName 没有 -rNN，设置页不显示 r 包号，更新器会把旧 r 包当新版。"
+    )
+}
+
 // 构建身份（2026-12-07 plan36）：提交短哈希 + 构建时刻，写进 BuildConfig、关于页与日志头。
 // 只用于本机取证/对照，不改 versionName/versionCode（同版本仍可覆盖安装）。
 // git 不可用时回退 nogit，绝不让构建失败。
@@ -346,7 +358,8 @@ dependencies {
  * 复制成带构建身份的文件名。**不改** Gradle 原生产物名（CI/脚本仍按 app-*.apk 路径），
  * 只在 build/outputs/apk/withBuildId/ 下生成副本。
  *
- * 用法：./gradlew :app:packageReleaseWithBuildId
+ * 用法：./gradlew :app:packageReleaseWithBuildId -Prbuild=23
+ * （必须带 r 号；否则 versionName 无 -rNN，更新器会把旧 r 包当新版）
  */
 tasks.register("packageReleaseWithBuildId") {
     group = "build"
