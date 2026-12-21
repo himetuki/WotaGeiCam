@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.annotation.StringRes
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.automirrored.outlined.RotateLeft
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
+import androidx.compose.material.icons.outlined.VideocamOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -100,10 +102,13 @@ import com.wotagei.cam.ui.WotaSettings
 import com.wotagei.cam.ui.anim.LocalMotion
 import com.wotagei.cam.ui.dialog.BottomPanel
 import com.wotagei.cam.ui.dialog.MediaAccessDialog
+import com.wotagei.cam.ui.design.NoticeTone
 import com.wotagei.cam.ui.design.WotaChip
 import com.wotagei.cam.ui.design.WotaColor
+import com.wotagei.cam.ui.design.WotaFullState
 import com.wotagei.cam.ui.design.WotaGlass
 import com.wotagei.cam.ui.design.WotaIconButton
+import com.wotagei.cam.ui.design.WotaInlineNote
 import com.wotagei.cam.ui.design.WotaPillPopup
 import com.wotagei.cam.ui.design.WotaShape
 import com.wotagei.cam.ui.design.pillAnchor
@@ -153,6 +158,25 @@ internal fun compareLeftPhase(state: Any?): CompareLeftPhase {
         state == null -> CompareLeftPhase.MISSING
         else -> CompareLeftPhase.READY
     }
+}
+
+/**
+ * 对比页结果条语义色（画布 81/85）：播放/选片/同步失败=红(Error)，
+ * 降级/缺失/校验提示=橙(Warn)，同步完成=绿(Success)，未归类信息=灰(Neutral)。
+ */
+private fun compareNoticeTone(@StringRes res: Int): NoticeTone = when (res) {
+    R.string.player_error,
+    R.string.compare_pick_failed,
+    R.string.compare_pick_foreign_source,
+    R.string.player_sync_failed,
+    R.string.player_track_sync_failed -> NoticeTone.Error
+    R.string.compare_need_right,
+    R.string.player_sync_low_confidence,
+    R.string.player_sync_no_audio,
+    R.string.player_sync_too_short,
+    R.string.player_ab_invalid -> NoticeTone.Warn
+    R.string.player_sync_done -> NoticeTone.Success
+    else -> NoticeTone.Neutral
 }
 
 /**
@@ -210,18 +234,20 @@ fun CompareScreen(
                 }
             }
             CompareLeftPhase.MISSING -> {
+                // 画布 81 FullState：缺失态不再只有一行纯文本；保留既有返回入口（onClick = onBack 守卫锚点）。
                 Box(Modifier.fillMaxSize().background(WotaBg), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            stringResource(R.string.player_clip_missing),
-                            color = WotaText,
-                            style = MaterialTheme.typography.bodyMedium
+                        WotaFullState(
+                            icon = Icons.Outlined.VideocamOff,
+                            title = stringResource(R.string.player_clip_missing),
+                            tone = NoticeTone.Warn
                         )
                         Spacer(Modifier.height(8.dp))
                         WotaIconButton(
                             image = Icons.AutoMirrored.Outlined.ArrowBack,
                             description = stringResource(R.string.gallery_desc_back),
-                            onClick = onBack
+                            onClick = onBack,
+                            size = 48.dp
                         )
                     }
                 }
@@ -1177,17 +1203,20 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
         val msg = banner
         val mtn = com.wotagei.cam.ui.anim.LocalMotion.current
         val snapshot = androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+        val toneSnapshot = remember { mutableStateOf(NoticeTone.Neutral) }
         // 必须在组合期间写：LaunchedEffect 是组合之后才跑的，那样 AnimatedVisibility 首次组合
         // 会读到资源 id 0 并抛 NotFoundException（真机实测闪退过）
-        if (msg != null) snapshot.intValue = msg
+        if (msg != null) {
+            snapshot.intValue = msg
+            toneSnapshot.value = compareNoticeTone(msg)
+        }
         LaunchedEffect(msg) {
             if (msg != null) {
                 kotlinx.coroutines.delay(2600)
                 banner = null
             }
         }
-        // 18 号状态卡样式：失败（播放失败/选片失败）走 warning 45% 边 + 红点，其余走中性玻璃卡
-        val isErrorBanner = msg == R.string.player_error || msg == R.string.compare_pick_failed
+        // 画布 81/85：选片失败/同步结果/播放错误走公共 InlineNote（红/橙/蓝/绿语义竖条），保留玻璃底座
         androidx.compose.animation.AnimatedVisibility(
             visible = msg != null,
             enter = androidx.compose.animation.fadeIn(mtn.float) +
@@ -1196,24 +1225,21 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                 androidx.compose.animation.slideOutVertically(mtn.offset) { it },
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
-            Row(
+            Box(
                 Modifier
                     .padding(bottom = 120.dp)
+                    .widthIn(max = 420.dp)
                     .wotaGlass(
                         tier = WotaGlass.regular,
                         shape = RoundedCornerShape(WotaShape.level6),
-                        tint = WotaColor.surface,
-                        borderColor = if (isErrorBanner) WotaColor.warning else Color.White,
-                        borderAlpha = if (isErrorBanner) 0.45f else WotaGlass.BORDER_ALPHA
+                        tint = WotaColor.surface
                     )
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
-                if (isErrorBanner) {
-                    Box(Modifier.size(10.dp).background(WotaColor.warning, CircleShape))
-                }
-                Text(stringResource(snapshot.intValue), style = MaterialTheme.typography.bodyMedium, color = WotaText)
+                WotaInlineNote(
+                    text = stringResource(snapshot.intValue),
+                    tone = toneSnapshot.value
+                )
             }
         }
         if (syncing) {

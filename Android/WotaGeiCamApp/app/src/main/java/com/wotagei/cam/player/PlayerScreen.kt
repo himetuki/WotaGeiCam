@@ -80,6 +80,7 @@ import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.VideocamOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -181,9 +182,13 @@ import com.wotagei.cam.ui.design.PillChoices
 import com.wotagei.cam.ui.design.PillOption
 import com.wotagei.cam.ui.design.PillSlider
 import com.wotagei.cam.ui.design.WotaChip
+import com.wotagei.cam.ui.design.NoticeTone
+import com.wotagei.cam.ui.design.WotaBanner
 import com.wotagei.cam.ui.design.WotaColor
+import com.wotagei.cam.ui.design.WotaFullState
 import com.wotagei.cam.ui.design.WotaGlass
 import com.wotagei.cam.ui.design.WotaHit
+import com.wotagei.cam.ui.design.WotaInlineNote
 import com.wotagei.cam.ui.design.WotaPillPopup
 import com.wotagei.cam.ui.design.WotaShape
 import com.wotagei.cam.ui.design.WotaStroke
@@ -464,10 +469,14 @@ fun PlayerScreen(
             }
         }
         c == null -> {
+            // 画布 81 整页不可用：图标 48 + 标题 + 主按钮（只复用既有返回串/onBack，不新增「刷新列表」行为）。
             Box(Modifier.fillMaxSize().background(WotaBg), contentAlignment = Alignment.Center) {
-                Text(
-                    stringResource(R.string.player_clip_missing),
-                    color = WotaText
+                WotaFullState(
+                    icon = Icons.Outlined.VideocamOff,
+                    title = stringResource(R.string.player_clip_missing),
+                    tone = NoticeTone.Warn,
+                    actionLabel = stringResource(R.string.gallery_desc_back),
+                    onAction = onBack
                 )
             }
         }
@@ -1231,8 +1240,18 @@ fun PlayerScreen(
                 }
                 else -> null
             }
+            val msgTone = when {
+                banner != null -> playerNoticeTone(checkNotNull(banner))
+                exportNotice != null -> playerNoticeTone(exportResultRes(exportNotice))
+                arcNotice != null -> playerNoticeTone(arcResultRes(arcNotice.payload))
+                else -> NoticeTone.Neutral
+            }
             var msgSnapshot by remember { mutableStateOf("") }
-            if (msg != null) msgSnapshot = msg
+            var msgToneSnapshot by remember { mutableStateOf(NoticeTone.Neutral) }
+            if (msg != null) {
+                msgSnapshot = msg
+                msgToneSnapshot = msgTone
+            }
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -1248,7 +1267,7 @@ fun PlayerScreen(
                 ) {
                     PlayerBannerCard(
                         text = msgSnapshot,
-                        isError = banner == R.string.player_error
+                        tone = msgToneSnapshot
                     )
                 }
                 // 光弧修复中（画布 18 3.4）：进度条 + 副行 + 取消本次修复
@@ -1938,17 +1957,71 @@ private fun PlayerStateCard(
     }
 }
 
+/**
+ * 结果条（画布 81/82）：页内结果/终态反馈，保留原函数名与玻璃底座（内容区上方可见），
+ * 内部统一走公共件 [WotaInlineNote]：左 3dp 语义竖条 + 主句；tone 由 [playerNoticeTone] 按结果语义给定。
+ */
 @Composable
-private fun PlayerBannerCard(text: String, isError: Boolean) {
-    PlayerStateCard(
-        title = text,
-        modifier = Modifier.widthIn(max = 420.dp),
-        error = isError,
-        tier = WotaGlass.regular
-    )
+private fun PlayerBannerCard(text: String, tone: NoticeTone) {
+    Box(
+        modifier = Modifier
+            .widthIn(max = 420.dp)
+            .wotaGlass(
+                tier = WotaGlass.regular,
+                shape = RoundedCornerShape(WotaShape.level6),
+                tint = WotaColor.surface
+            )
+            .pointerInput(Unit) {}
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        WotaInlineNote(text = text, tone = tone)
+    }
 }
 
-/** 画布 18 3.4 光弧修复中状态卡：进度条 + 副行（目标帧率/取亮方式/并入门槛）+ 取消本次修复。 */
+/** 结果条语义色（画布 81/82/85）：失败=红(Error)、降级/缺失/取消/回退=橙(Warn)、进行中/信息=蓝(Info)、完成=绿(Success)。 */
+private fun playerNoticeTone(@StringRes res: Int): NoticeTone = when (res) {
+    R.string.player_error,
+    R.string.player_clip_failed,
+    R.string.player_track_export_failed,
+    R.string.player_arc_failed,
+    R.string.player_sync_failed,
+    R.string.player_track_sync_failed,
+    R.string.media_trash_failed,
+    R.string.media_restore_failed,
+    R.string.media_delete_failed,
+    R.string.media_rename_failed,
+    R.string.media_op_failed -> NoticeTone.Error
+    R.string.player_clip_done,
+    R.string.player_track_export_done,
+    R.string.player_arc_done,
+    R.string.player_sync_done -> NoticeTone.Success
+    R.string.player_arc_busy,
+    R.string.player_arc_no_need,
+    R.string.player_arc_pending_publish,
+    R.string.player_arc_cancelled,
+    R.string.player_clip_commit_kept,
+    R.string.player_track_commit_kept,
+    R.string.player_clip_too_short,
+    R.string.player_clip_busy,
+    R.string.player_ab_invalid,
+    R.string.player_track_sync_low,
+    R.string.player_sync_low_confidence,
+    R.string.player_sync_no_audio,
+    R.string.player_sync_too_short,
+    R.string.media_share_trashed,
+    R.string.media_tag_invalid,
+    R.string.media_name_empty,
+    R.string.gallery_row_ambiguous,
+    R.string.media_need_all_files -> NoticeTone.Warn
+    R.string.player_track_sync_busy -> NoticeTone.Info
+    else -> NoticeTone.Neutral
+}
+
+/**
+ * 画布 85 进行中 Banner：左状态点 + 修复中百分比（或正在取消）+ 右取消动作；
+ * 进度 4vp 与副行（目标帧率/取亮方式/并入门槛）保留在 Banner 下方，不删既有可见读数；
+ * 取消中不再给取消钮（可逆动作，取消后回到可重试态）。
+ */
 @Composable
 private fun ArcRepairProgressCard(
     run: ArcRepairRun,
@@ -1971,16 +2044,35 @@ private fun ArcRepairProgressCard(
         stringResource(R.string.player_arc_deadband),
         deadband
     )
-    PlayerStateCard(
-        title = title,
-        modifier = Modifier.fillMaxWidth(),
-        progress = run.progress,
-        detail = detail,
-        cancelling = run.cancelling,
-        cancelLabel = if (run.cancelling) null else stringResource(R.string.player_arc_cancel),
-        onCancel = if (run.cancelling) null else onCancel,
-        tier = WotaGlass.thick
-    )
+    Column(
+        modifier = Modifier.fillMaxWidth().pointerInput(Unit) {},
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        WotaBanner(
+            text = title,
+            modifier = Modifier.fillMaxWidth(),
+            tone = if (run.cancelling) NoticeTone.Warn else NoticeTone.Info,
+            actionLabel = if (run.cancelling) null else stringResource(R.string.player_arc_cancel),
+            onAction = if (run.cancelling) null else onCancel,
+            maxLines = 1
+        )
+        LinearProgressIndicator(
+            progress = { run.progress.coerceIn(0f, 1f) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(WotaShape.level1)),
+            color = WotaColor.accent,
+            trackColor = WotaColor.layer
+        )
+        Text(
+            text = detail,
+            style = PlayerCardDetailStyle,
+            color = WotaColor.textMid,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
 }
 
 // endregion
@@ -2452,10 +2544,10 @@ private fun ClipExportPopup(
                     onClick = onExport
                 )
             } else {
-                Text(
-                    stringResource(R.string.player_clip_need_ab),
-                    style = PlayerPopupNoteStyle,
-                    color = WotaColor.textMid
+                // 画布 82 B：未圈 A/B 的引导句走公共 InlineNote（橙条），文案/条件不变
+                WotaInlineNote(
+                    text = stringResource(R.string.player_clip_need_ab),
+                    tone = NoticeTone.Warn
                 )
             }
             Spacer(Modifier.height(2.dp))
