@@ -125,6 +125,7 @@ import com.wotagei.cam.update.probeLatestRelease
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import androidx.compose.animation.core.Animatable
@@ -745,18 +746,45 @@ private fun SettingsBody(
     val cardPad = if (plan.columns == 2) WotaSpace.m else WotaSpace.l
     CompositionLocalProvider(LocalSettingsCardPad provides cardPad) {
         if (plan.columns == 1) {
-            plan.left.forEach { BlockHost(it, prefs, onOpenHudEditor) }
+            plan.left.forEachIndexed { i, b -> StaggerEntry(i) { BlockHost(b, prefs, onOpenHudEditor) } }
         } else {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
                 Column(Modifier.weight(1f)) {
-                    plan.left.forEach { BlockHost(it, prefs, onOpenHudEditor) }
+                    plan.left.forEachIndexed { i, b -> StaggerEntry(i) { BlockHost(b, prefs, onOpenHudEditor) } }
                 }
                 Spacer(Modifier.width(WotaSpace.xl))
                 Column(Modifier.weight(1f)) {
-                    plan.right.forEach { BlockHost(it, prefs, onOpenHudEditor) }
+                    plan.right.forEachIndexed { i, b -> StaggerEntry(i) { BlockHost(b, prefs, onOpenHudEditor) } }
                 }
             }
         }
+    }
+}
+
+/**
+ * 96/§9 内容错峰入场：单卡/块 180ms 淡入 + 4vp 上移，逐块 +20ms（上限 60ms，总时长≤240ms）。
+ * 只动 graphicsLayer alpha/translationY；首入组合后不随参数/开关重组重播（LaunchedEffect Unit）；
+ * 无动画档由 staggerDelayMs 归 0 且走 120ms 线性；reduced 直接终态（初始即 1）。
+ */
+@Composable
+private fun StaggerEntry(index: Int, content: @Composable () -> Unit) {
+    val motion = LocalMotion.current
+    val noMotion = motion.pressScale >= 1f
+    val progress = remember { Animatable(if (noMotion) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (!noMotion) {
+            val d = motion.staggerDelayMs(index)
+            if (d > 0) delay(d.toLong())
+            progress.animateTo(1f, motion.staggerIn)
+        }
+    }
+    Box(
+        Modifier.graphicsLayer {
+            alpha = progress.value.coerceIn(0f, 1f)
+            translationY = (1f - progress.value) * 4.dp.toPx()
+        }
+    ) {
+        content()
     }
 }
 

@@ -212,6 +212,29 @@ class MotionSpec(val mode: MotionMode, private val timeScale: Float, private val
         MotionMode.PLAIN -> tween(0)
     }
 
+    /**
+     * 96/§9 内容错峰入场：单行 180ms 淡入 + 4vp 上移（§9.2：液态弹簧节奏 / 流畅 180ms /
+     * 无动画 120ms 线性无错峰 / reduced 0）。[staggerDelayMs] 每行 +20ms、上限 60ms，
+     * 配合 180ms 单行保证总时长 ≤240ms；首入组合生效，参数变更不重播。
+     */
+    val staggerIn: FiniteAnimationSpec<Float> = when (mode) {
+        MotionMode.LIQUID -> if (reduced) {
+            tween(0)
+        } else {
+            LiquidSpring.spec(
+                responseSeconds = 0.18f,
+                dampingFraction = 0.65f,
+                timeScale = scale
+            )
+        }
+        MotionMode.FLUENT -> tween(scaled(180), easing = fluentEasing)
+        MotionMode.PLAIN -> tween(scaled(PLAIN_MS), easing = LinearEasing)
+    }
+
+    fun staggerDelayMs(index: Int): Int =
+        if (reduced || mode == MotionMode.PLAIN) 0
+        else (index.coerceAtLeast(0) * 20).coerceAtMost(60)
+
     /** 权限状态点是否呼吸：PLAIN（无动画）与系统 reduced 一律静态常亮 */
     val permBreathEnabled: Boolean = mode != MotionMode.PLAIN && !reduced
 
