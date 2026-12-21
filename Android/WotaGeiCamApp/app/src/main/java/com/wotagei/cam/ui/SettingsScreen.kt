@@ -2050,19 +2050,11 @@ private fun ChipCell(text: String, selected: Boolean, modifier: Modifier = Modif
     // 不再用实心 accentSurface；文字选中/常态用白色（对比度足够）。
     val labelColor = WotaColor.textHi
     val scale by animateFloatAsState(if (pressed) motion.pressScale else 1f, motion.press)
-    // 画布 96/98「字弹 1.18」：仅选中瞬态把文字 scale 从 1.18 弹回 1.0（motion.float：
-    // 液态 spring .32/.65、流畅 415、无动画 120、reduced 0 直达）；首帧/取消不弹，
-    // 底/描边仍即时切换，只动 graphicsLayer transform（不触发布局/颜色动画）。
+    // 画布 96/98「字弹 1.18」：点击动作后文字 scale 从 1.18 弹回 1.0（motion.float：
+    // 液态 spring .32/.65、流畅 415、无动画 120、reduced 0 直达）；本组件仅诊断日志
+    // 三枚动作钮（selected 固定），所以由点击触发而非 selected 变化；只动 graphicsLayer transform。
     val pop = remember { Animatable(1f) }
-    var firstPop by remember { mutableStateOf(true) }
-    LaunchedEffect(selected) {
-        if (firstPop) {
-            firstPop = false
-            return@LaunchedEffect
-        }
-        if (selected) pop.snapTo(1.18f)
-        pop.animateTo(1f, motion.float)
-    }
+    val scope = rememberCoroutineScope()
     Box(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
@@ -2077,7 +2069,13 @@ private fun ChipCell(text: String, selected: Boolean, modifier: Modifier = Modif
             .clickable(
                 interactionSource = interaction,
                 indication = null,
-                onClick = onClick
+                onClick = {
+                    onClick()
+                    scope.launch {
+                        pop.snapTo(1.18f)
+                        pop.animateTo(1f, motion.float)
+                    }
+                }
             )
             // 高 28dp = HDS 小件档（ohos_id_piece_height，见上注）：bodyMedium 的自然高只有 26dp
             // （18sp 行高 + 2×4dp 内边距），28 是下面这道 min 托上去的，**不是**行高自己凑出来的；
