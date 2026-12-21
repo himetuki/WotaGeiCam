@@ -676,13 +676,13 @@ fun WotaPillPopup(
             tint = WotaColor.surface,
         ) {
             // API<31 无真实模糊：在 GlassSurface 0.72 实底（token 守卫值，不改）之上、
-            // 内容之下补一层同形状压暗，合成约 0.82 不透明，压住底层 HUD 白字透出叠影；
+            // 内容之下补一层同形状压暗，合成约 0.86 不透明，压住底层 HUD 白字透出叠影；
             // API31+ 保持纯模糊玻璃不叠加。matchParentSize 被 GlassSurface 的 r32 clip 裁切。
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
                 Box(
                     Modifier
                         .matchParentSize()
-                        .background(WotaColor.scrim.copy(alpha = 0.30f))
+                        .background(WotaColor.scrim.copy(alpha = 0.50f))
                 )
             }
             Column(
