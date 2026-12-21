@@ -8,6 +8,8 @@ import android.graphics.Color
 import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -19,18 +21,22 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -48,6 +54,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.automirrored.outlined.CompareArrows
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.Delete
@@ -56,6 +65,7 @@ import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Flip
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Pause
@@ -66,6 +76,7 @@ import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
@@ -97,7 +108,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color as ComposeColor
@@ -106,15 +116,21 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -139,6 +155,7 @@ import com.wotagei.cam.media.rememberMediaOps
 import com.wotagei.cam.media.rememberMediaRepo
 import com.wotagei.cam.record.ArcMergeMode
 import com.wotagei.cam.record.ArcRepairResult
+import com.wotagei.cam.record.ArcRepairRun
 import com.wotagei.cam.record.ArcResultKind
 import com.wotagei.cam.record.arcResultKind
 import com.wotagei.cam.ui.ParamsPersistSession
@@ -157,18 +174,21 @@ import com.wotagei.cam.core.decodeEcho
 import com.wotagei.cam.core.decodeGlow
 import com.wotagei.cam.ui.widget.percentLadder
 import com.wotagei.cam.ui.WotaColorWheel
+import com.wotagei.cam.ui.design.GlassSurface
+import com.wotagei.cam.ui.design.GlassTier
 import com.wotagei.cam.ui.design.LikeHeart
 import com.wotagei.cam.ui.design.PillChoices
 import com.wotagei.cam.ui.design.PillOption
 import com.wotagei.cam.ui.design.PillSlider
 import com.wotagei.cam.ui.design.WotaChip
 import com.wotagei.cam.ui.design.WotaColor
-import com.wotagei.cam.ui.design.WotaIconButton
+import com.wotagei.cam.ui.design.WotaGlass
+import com.wotagei.cam.ui.design.WotaHit
 import com.wotagei.cam.ui.design.WotaPillPopup
 import com.wotagei.cam.ui.design.WotaShape
+import com.wotagei.cam.ui.design.WotaStroke
 import com.wotagei.cam.ui.design.pillAnchor
-import com.wotagei.cam.ui.design.wotaCard
-import com.wotagei.cam.ui.theme.AcrylicScrim
+import com.wotagei.cam.ui.design.wotaGlass
 import com.wotagei.cam.ui.theme.MonoStyle
 import com.wotagei.cam.ui.theme.WotaAccent
 import com.wotagei.cam.ui.theme.WotaBg
@@ -205,23 +225,65 @@ private val CLIP_POPUP_MIN_WIDTH: Dp = 200.dp
 private val CLIP_POPUP_PROGRESS_WIDTH: Dp = 180.dp
 
 /**
- * 播放页圆钮尺寸沿用 30/18dp，不复用 WotaHit.iconButton(38)/iconGlyph(19)：
- * 顶栏有 7 枚圆钮，38dp 会把文件名挤成「…」（上一轮真机已踩过 M3 IconButton ≥48dp 的同一个坑）。
+ * 播放器主屏（画布 02 v2.3 / 18 / 88 / 89）几何与材质常量（可配置默认值）。
+ *
+ * 画布 1600×900 基准，1 画布 px = 1vp；窄屏由 weight/滚动适配。全部走 P0 token：
+ * 面板/顶栏/进度卡/状态卡 = glassThick，面板内控件 = glassThin（选中 accent 18% + 55% 边），
+ * 圆角只用 WotaShape（level5=12 / level6=16 / level7=24 / pill）。
  */
-private val TopBarIconSize: Dp = 30.dp
+private val TopBarHeight: Dp = 55.dp
+private val TopBarDividerHeight: Dp = 1.dp
+private val TopBarIconHit: Dp = WotaHit.min
 private val TopBarGlyphSize: Dp = 18.dp
+private val TopBarBackGlyphSize: Dp = 20.dp
+private val TopBarToggleWidth: Dp = 71.dp
+private val TopBarToggleHeight: Dp = 35.5.dp
+private val CompactTopBarHeight: Dp = 40.dp
+private val CompactTopBarGlyph: Dp = 16.dp
 
-/** 播放/暂停是底栏主操作，比其余图标位大一圈 */
-private val PlayIconSize: Dp = 36.dp
-private val PlayGlyphSize: Dp = 26.dp
+private val DockPanelWidth: Dp = 62.dp
+private val DockPanelMinHeight: Dp = 363.dp
+private val DockItemSize: Dp = 36.dp
+private val DockItemGlyph: Dp = 18.dp
+private val DockItemGap: Dp = 8.dp
+private val DockLabelGap: Dp = 4.dp
+private val DockHandleWidth: Dp = 36.dp
+private val DockHandleHeight: Dp = 71.dp
+private val DockHandleHitWidth: Dp = 48.dp
+private val DockHandleGlyph: Dp = 16.dp
+private val DockHandleAlpha: Float = 0.20f
 
-/** 浮动返回（29 §6.3）：40dp 命中盒 / 20dp 图标；透明背景 + 淡阴影，不用卡底 */
-private val FloatingBackSize: Dp = 40.dp
-private val FloatingBackGlyphSize: Dp = 20.dp
+private val ProgressCardHeight: Dp = 64.dp
+private val TransportGroupWidth: Dp = 220.dp
+private val PlayButtonSize: Dp = 64.dp
+private val PlayGlyphSize: Dp = 23.dp
+private val TransportGlyphSize: Dp = 22.dp
+private val TransportHitSize: Dp = WotaHit.min
 
-/** 「拉出」钮（29 §6.4）：dock 第一行右端的 28dp 绿圆钮 / 18dp 深色图形 */
-private val PullOutSize: Dp = 28.dp
-private val PullOutGlyphSize: Dp = 18.dp
+private val SeekBarHeight: Dp = 32.dp
+private val SeekTrackHeight: Dp = 12.dp
+private val SeekAbTickWidth: Dp = 3.dp
+private val SeekAbTickHeight: Dp = 24.dp
+private val SeekThumbSize: Dp = 18.dp
+
+private val PullOutWidth: Dp = 50.dp
+private val PullOutHeight: Dp = 26.dp
+private val PullOutGlyphSize: Dp = 10.dp
+
+/** 画布深色 glyph（P1-12：保留可配置常量，不改 token 命名）。 */
+private val PullOutGlyphColor = ComposeColor(0xFF0A1409)
+private val PlayGlyphColor = ComposeColor(0xFF120D09)
+
+private val TopBarDividerColor = ComposeColor.White.copy(alpha = 0.12f)
+
+private val PlayerTopBarTitleStyle = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+private val PlayerFpsStyle = TextStyle(fontSize = 24.sp, lineHeight = 26.sp, fontWeight = FontWeight.Normal)
+private val PlayerTimeStyle = MonoStyle.copy(fontSize = 16.sp, lineHeight = 20.sp)
+private val PlayerDockLabelStyle = TextStyle(fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
+private val PlayerCompactTitleStyle = TextStyle(fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
+private val PlayerCardTitleStyle = TextStyle(fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium)
+private val PlayerCardDetailStyle = TextStyle(fontSize = 9.sp, lineHeight = 13.sp, fontWeight = FontWeight.Normal)
+private val PlayerZoomBadgeStyle = MonoStyle.copy(fontSize = 9.sp, lineHeight = 12.sp)
 
 /** 倍速档位文案（05 文档档位定版：0.1 / 0.3 / 0.5 / 0.75 / 1.0） */
 @StringRes
@@ -465,6 +527,8 @@ fun PlayerScreen(
         WotaParams(CoroutineScope(Dispatchers.Unconfined)).also { WotaSettings.applyDefaults(prefs, it) }
     }
     val arcPersist = remember(prefs, arcParams) { ParamsPersistSession(prefs, arcParams) }
+    // 光弧修复中状态卡的副行读数（并入门槛）；写入口仍只走 params.setArcMergeDeadband
+    val arcDeadband by arcParams.arcMergeDeadband.collectAsState()
 
     val pos by engine.positionMs.collectState(0L)
     val dur by engine.durationMs.collectState(clip.durationMs)
@@ -488,6 +552,10 @@ fun PlayerScreen(
     }
 
     var controlsVisible by remember { mutableStateOf(true) }
+    // 左右 Dock 折叠态（画布 88/89）：仅页面会话态，不落盘（源码无对应 prefs key）；
+    // 默认展开，点把手切换，行程 = 面板自身宽 62。
+    var leftDockCollapsed by remember { mutableStateOf(false) }
+    var rightDockCollapsed by remember { mutableStateOf(false) }
     // 顶栏持久收起（29 §6.3）：进页读、点按写，冷启保持；chrome 四层的唯一真源是 playerChromeOf
     //（prefs 已在上方光弧段声明，直接复用同一份）
     var topBarCollapsed by remember { mutableStateOf(WotaSettings.playerTopBarCollapsed(prefs)) }
@@ -645,6 +713,7 @@ fun PlayerScreen(
     // 屏上没有 M3 Surface/Scaffold 兜底，环境色必须在根上给一次，否则裸 Text/Icon 落回黑色
     CompositionLocalProvider(LocalContentColor provides WotaText) {
         Box(Modifier.fillMaxSize().background(WotaBg)) {
+            // 视频层：fillMaxSize + RESIZE_MODE_FIT（尺寸恒定硬约束；所有控件都是覆盖层，不参与避让）
             Box(
                 Modifier
                     .fillMaxSize()
@@ -681,281 +750,285 @@ fun PlayerScreen(
                 }
             }
 
-            // 双击显隐控件是播放页最高频的一次变化，整块硬切最刺眼：顶栏从上方落、底栏从下方升，
-            // 两条 AnimatedVisibility 互不干涉，因为它们的 align 各自挂在 Box 上。
-            // 顶栏显隐 = chrome.topBar（控件可见 且 未持久收起，29 §6.3 状态矩阵唯一真源）
             val cm = LocalMotion.current
+
+            // 左纵向 Dock（画布 02/88/89）：A/B/循环/清除/循环模式；玻璃 thick r16；
+            // 面板内控件 glassThin；点把手折叠（页面会话态），行程 = 面板宽 62，动效走 LocalMotion.offset。
             AnimatedVisibility(
-                visible = chrome.topBar,
-                enter = fadeIn(cm.float) + slideInVertically(cm.offset) { -it },
-                exit = fadeOut(cm.float) + slideOutVertically(cm.offset) { -it },
-                modifier = Modifier.align(Alignment.TopStart)
+                visible = chrome.dock,
+                enter = fadeIn(cm.float),
+                exit = fadeOut(cm.float),
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout))
+                    .padding(start = 16.dp)
             ) {
-                PlayerTopBar(
-                    modifier = Modifier,
-                    clip = clip,
-                    onBack = onBack,
-                    onLike = { ops.setLike(clip, it) },
-                    onTag = { tagDialog = true },
-                    onShare = { ops.share(listOf(clip)) },
-                    onTrash = {
-                        if (clip.isTrashed) ops.restoreFromTrash(listOf(clip)) else ops.moveToTrash(listOf(clip))
-                    },
-                    onPurge = { purgeDialog = true },
-                    onCompare = { onCompare(clip) },
-                    // 收起（29 §6.3）：落盘持久，重进/冷启保持
-                    onCollapse = {
-                        topBarCollapsed = true
-                        WotaSettings.setPlayerTopBarCollapsed(prefs, true)
-                    }
-                )
+                SideDock(
+                    side = DockSide.Left,
+                    collapsed = leftDockCollapsed,
+                    onToggleCollapsed = { leftDockCollapsed = !leftDockCollapsed }
+                ) {
+                    PlayerDockLetterItem(
+                        letter = "A",
+                        letterSize = 18.sp,
+                        description = stringResource(R.string.player_ab_a),
+                        selected = ab.aMs >= 0,
+                        onClick = {
+                            Diag.i(TAG_UI, "AB callback=markA engineReleased=${engine.released} uiPositionMs=$pos uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled}")
+                            engine.markA()
+                            Diag.i(TAG_UI, "AB afterCall=markA uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled} engineA=${engine.ab.value.aMs} engineB=${engine.ab.value.bMs} engineLoop=${engine.ab.value.loopEnabled}")
+                        }
+                    )
+                    PlayerDockLetterItem(
+                        letter = "B",
+                        letterSize = 21.sp,
+                        description = stringResource(R.string.player_ab_b),
+                        selected = ab.bMs >= 0,
+                        onClick = {
+                            Diag.i(TAG_UI, "AB callback=markB engineReleased=${engine.released} uiPositionMs=$pos uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled}")
+                            if (!engine.markB()) banner = R.string.player_ab_invalid
+                            Diag.i(TAG_UI, "AB afterCall=markB uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled} engineA=${engine.ab.value.aMs} engineB=${engine.ab.value.bMs} engineLoop=${engine.ab.value.loopEnabled}")
+                        }
+                    )
+                    PlayerDockIconItem(
+                        image = Icons.Outlined.Repeat,
+                        description = stringResource(R.string.player_ab_loop),
+                        label = stringResource(R.string.player_ab_loop),
+                        selected = ab.loopEnabled,
+                        onClick = {
+                            Diag.i(TAG_UI, "AB callback=toggleLoop engineReleased=${engine.released} uiPositionMs=$pos uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled}")
+                            if (!engine.toggleAbLoop()) banner = R.string.player_ab_invalid
+                            Diag.i(TAG_UI, "AB afterCall=toggleLoop uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled} engineA=${engine.ab.value.aMs} engineB=${engine.ab.value.bMs} engineLoop=${engine.ab.value.loopEnabled}")
+                        }
+                    )
+                    PlayerDockIconItem(
+                        image = Icons.Outlined.Close,
+                        description = stringResource(R.string.player_ab_clear),
+                        label = stringResource(R.string.player_ab_clear),
+                        selected = false,
+                        onClick = {
+                            Diag.i(TAG_UI, "AB callback=clear engineReleased=${engine.released} uiPositionMs=$pos uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled}")
+                            engine.clearAb()
+                            Diag.i(TAG_UI, "AB afterCall=clear uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled} engineA=${engine.ab.value.aMs} engineB=${engine.ab.value.bMs} engineLoop=${engine.ab.value.loopEnabled}")
+                        }
+                    )
+                    // 循环模式（画布 02 标注 5：旧「单视频循环」chip + 独立 repeat 图标合并为 1 枚 Dock 项）
+                    PlayerDockIconItem(
+                        image = if (loop == LoopMode.ONE) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat,
+                        description = stringResource(R.string.player_loop_one),
+                        label = stringResource(R.string.player_loop_one),
+                        selected = loop == LoopMode.ONE,
+                        onClick = {
+                            Diag.i(TAG_UI, "loop onClick singleLoop=${loop == LoopMode.ONE} engineSingleLoop=${engine.loopModeState.value == LoopMode.ONE} uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled}")
+                            engine.loopMode = if (loop == LoopMode.ONE) LoopMode.OFF else LoopMode.ONE
+                            Diag.i(TAG_UI, "loop afterCall uiSingleLoop=${loop == LoopMode.ONE} engineSingleLoop=${engine.loopModeState.value == LoopMode.ONE} uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled} engineA=${engine.ab.value.aMs} engineB=${engine.ab.value.bMs} engineLoop=${engine.ab.value.loopEnabled}")
+                        }
+                    )
+                }
             }
 
+            // 右纵向 Dock（画布 02/88/89）：倍速/镜像/音轨（双音轨三控件）/光弧修复（实验门）/剪辑；
+            // 面板高可增长、内容超高时纵向滚动（dualAudio 时 5+3 项不溢出）。
+            AnimatedVisibility(
+                visible = chrome.dock,
+                enter = fadeIn(cm.float),
+                exit = fadeOut(cm.float),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout))
+                    .padding(end = 16.dp)
+            ) {
+                SideDock(
+                    side = DockSide.Right,
+                    collapsed = rightDockCollapsed,
+                    onToggleCollapsed = { rightDockCollapsed = !rightDockCollapsed }
+                ) {
+                    // 倍速：标签动态「倍速 1x」，选中 speed != DEFAULT；弹层锚在这颗上
+                    PlayerDockIconItem(
+                        image = Icons.Outlined.Speed,
+                        description = stringResource(R.string.player_speed_title),
+                        label = stringResource(R.string.player_speed_current, stringResource(speedLabelRes(speed))),
+                        selected = speed != PlayerSpeedTiers.DEFAULT,
+                        modifier = Modifier.pillAnchor { speedAnchor = it },
+                        onClick = { speedMenu = !speedMenu }
+                    )
+                    // 水平镜像（10-01 修订）：练习动作时照镜看，选中=accent 蓝
+                    PlayerDockIconItem(
+                        image = Icons.Outlined.Flip,
+                        description = stringResource(R.string.player_mirror),
+                        label = stringResource(R.string.player_mirror),
+                        selected = mirrored,
+                        onClick = { mirrored = !mirrored }
+                    )
+                    // 内录选轨三控件（批 4，仅双音轨片渲染）：选轨/同步/导出；
+                    // 整块仍被 dualAudio 门住（TrackToolsGuardTest 钉死），三枚锚点原串保留。
+                    if (dualAudio) {
+                        PlayerDockIconItem(
+                            image = Icons.Outlined.GraphicEq,
+                            description = stringResource(R.string.player_track_pick_title),
+                            label = stringResource(
+                                R.string.player_dock_track,
+                                stringResource(
+                                    if (selectedAudio == SelectedTrack.ENV) R.string.player_track_env else R.string.player_track_cap
+                                )
+                            ),
+                            selected = selectedAudio == SelectedTrack.CAP,
+                            modifier = Modifier.pillAnchor { trackPickAnchor = it },
+                            onClick = { trackPickMenu = !trackPickMenu }
+                        )
+                        PlayerDockIconItem(
+                            image = Icons.Outlined.Sync,
+                            description = stringResource(R.string.player_track_sync),
+                            label = stringResource(R.string.player_track_sync),
+                            selected = syncRunning,
+                            modifier = Modifier.pillAnchor { trackSyncAnchor = it },
+                            onClick = {
+                                val autoBusy = clip.uri.toString() in postStopRunning
+                                if (autoBusy) {
+                                    banner = R.string.player_track_sync_busy
+                                } else if (!syncRunning) {
+                                    syncRunning = true
+                                    scope.launch {
+                                        try {
+                                            val r = TrackSync.run(app, clip.uri)
+                                            when {
+                                                r.ok && !r.lowConfidence -> {
+                                                    syncedOffsetMs = r.offsetMs
+                                                    syncedSource = TrackSync.Source.MANUAL
+                                                    banner = R.string.player_sync_done
+                                                }
+                                                // 低置信度不硬凑数字：偏移已按录制起点落 0，讲明即可
+                                                r.ok -> {
+                                                    syncedOffsetMs = r.offsetMs
+                                                    syncedSource = TrackSync.Source.MANUAL
+                                                    banner = R.string.player_track_sync_low
+                                                }
+                                                !r.dualAudio -> banner = R.string.player_sync_no_audio
+                                                else -> banner = r.reasonRes ?: R.string.player_track_sync_failed
+                                            }
+                                        } finally {
+                                            syncRunning = false
+                                        }
+                                    }
+                                }
+                            }
+                        )
+                        PlayerDockIconItem(
+                            image = Icons.Outlined.FileDownload,
+                            description = stringResource(R.string.player_track_export),
+                            label = stringResource(R.string.player_track_export),
+                            selected = trackExport?.request?.sourceUri == sourceUri,
+                            modifier = Modifier.pillAnchor { trackExportAnchor = it },
+                            onClick = { exportMenu = ExportKind.TRACK.takeUnless { exportMenu == it } }
+                        )
+                    }
+                    // 光弧修复入口（实验门保留）：进行中亮 accent
+                    if (experimentalOn) {
+                        PlayerDockIconItem(
+                            image = Icons.Outlined.AutoFixHigh,
+                            description = stringResource(R.string.player_arc_repair),
+                            label = stringResource(R.string.player_arc_repair),
+                            selected = arcRun != null,
+                            modifier = Modifier.pillAnchor { arcAnchor = it },
+                            onClick = { arcMenu = !arcMenu }
+                        )
+                    }
+                    // 剪辑导出入口：区间 = A/B 标记；导出中亮 accent
+                    PlayerDockIconItem(
+                        image = Icons.Outlined.ContentCut,
+                        description = stringResource(R.string.player_clip),
+                        label = stringResource(R.string.player_clip),
+                        selected = clipExport?.request?.sourceUri == sourceUri,
+                        modifier = Modifier.pillAnchor { clipAnchor = it },
+                        onClick = { exportMenu = ExportKind.CLIP.takeUnless { exportMenu == it } }
+                    )
+                }
+            }
+
+            // 底部进度卡（weight + r24 glassThick）+ 右下运输组 220×64（画布 02）
             AnimatedVisibility(
                 visible = chrome.dock,
                 enter = fadeIn(cm.float) + slideInVertically(cm.offset) { it },
                 exit = fadeOut(cm.float) + slideOutVertically(cm.offset) { it },
                 modifier = Modifier.align(Alignment.BottomCenter)
             ) {
-                // 浮动 dock（29 §6.4）：系统栏/挖孔内边距留在**卡片外层**（卡片浮在导航条上方），
-                // 卡片自身圆角 + 亚克力 + 1dp 高光边；左右 12dp、底部 8dp；位置固定不可拖。
-                // 视频尺寸恒定（§6.5 硬约束）：dock 是覆盖层，不参与视频布局
-                Column(
+                Row(
                     Modifier
+                        .fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout))
-                        .padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
+                        .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // 卡片圆角：WotaShape.menu(20dp) 是**半径 token**（Dp），按 Shape 用要包一层
-                    // RoundedCornerShape——半径仍是那一个 token，别处改它这里跟着变
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(WotaShape.menu))
-                            .background(AcrylicScrim)
-                            .border(1.dp, WotaColor.outline, RoundedCornerShape(WotaShape.menu))
-                            // 与顶栏同一口径：时间读数 Text、两行之间的间隙原本不构成命中，
-                            // 点上去会穿透到画面手势区误切显隐/误启停。空 pointerInput 只改
-                            // 命中归属，栏内控件（进度条拖动、按钮、AB 胶囊）事件照旧先于容器。
-                            // 防退化点同顶栏：JVM 测不到命中穿透，真机点时间读数实证。
-                            .pointerInput(Unit) {}
-                    ) {
-                    val timeStyle = MonoStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 10.dp)
-                    ) {
-                        Text(formatDuration(pos), style = timeStyle, color = WotaText)
-                        WotaSeekBar(
-                            fraction = fraction,
-                            aFraction = aFrac,
-                            bFraction = bFrac,
-                            onDrag = { dragFrac = it },
-                            onDragEnd = { frac ->
-                                engine.seekTo((frac * duration).toLong())
-                                dragFrac = null
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(formatDuration(duration), style = timeStyle, color = WotaTextDim)
-                        // 「拉出」钮（29 §6.4）：只在顶栏收起时渲染；整页唯一绿色元素——
-                        // 用户看到"没见过的颜色"会主动点一下，从而学会用拉出钮召回顶栏
-                        //（可发现性设计，不靠文案不靠动画）。绿实底 + 深色图形保证对比
-                        if (chrome.pullOut) {
-                            Box(
-                                Modifier
-                                    .padding(start = 6.dp)
-                                    .size(PullOutSize)
-                                    .clip(WotaShape.pill)
-                                    .background(WotaColor.pullOut)
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null
-                                    ) {
-                                        topBarCollapsed = false
-                                        WotaSettings.setPlayerTopBarCollapsed(prefs, false)
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Outlined.KeyboardArrowDown,
-                                    contentDescription = stringResource(R.string.player_top_bar_expand),
-                                    tint = WotaColor.bg,
-                                    modifier = Modifier.size(PullOutGlyphSize)
-                                )
-                            }
+                    ProgressCard(
+                        modifier = Modifier.weight(1f).height(ProgressCardHeight),
+                        pos = pos,
+                        duration = duration,
+                        fraction = fraction,
+                        aFrac = aFrac,
+                        bFrac = bFrac,
+                        chrome = chrome,
+                        onDrag = { dragFrac = it },
+                        onDragEnd = { frac ->
+                            engine.seekTo((frac * duration).toLong())
+                            dragFrac = null
+                        },
+                        onPullOut = {
+                            topBarCollapsed = false
+                            WotaSettings.setPlayerTopBarCollapsed(prefs, false)
                         }
-                    }
+                    )
+                    TransportGroup(
+                        modifier = Modifier.width(TransportGroupWidth).height(ProgressCardHeight),
+                        playing = playing,
+                        onStepBack = { engine.stepFrame(false) },
+                        onPlayPause = { engine.softPause(playing) },
+                        onStepFwd = { engine.stepFrame(true) }
+                    )
+                }
+            }
 
-                    // 一行装下全部控件（用户 2026-09-28：三行太吃画面）。倍速钉在最右，
-                    // 左边那组在窄屏上横向可滚，不会因为并排而被裁掉
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState())
-                        ) {
-                            BarIconSlot(Icons.Outlined.SkipPrevious, stringResource(R.string.player_step_back)) {
-                                engine.stepFrame(false)
-                            }
-                            BarIconSlot(
-                                image = if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                                description = stringResource(R.string.player_play_pause),
-                                accent = true,
-                                size = PlayIconSize,
-                                glyph = PlayGlyphSize
-                            ) { engine.softPause(playing) }
-                            BarIconSlot(Icons.Outlined.SkipNext, stringResource(R.string.player_step_fwd)) {
-                                engine.stepFrame(true)
-                            }
-                            Text(
-                                stringResource(fpsStepLabelRes(fps), fps),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = WotaTextDim,
-                                maxLines = 1,
-                                modifier = Modifier.padding(start = 2.dp)
-                            )
-                            AbRow(
-                                ab = ab,
-                                onA = {
-                                    Diag.i(TAG_UI, "AB callback=markA engineReleased=${engine.released} uiPositionMs=$pos uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled}")
-                                    engine.markA()
-                                    Diag.i(TAG_UI, "AB afterCall=markA uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled} engineA=${engine.ab.value.aMs} engineB=${engine.ab.value.bMs} engineLoop=${engine.ab.value.loopEnabled}")
-                                },
-                                onB = {
-                                    Diag.i(TAG_UI, "AB callback=markB engineReleased=${engine.released} uiPositionMs=$pos uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled}")
-                                    if (!engine.markB()) banner = R.string.player_ab_invalid
-                                    Diag.i(TAG_UI, "AB afterCall=markB uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled} engineA=${engine.ab.value.aMs} engineB=${engine.ab.value.bMs} engineLoop=${engine.ab.value.loopEnabled}")
-                                },
-                                onLoop = {
-                                    Diag.i(TAG_UI, "AB callback=toggleLoop engineReleased=${engine.released} uiPositionMs=$pos uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled}")
-                                    if (!engine.toggleAbLoop()) banner = R.string.player_ab_invalid
-                                    Diag.i(TAG_UI, "AB afterCall=toggleLoop uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled} engineA=${engine.ab.value.aMs} engineB=${engine.ab.value.bMs} engineLoop=${engine.ab.value.loopEnabled}")
-                                },
-                                onClear = {
-                                    Diag.i(TAG_UI, "AB callback=clear engineReleased=${engine.released} uiPositionMs=$pos uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled}")
-                                    engine.clearAb()
-                                    Diag.i(TAG_UI, "AB afterCall=clear uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled} engineA=${engine.ab.value.aMs} engineB=${engine.ab.value.bMs} engineLoop=${engine.ab.value.loopEnabled}")
-                                }
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            WotaChip(
-                                label = stringResource(R.string.player_loop_one),
-                                selected = loop == LoopMode.ONE,
-                                onClick = {
-                                    Diag.i(TAG_UI, "loop onClick singleLoop=${loop == LoopMode.ONE} engineSingleLoop=${engine.loopModeState.value == LoopMode.ONE} uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled}")
-                                    engine.loopMode = if (loop == LoopMode.ONE) LoopMode.OFF else LoopMode.ONE
-                                    Diag.i(TAG_UI, "loop afterCall uiSingleLoop=${loop == LoopMode.ONE} engineSingleLoop=${engine.loopModeState.value == LoopMode.ONE} uiA=${ab.aMs} uiB=${ab.bMs} uiLoop=${ab.loopEnabled} engineA=${engine.ab.value.aMs} engineB=${engine.ab.value.bMs} engineLoop=${engine.ab.value.loopEnabled}")
-                                }
-                            )
-                            // 环形箭头区分「整片循环 / 单曲循环」，chip 只有文案表达不了这个差别
-                            Icon(
-                                if (loop == LoopMode.ONE) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat,
-                                contentDescription = stringResource(R.string.player_loop_one),
-                                tint = if (loop == LoopMode.ONE) WotaColor.accent else WotaTextDim,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            // 水平镜像（10-01 修订）：练习动作时照镜看，选中=accent 蓝底白线
-                            BarIconSlot(
-                                Icons.Outlined.Flip,
-                                stringResource(R.string.player_mirror),
-                                accent = mirrored
-                            ) { mirrored = !mirrored }
-                            // 光弧修复入口（用户需求第 7 项）：默认关闭、绝不自动跑；点开才在弹层里
-                            // 二选一（GPU/CPU）起后台任务。进行中亮 accent，给一个"在忙"的静态记号，
-                            // 与顶栏收藏/删除的选中语义同一套（不是小字色，不受 accent 对比度约束）。
-                            // BarIconSlot 不收 modifier，套一层 Box 只为挂 pillAnchor 量锚点。
-                            if (experimentalOn) {
-                                Box(Modifier.pillAnchor { arcAnchor = it }) {
-                                    BarIconSlot(
-                                        Icons.Outlined.AutoFixHigh,
-                                        stringResource(R.string.player_arc_repair),
-                                        accent = arcRun != null
-                                    ) { arcMenu = !arcMenu }
-                                }
-                            }
-                            // 掐头去尾导出入口（2026-10-04 方向 3）：区间=A/B 标记。导出中亮 accent，
-                            // 与光弧的"在忙"记号同一套语义；面板只承担确认与进度，设点仍走 A/B
-                            Box(Modifier.pillAnchor { clipAnchor = it }) {
-                                BarIconSlot(
-                                    Icons.Outlined.ContentCut,
-                                    stringResource(R.string.player_clip),
-                                    accent = clipExport?.request?.sourceUri == sourceUri
-                                ) { exportMenu = ExportKind.CLIP.takeUnless { exportMenu == it } }
-                            }
-                            // 内录选轨三控件（批 4，仅双音轨片渲染）：chip 选轨就近弹窗、同步跑
-                            // TrackSync、导出就近弹窗。同步中/导出中亮 accent（"在忙"记号同前语义）
-                            if (dualAudio) {
-                                WotaChip(
-                                    label = stringResource(
-                                        if (selectedAudio == SelectedTrack.ENV) R.string.player_track_env else R.string.player_track_cap
-                                    ),
-                                    selected = selectedAudio == SelectedTrack.CAP,
-                                    modifier = Modifier.pillAnchor { trackPickAnchor = it },
-                                    onClick = { trackPickMenu = !trackPickMenu }
-                                )
-                                Box(Modifier.pillAnchor { trackSyncAnchor = it }) {
-                                    BarIconSlot(
-                                        Icons.Outlined.Sync,
-                                        stringResource(R.string.player_track_sync),
-                                        accent = syncRunning
-                                    ) {
-                                        val autoBusy = clip.uri.toString() in postStopRunning
-                                        if (autoBusy) {
-                                            banner = R.string.player_track_sync_busy
-                                        } else if (!syncRunning) {
-                                            syncRunning = true
-                                            scope.launch {
-                                                try {
-                                                    val r = TrackSync.run(app, clip.uri)
-                                                    when {
-                                                        r.ok && !r.lowConfidence -> {
-                                                            syncedOffsetMs = r.offsetMs
-                                                            syncedSource = TrackSync.Source.MANUAL
-                                                            banner = R.string.player_sync_done
-                                                        }
-                                                        // 低置信度不硬凑数字：偏移已按录制起点落 0，讲明即可
-                                                        r.ok -> {
-                                                            syncedOffsetMs = r.offsetMs
-                                                            syncedSource = TrackSync.Source.MANUAL
-                                                            banner = R.string.player_track_sync_low
-                                                        }
-                                                        !r.dualAudio -> banner = R.string.player_sync_no_audio
-                                                        else -> banner = r.reasonRes ?: R.string.player_track_sync_failed
-                                                    }
-                                                } finally {
-                                                    syncRunning = false
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                Box(Modifier.pillAnchor { trackExportAnchor = it }) {
-                                    BarIconSlot(
-                                        Icons.Outlined.FileDownload,
-                                        stringResource(R.string.player_track_export),
-                                        accent = trackExport?.request?.sourceUri == sourceUri
-                                    ) { exportMenu = ExportKind.TRACK.takeUnless { exportMenu == it } }
-                                }
-                            }
+            // 顶栏（画布 02：55+1 分隔线、glassThick、返回/标题/fps/裸图标组）+ 顶栏显隐触发胶囊。
+            // 顶栏显隐 = chrome.topBar（控件可见 且 未持久收起，29 §6.3 状态矩阵唯一真源）。
+            AnimatedVisibility(
+                visible = chrome.topBar,
+                enter = fadeIn(cm.float) + slideInVertically(cm.offset) { -it },
+                exit = fadeOut(cm.float) + slideOutVertically(cm.offset) { -it },
+                modifier = Modifier.align(Alignment.TopStart)
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    PlayerTopBar(
+                        modifier = Modifier,
+                        clip = clip,
+                        fps = fps,
+                        onBack = onBack,
+                        onLike = { ops.setLike(clip, it) },
+                        onTag = { tagDialog = true },
+                        onShare = { ops.share(listOf(clip)) },
+                        onTrash = {
+                            if (clip.isTrashed) ops.restoreFromTrash(listOf(clip)) else ops.moveToTrash(listOf(clip))
+                        },
+                        onPurge = { purgeDialog = true },
+                        onCompare = { onCompare(clip) },
+                        // 收起（29 §6.3）：落盘持久，重进/冷启保持
+                        onCollapse = {
+                            topBarCollapsed = true
+                            WotaSettings.setPlayerTopBarCollapsed(prefs, true)
                         }
-                        // 倍速永远在最右：它是这一行里唯一带弹层的入口，弹窗就锚在这颗上面
-                        WotaChip(
-                            label = stringResource(R.string.player_speed_current, stringResource(speedLabelRes(speed))),
-                            selected = speed != PlayerSpeedTiers.DEFAULT,
-                            modifier = Modifier.pillAnchor { rect -> speedAnchor = rect },
-                            onClick = { speedMenu = !speedMenu }
+                    )
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        TopBarToggleCapsule(
+                            onClick = {
+                                topBarCollapsed = true
+                                WotaSettings.setPlayerTopBarCollapsed(prefs, true)
+                            }
                         )
-                    }
                     }
                 }
             }
 
-            // 浮动返回（29 §6.3）：完整顶栏不可见时恒在（收起 / 控件隐藏共用同一枚，不再分两种外观）
-            // ——它是退出播放页的唯一常驻出口。透明背景（不用 WotaIconButton 的卡底），40dp 命中盒 /
-            // 20dp 图标 + 淡阴影，让它在亮画面上也可辨。顶部区域被它让出的部分仍是画面手势区。
+            // 顶栏收起 / 控件隐藏：紧凑返回+标题条（画布 18，r12 glassThick）；
+            // chrome.floatingBack 恒在（退出播放页的唯一常驻出口）。
             AnimatedVisibility(
                 visible = chrome.floatingBack,
                 enter = fadeIn(cm.float),
@@ -964,28 +1037,11 @@ fun PlayerScreen(
                     .align(Alignment.TopStart)
                     .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
             ) {
-                Box(
-                    Modifier
-                        .padding(6.dp)
-                        .size(FloatingBackSize)
-                        .clip(WotaShape.pill)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = onBack
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = stringResource(R.string.gallery_desc_back),
-                        // 淡阴影替代卡底：亮画面上可辨，又不挡画面（29 §6.3 已确认允许）
-                        tint = WotaText,
-                        modifier = Modifier
-                            .size(FloatingBackGlyphSize)
-                            .shadow(3.dp, WotaShape.pill, clip = false)
-                    )
-                }
+                CompactPlayerTopBar(
+                    clipName = clip.name,
+                    onBack = onBack,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+                )
             }
 
             if (controlsVisible && speedMenu) {
@@ -1134,7 +1190,8 @@ fun PlayerScreen(
                 )
             }
 
-            // 反馈条从底边浮起再淡出；文案钉在快照上，否则退场那帧会闪成空条
+            // 状态卡片区（画布 18）：反馈条 / 光弧修复中 / 剪辑导出中 / 选轨导出中，自下而上堆叠，
+            // 位于底部控件之上（不遮中心画面）。文案钉在快照上，否则退场那帧会闪成空条。
             val msg = when {
                 banner != null -> stringResource(checkNotNull(banner))
                 exportNotice != null -> {
@@ -1158,64 +1215,71 @@ fun PlayerScreen(
             }
             var msgSnapshot by remember { mutableStateOf("") }
             if (msg != null) msgSnapshot = msg
-            AnimatedVisibility(
-                visible = msg != null,
-                enter = fadeIn(cm.float) + slideInVertically(cm.offset) { it },
-                exit = fadeOut(cm.float) + slideOutVertically(cm.offset) { it },
-                modifier = Modifier.align(Alignment.BottomCenter)
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 84.dp)
+                    .padding(horizontal = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(
-                    Modifier
-                        .padding(bottom = 120.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(WotaSurface)
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                ) { Text(msgSnapshot, style = MaterialTheme.typography.bodyMedium) }
+                AnimatedVisibility(
+                    visible = msg != null,
+                    enter = fadeIn(cm.float) + slideInVertically(cm.offset) { it },
+                    exit = fadeOut(cm.float) + slideOutVertically(cm.offset) { it }
+                ) {
+                    PlayerBannerCard(
+                        text = msgSnapshot,
+                        isError = banner == R.string.player_error
+                    )
+                }
+                // 光弧修复中（画布 18 3.4）：进度条 + 副行 + 取消本次修复
+                if (arcRun != null) {
+                    ArcRepairProgressCard(
+                        run = arcRun,
+                        mergeMode = arcMergeMode,
+                        deadband = arcDeadband,
+                        onCancel = { arcRun?.let { arcHost.cancel(it.request) } }
+                    )
+                }
+                // 剪辑/选轨导出进行中（画布 18 3.3）：升级为状态卡，保留原函数名与调用形态
+                if (clipExport != null) {
+                    ExportProgressLine(
+                        task = clipExport,
+                        currentSourceUri = sourceUri,
+                        modifier = Modifier.fillMaxWidth(),
+                        onOpen = { exportMenu = ExportKind.CLIP },
+                        onCancel = { clipExport?.request?.let(exportHost::cancel) }
+                    )
+                }
+                if (trackExport != null) {
+                    ExportProgressLine(
+                        task = trackExport,
+                        currentSourceUri = sourceUri,
+                        modifier = Modifier.fillMaxWidth()
+                            .pillAnchor { trackProgressAnchor = it },
+                        onOpen = { exportMenu = ExportKind.TRACK },
+                        onCancel = { trackExport?.request?.let(exportHost::cancel) }
+                    )
+                }
             }
-            // 后台修复进行中的轻量反馈：一行等宽小字，不占控件栏、不挡画面、与控制栏显隐无关。
-            // 位置压在反馈条上方（banner 走 120dp），两条同时在位时不会互相盖住。
-            // 进度与"取消中"都取自宿主那一轮（本片身份）；别的片在跑时不往本片画进度。
-            if (arcRun != null) {
-                Text(
-                    text = if (arcRun.cancelling) stringResource(R.string.player_arc_cancelling)
-                    else stringResource(R.string.player_arc_running, (arcRun.progress * 100f).toInt()),
-                    style = MonoStyle,
-                    color = WotaText,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 168.dp)
-                )
-            }
-            // 剪辑/选轨导出进行中的轻量反馈（2026-11-10 用户报障：进度只在弹层里、连百分比都
-            // 没有，弹层一关就像无响应）：一行等宽小字常驻，与光弧修复同族。三条同时在位时
-            // 各自错行（banner 120 → 光弧 168 → 剪辑 208 → 选轨 248），互不盖住。
-            if (clipExport != null) {
-                ExportProgressLine(
-                    task = clipExport,
-                    currentSourceUri = sourceUri,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 208.dp),
-                    onOpen = { exportMenu = ExportKind.CLIP }
-                )
-            }
-            if (trackExport != null) {
-                ExportProgressLine(
-                    task = trackExport,
-                    currentSourceUri = sourceUri,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 248.dp)
-                        .pillAnchor { trackProgressAnchor = it },
-                    onOpen = { exportMenu = ExportKind.TRACK }
-                )
-            }
-            // 偏离 1x 即显示：缩小也是合法观感（下限 0.1x），缩着却没倍率读数等于盲调
+            // 偏离 1x 即显示（画布 02 缩放徽标：wotaGlass thin r8；源码条件保留）：缩小也是合法观感（下限 0.1x）
             if (zoom.floatValue > 1.01f || zoom.floatValue < 0.99f) {
                 Text(
-                    text = stringResource(R.string.player_zoom, zoom.floatValue),
-                    style = MonoStyle,
-                    color = WotaTextDim,
-                    modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout)).padding(top = 56.dp)
+                    text = stringResource(R.string.player_zoom_badge, zoom.floatValue),
+                    style = PlayerZoomBadgeStyle,
+                    color = WotaColor.textHi,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
+                        .padding(top = 60.dp)
+                        .wotaGlass(tier = WotaGlass.thin, shape = RoundedCornerShape(WotaShape.level4))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
                 )
             }
         }
     }
-
     if (tagDialog) MediaTagDialog(clip = clip, ops = ops, onDismiss = { tagDialog = false })
 
     if (purgeDialog) {
@@ -1244,8 +1308,9 @@ fun PlayerScreen(
 }
 
 /**
- * AB 段循环四按钮：A / B / 循环 / 清除（激活蓝底白字，accent 见 Tokens —— ）。
- * 四个动作散排时读作 4 个独立控件，套一层卡片让它们成一个控件组。
+ * AB 段循环四按钮（CompareScreen 复用）：A / B / 循环 / 清除。
+ * 2026-12-21 收敛到 P0 [WotaChip]（glassThin；选中 accent 18% 底 + accent 55% 边 + 白字），
+ * 保留四个 onClick 语义与 player_ab_* 文案；播放页主屏不再用它（改用左 Dock 项）。
  */
 @Composable
 internal fun AbRow(
@@ -1257,110 +1322,650 @@ internal fun AbRow(
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(1.dp),
-        modifier = Modifier
-            .wotaCard(WotaShape.medium)
-            .padding(horizontal = 3.dp, vertical = 1.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        AbPill("A", stringResource(R.string.player_ab_a), ab.aMs >= 0) {
-            Diag.i(TAG_UI, "AB onClick=markA active=${ab.aMs >= 0}")
-            onA()
-        }
-        AbPill("B", stringResource(R.string.player_ab_b), ab.bMs >= 0) {
-            Diag.i(TAG_UI, "AB onClick=markB active=${ab.bMs >= 0}")
-            onB()
-        }
-        AbPill("LOOP", stringResource(R.string.player_ab_loop), ab.loopEnabled) {
-            Diag.i(TAG_UI, "AB onClick=toggleLoop active=${ab.loopEnabled}")
-            onLoop()
-        }
-        AbPill("CLEAR", stringResource(R.string.player_ab_clear), false) {
-            Diag.i(TAG_UI, "AB onClick=clear active=false")
-            onClear()
+        WotaChip(
+            label = stringResource(R.string.player_ab_a),
+            selected = ab.aMs >= 0,
+            onClick = {
+                Diag.i(TAG_UI, "AB onClick=markA active=${ab.aMs >= 0}")
+                onA()
+            }
+        )
+        WotaChip(
+            label = stringResource(R.string.player_ab_b),
+            selected = ab.bMs >= 0,
+            onClick = {
+                Diag.i(TAG_UI, "AB onClick=markB active=${ab.bMs >= 0}")
+                onB()
+            }
+        )
+        WotaChip(
+            label = stringResource(R.string.player_ab_loop),
+            selected = ab.loopEnabled,
+            onClick = {
+                Diag.i(TAG_UI, "AB onClick=toggleLoop active=${ab.loopEnabled}")
+                onLoop()
+            }
+        )
+        WotaChip(
+            label = stringResource(R.string.player_ab_clear),
+            selected = false,
+            onClick = {
+                Diag.i(TAG_UI, "AB onClick=clear active=false")
+                onClear()
+            }
+        )
+    }
+}
+
+// region 画布 02 / 18 / 88 / 89 播放器主屏组件
+
+private enum class DockSide { Left, Right }
+
+/**
+ * 左右纵向 Dock（画布 02/88/89）：面板 62×363 r16 glassThick + 内缘把手 36×71 r18 brand20%。
+ *
+ * - 折叠行程 = 面板自身宽 62（左面板向左、右面板向右），把手贴面板内缘随面板同步位移，
+ *   折叠后把手仍留在屏内（≥36×71 可点，命中带放宽到 48 宽）；
+ * - 展开/收起同一曲线，动效只走 [LocalMotion] 的 offset 槽（§9 v2.3：LIQUID spring 0.42/0.80、
+ *   FLUENT 415ms WotaEasing、PLAIN 120ms Linear、reduced 0），不写死旧 0.42/0.88/0.52s；
+ * - 折叠态只存页面会话（remember），不落盘。
+ */
+@Composable
+private fun SideDock(
+    side: DockSide,
+    collapsed: Boolean,
+    onToggleCollapsed: () -> Unit,
+    panelContent: @Composable ColumnScope.() -> Unit
+) {
+    val motion = LocalMotion.current
+    val density = LocalDensity.current
+    val travelPx = with(density) { DockPanelWidth.roundToPx() }
+    val targetX = when {
+        !collapsed -> 0
+        side == DockSide.Left -> -travelPx
+        else -> travelPx
+    }
+    val slide = remember { Animatable(IntOffset.Zero, IntOffset.VectorConverter) }
+    LaunchedEffect(targetX) {
+        if (slide.value.x != targetX) slide.animateTo(IntOffset(targetX, 0), motion.offset)
+    }
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxHeight()
+            .graphicsLayer { translationX = slide.value.x.toFloat() },
+        contentAlignment = Alignment.Center
+    ) {
+        val panelMaxHeight = maxHeight
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (side == DockSide.Right) {
+                DockHandle(side = side, collapsed = collapsed, onToggle = onToggleCollapsed)
+            }
+            DockPanel(maxPanelHeight = panelMaxHeight, content = panelContent)
+            if (side == DockSide.Left) {
+                DockHandle(side = side, collapsed = collapsed, onToggle = onToggleCollapsed)
+            }
         }
     }
 }
 
+/** Dock 面板：glassThick r16；高度下限 363、可随内容增长，超过可用高度时纵向滚动。 */
+@Composable
+private fun DockPanel(
+    maxPanelHeight: Dp,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val minPanelHeight = minOf(DockPanelMinHeight, maxPanelHeight)
+    GlassSurface(
+        modifier = Modifier
+            .width(DockPanelWidth)
+            .heightIn(min = minPanelHeight, max = maxPanelHeight)
+            .pointerInput(Unit) {},
+        tier = WotaGlass.thick,
+        corner = WotaShape.level6,
+        tint = WotaColor.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = minPanelHeight)
+                .padding(vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(DockItemGap, Alignment.CenterVertically)
+        ) {
+            content()
+        }
+    }
+}
+
+/** 折叠把手：36×71 r18 brand 20% + 16×16 白 92%；贴面板内缘；点按切换，无长按/双击第二语义。 */
+@Composable
+private fun DockHandle(side: DockSide, collapsed: Boolean, onToggle: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(width = DockHandleHitWidth, height = DockHandleHeight)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onToggle
+            ),
+        contentAlignment = if (side == DockSide.Left) Alignment.CenterStart else Alignment.CenterEnd
+    ) {
+        Box(
+            Modifier
+                .size(width = DockHandleWidth, height = DockHandleHeight)
+                .clip(WotaShape.pill)
+                .background(WotaColor.brand.copy(alpha = DockHandleAlpha)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = when {
+                    side == DockSide.Left && collapsed -> Icons.Outlined.ChevronRight
+                    side == DockSide.Left -> Icons.Outlined.ChevronLeft
+                    collapsed -> Icons.Outlined.ChevronLeft
+                    else -> Icons.Outlined.ChevronRight
+                },
+                contentDescription = stringResource(
+                    if (collapsed) R.string.player_dock_expand else R.string.player_dock_collapse
+                ),
+                tint = ComposeColor.White.copy(alpha = 0.92f),
+                modifier = Modifier.size(DockHandleGlyph)
+            )
+        }
+    }
+}
+
+/** Dock 项：圆 36（glassThin；选中 accent 18% 底 + accent 55% 边）+ 可选 10sp 标签；整元素间距 8。 */
+@Composable
+private fun PlayerDockItem(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    selected: Boolean = false,
+    borderAlpha: Float = WotaGlass.BORDER_ALPHA,
+    glyph: @Composable () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .widthIn(min = WotaHit.min)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(DockLabelGap)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(DockItemSize)
+                .wotaGlass(
+                    tier = WotaGlass.thin,
+                    shape = CircleShape,
+                    tint = if (selected) WotaColor.accent else WotaColor.surface,
+                    tintAlpha = if (selected) 0.18f else null,
+                    borderColor = if (selected) WotaColor.accent else ComposeColor.White,
+                    borderAlpha = if (selected) 0.55f else borderAlpha
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            glyph()
+        }
+        if (label != null) {
+            Text(
+                text = label,
+                style = PlayerDockLabelStyle,
+                color = WotaColor.textMid,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = DockPanelWidth)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerDockIconItem(
+    image: ImageVector,
+    description: String,
+    label: String?,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    borderAlpha: Float = WotaGlass.BORDER_ALPHA
+) {
+    PlayerDockItem(
+        onClick = onClick,
+        modifier = modifier,
+        label = label,
+        selected = selected,
+        borderAlpha = borderAlpha
+    ) {
+        Icon(
+            imageVector = image,
+            contentDescription = description,
+            tint = if (selected) WotaColor.accent else ComposeColor.White.copy(alpha = 0.92f),
+            modifier = Modifier.size(DockItemGlyph)
+        )
+    }
+}
+
+@Composable
+private fun PlayerDockLetterItem(
+    letter: String,
+    letterSize: TextUnit,
+    description: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    PlayerDockItem(
+        onClick = onClick,
+        modifier = modifier,
+        label = null,
+        selected = selected,
+        borderAlpha = 0.30f
+    ) {
+        Text(
+            text = letter,
+            style = TextStyle(fontSize = letterSize, lineHeight = letterSize, fontWeight = FontWeight.Medium),
+            color = if (selected) WotaColor.accent else WotaColor.textHi,
+            modifier = Modifier.semantics { contentDescription = description }
+        )
+    }
+}
+
+/** 顶栏显隐触发胶囊（画布 02）：顶栏下缘正中 71×35.5、brand 20%、18×18 白 92% chevron。 */
+@Composable
+private fun TopBarToggleCapsule(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(width = TopBarToggleWidth, height = WotaHit.min)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Box(
+            Modifier
+                .size(width = TopBarToggleWidth, height = TopBarToggleHeight)
+                .clip(
+                    RoundedCornerShape(
+                        topStart = 0.dp,
+                        topEnd = 0.dp,
+                        bottomEnd = WotaShape.level7,
+                        bottomStart = WotaShape.level7
+                    )
+                )
+                .background(WotaColor.brand.copy(alpha = 0.20f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Outlined.KeyboardArrowUp,
+                contentDescription = stringResource(R.string.player_top_bar_collapse),
+                tint = ComposeColor.White.copy(alpha = 0.92f),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+/** 顶栏收起后的紧凑返回+标题条（画布 18）：40 高 r12 glassThick，‹ 16dp + 标题 10sp。 */
+@Composable
+private fun CompactPlayerTopBar(
+    clipName: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    GlassSurface(
+        modifier = modifier.height(CompactTopBarHeight),
+        tier = WotaGlass.thick,
+        corner = WotaShape.level5,
+        tint = WotaColor.surface
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize().pointerInput(Unit) {},
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(width = WotaHit.min, height = CompactTopBarHeight)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onBack
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Outlined.ArrowBack,
+                    contentDescription = stringResource(R.string.gallery_desc_back),
+                    tint = WotaColor.textHi,
+                    modifier = Modifier.size(CompactTopBarGlyph)
+                )
+            }
+            Text(
+                text = clipName,
+                style = PlayerCompactTitleStyle,
+                color = WotaColor.textHi,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(start = 2.dp, end = 12.dp)
+            )
+        }
+    }
+}
+
+/** 顶栏裸图标钮（画布 02）：48dp 命中盒 + 18dp 裸 glyph（选中 accent，危险/专色走 tint）。 */
+@Composable
+private fun PlayerTopBarIcon(
+    image: ImageVector,
+    description: String,
+    onClick: () -> Unit,
+    tint: ComposeColor = WotaColor.textHi,
+    glyph: Dp = TopBarGlyphSize,
+    selected: Boolean = false
+) {
+    Box(
+        modifier = Modifier
+            .size(TopBarIconHit)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = image,
+            contentDescription = description,
+            tint = if (selected) WotaColor.accent else tint,
+            modifier = Modifier.size(glyph)
+        )
+    }
+}
+
+/** 底部进度卡（画布 02）：1206×64 r24 glassThick；时间 16sp、轨道 12dp、A/B 蓝标、蓝 thumb。 */
+@Composable
+private fun ProgressCard(
+    modifier: Modifier = Modifier,
+    pos: Long,
+    duration: Long,
+    fraction: Float,
+    aFrac: Float?,
+    bFrac: Float?,
+    chrome: PlayerChrome,
+    onDrag: (Float) -> Unit,
+    onDragEnd: (Float) -> Unit,
+    onPullOut: () -> Unit
+) {
+    GlassSurface(
+        modifier = modifier,
+        tier = WotaGlass.thick,
+        corner = WotaShape.level7,
+        tint = WotaColor.surface
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 13.dp).pointerInput(Unit) {},
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(formatDuration(pos), style = PlayerTimeStyle, color = WotaColor.textHi, maxLines = 1)
+            WotaSeekBar(
+                fraction = fraction,
+                aFraction = aFrac,
+                bFraction = bFrac,
+                onDrag = onDrag,
+                onDragEnd = onDragEnd,
+                modifier = Modifier.weight(1f).padding(horizontal = 10.dp)
+            )
+            Text(formatDuration(duration), style = PlayerTimeStyle, color = WotaColor.textMid, maxLines = 1)
+            // 「拉出」钮（画布 18）：只在顶栏收起时渲染；整页唯一绿色元素 = confirm #64BB5C 实底 pill
+            // + 深色 ▾；点按展开顶栏并落盘（行为不变）。
+            if (chrome.pullOut) {
+                PullOutButton(onClick = onPullOut)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PullOutButton(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .padding(start = 4.dp)
+            .size(width = WotaHit.min, height = WotaHit.min)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            Modifier
+                .size(width = PullOutWidth, height = PullOutHeight)
+                .clip(WotaShape.pill)
+                .background(WotaColor.confirm),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Outlined.KeyboardArrowDown,
+                contentDescription = stringResource(R.string.player_top_bar_expand),
+                tint = PullOutGlyphColor,
+                modifier = Modifier.size(PullOutGlyphSize)
+            )
+        }
+    }
+}
+
+/** 右下运输组（画布 02）：帧后退 / 64 蓝圆播放暂停（深色 glyph）/ 帧步进；命中 ≥48。 */
+@Composable
+private fun TransportGroup(
+    modifier: Modifier = Modifier,
+    playing: Boolean,
+    onStepBack: () -> Unit,
+    onPlayPause: () -> Unit,
+    onStepFwd: () -> Unit
+) {
+    Row(
+        modifier = modifier.pointerInput(Unit) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        TransportButton(Icons.Outlined.SkipPrevious, stringResource(R.string.player_step_back), onStepBack)
+        PlayPauseButton(playing = playing, onClick = onPlayPause)
+        TransportButton(Icons.Outlined.SkipNext, stringResource(R.string.player_step_fwd), onStepFwd)
+    }
+}
+
+@Composable
+private fun TransportButton(
+    image: ImageVector,
+    description: String,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(TransportHitSize)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = image,
+            contentDescription = description,
+            tint = ComposeColor.White.copy(alpha = 0.92f),
+            modifier = Modifier.size(TransportGlyphSize)
+        )
+    }
+}
+
+@Composable
+private fun PlayPauseButton(playing: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(PlayButtonSize)
+            .clip(CircleShape)
+            .background(WotaColor.brand)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+            contentDescription = stringResource(R.string.player_play_pause),
+            tint = PlayGlyphColor,
+            modifier = Modifier.size(PlayGlyphSize)
+        )
+    }
+}
+
 /**
- * 组内迷你胶囊沿用自绘：WotaChip 的 12/6dp 内边距 ×4 枚会把底栏第二行撑溢出（窄屏真机量过），
- * 这里只借它的配色语义（选中 accentSurface 实底 + onAccent 字——labelMedium 白字小字的承载面，
- * 白字对 #007DFF(accent) 只有 3.91:1 不过 AA 正文，对 #0A59F7 5.55:1 过）。
+ * 画布 18 状态卡（r16 glass）：标题 + 可选进度条（4vp，accent/layer）+ 可选副行 + 可选取消 pill。
+ * 失败态：warning 45% 边 + 10dp 红点（不新增「重试」行为）。
  */
 @Composable
-private fun AbPill(diagLabel: String, label: String, active: Boolean, onClick: () -> Unit) {
-    Text(
-        text = label,
-        // 正文不写死字号，字号一律由 MaterialTheme.typography 给
-        style = MaterialTheme.typography.labelMedium,
-        color = if (active) WotaColor.onAccent else WotaColor.textMid,
-        maxLines = 1,
-        // 底色用带 Shape 的 background 而不是 clip+background：clip 在 clickable 外侧会把命中区
-        // 裁成跑道形，四角端帽弧外全是死区——胶囊只有 ~20dp 宽时按可见位置/a11y 中心点按会落进
-        // 死区（2026-10-28 真机实证：A 打点「点不动」即此，B 只是"A 没打上"的级联误报）。
-        modifier = Modifier
-            .background(if (active) WotaColor.accentSurface else ComposeColor.Transparent, WotaShape.pill)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 7.dp, vertical = 3.dp)
-            // 只追加在既有点击/内边距之后：不改原命中与布局层级，只读取本节点最终布局窗口矩形。
-            .onGloballyPositioned { coords ->
-                val window = coords.positionInWindow()
-                val bounds = coords.boundsInWindow()
-                Diag.i(TAG_UI, "AB hitDiag label=$diagLabel layoutSize=${coords.size.width}x${coords.size.height} layoutLeft=${window.x} layoutTop=${window.y} layoutRight=${window.x + coords.size.width} layoutBottom=${window.y + coords.size.height} windowLeft=${bounds.left} windowTop=${bounds.top} windowRight=${bounds.right} windowBottom=${bounds.bottom}")
+private fun PlayerStateCard(
+    title: String,
+    modifier: Modifier = Modifier,
+    progress: Float? = null,
+    detail: String? = null,
+    error: Boolean = false,
+    cancelling: Boolean = false,
+    cancelLabel: String? = null,
+    onCancel: (() -> Unit)? = null,
+    tier: GlassTier = WotaGlass.thick
+) {
+    val shape = RoundedCornerShape(WotaShape.level6)
+    Column(
+        modifier = modifier
+            .wotaGlass(
+                tier = tier,
+                shape = shape,
+                tint = WotaColor.surface,
+                borderColor = if (error) WotaColor.warning else ComposeColor.White,
+                borderAlpha = if (error) 0.45f else WotaGlass.BORDER_ALPHA
+            )
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .pointerInput(Unit) {},
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (error) {
+                Box(Modifier.size(10.dp).background(WotaColor.warning, CircleShape))
             }
-            // 只读观察 Initial/Final 两趟消费状态，不 consume、不判定命中、不改事件；clickable 仍是唯一手势处理者。
-            .pointerInput(diagLabel) {
-                awaitEachGesture {
-                    val down = awaitPointerEvent(PointerEventPass.Initial)
-                    val downChange = down.changes.firstOrNull { it.pressed } ?: return@awaitEachGesture
-                    Diag.i(TAG_UI, "AB pointer label=$diagLabel pass=Initial type=down localX=${downChange.position.x} localY=${downChange.position.y} consumed=${downChange.isConsumed}")
-                    var upLogged = false
-                    while (!upLogged) {
-                        val event = awaitPointerEvent(PointerEventPass.Final)
-                        event.changes.forEach { change ->
-                            if (change.pressed || upLogged) return@forEach
-                            Diag.i(TAG_UI, "AB pointer label=$diagLabel pass=Final type=up localX=${change.position.x} localY=${change.position.y} consumed=${change.isConsumed}")
-                            upLogged = true
-                        }
-                    }
+            Text(
+                text = title,
+                style = PlayerCardTitleStyle,
+                color = WotaColor.textHi,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (cancelLabel != null && onCancel != null) {
+                Box(
+                    Modifier
+                        .heightIn(min = 26.dp)
+                        .clip(WotaShape.pill)
+                        .background(ComposeColor.White.copy(alpha = 0.06f))
+                        .border(WotaStroke.hairline, ComposeColor.White.copy(alpha = 0.16f), WotaShape.pill)
+                        .clickable(
+                            enabled = !cancelling,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { onCancel?.invoke() }
+                        )
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(cancelLabel, style = PlayerCardDetailStyle, color = WotaColor.textHi, maxLines = 1)
                 }
             }
+        }
+        if (progress != null) {
+            LinearProgressIndicator(
+                progress = { progress.coerceIn(0f, 1f) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(WotaShape.level1)),
+                color = WotaColor.accent,
+                trackColor = WotaColor.layer
+            )
+        }
+        if (detail != null) {
+            Text(
+                text = detail,
+                style = PlayerCardDetailStyle,
+                color = WotaColor.textMid,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerBannerCard(text: String, isError: Boolean) {
+    PlayerStateCard(
+        title = text,
+        modifier = Modifier.widthIn(max = 420.dp),
+        error = isError,
+        tier = WotaGlass.regular
     )
 }
 
-/**
- * 顶栏/底栏图标位：直接复用录制页那枚 [WotaIconButton]（hudScrim 圆卡 + 高光边 + 按压缩放）。
- * 尺寸仍要显式压到 30dp：M3 1.1.2 的 IconButton 会把布局撑到 ≥48dp（minimumInteractiveComponentSize
- * 不受父约束上限压缩），七枚就把文件名挤成「…」。
- */
+/** 画布 18 3.4 光弧修复中状态卡：进度条 + 副行（目标帧率/取亮方式/并入门槛）+ 取消本次修复。 */
 @Composable
-private fun BarIconSlot(
-    image: ImageVector,
-    description: String,
-    accent: Boolean = false,
-    tint: ComposeColor? = null,
-    size: Dp = TopBarIconSize,
-    glyph: Dp = TopBarGlyphSize,
-    onClick: () -> Unit
+private fun ArcRepairProgressCard(
+    run: ArcRepairRun,
+    mergeMode: ArcMergeMode,
+    deadband: Int,
+    onCancel: () -> Unit
 ) {
-    if (tint == null) {
-        WotaIconButton(
-            image = image,
-            description = description,
-            onClick = onClick,
-            selected = accent,
-            size = size,
-            glyph = glyph
-        )
+    val title = if (run.cancelling) {
+        stringResource(R.string.player_arc_cancelling)
     } else {
-        // WotaIconButton 的选中态只有 accent，收藏红/彻底删除红这类专色沿用同一枚底自己画
-        Box(
-            Modifier.size(size).wotaCard(CircleShape).clickable(onClick = onClick),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(image, contentDescription = description, tint = tint, modifier = Modifier.size(glyph))
-        }
+        stringResource(R.string.player_arc_running, (run.progress * 100f).toInt()) + " · " +
+            stringResource(if (run.request.useGpu) R.string.player_arc_gpu else R.string.player_arc_cpu)
     }
+    val detail = stringResource(
+        R.string.player_arc_card_detail,
+        stringResource(R.string.player_arc_fps, run.request.dstFps),
+        stringResource(
+            if (mergeMode == ArcMergeMode.SELECT) R.string.player_arc_merge_select else R.string.player_arc_merge_max
+        ),
+        stringResource(R.string.player_arc_deadband),
+        deadband
+    )
+    PlayerStateCard(
+        title = title,
+        modifier = Modifier.fillMaxWidth(),
+        progress = run.progress,
+        detail = detail,
+        cancelling = run.cancelling,
+        cancelLabel = if (run.cancelling) null else stringResource(R.string.player_arc_cancel),
+        onCancel = if (run.cancelling) null else onCancel,
+        tier = WotaGlass.thick
+    )
 }
+
+// endregion
 
 /**
  * 倍速选择弹窗：底栏窄，五档收进来。
@@ -1986,8 +2591,21 @@ private fun ExportProgressContent(task: ExportTask, onCancel: () -> Unit) {
     }
 }
 
+/**
+ * 剪辑/选轨导出进行中的常驻状态卡（画布 18 3.3）：标题（百分比/取消中）+ 4vp 进度条 + 副行 + 取消。
+ *
+ * 2026-12-21 起从一行等宽小字升级为玻璃状态卡；函数名/调用形态保留（ExportProgressGuardTest 钉着
+ * `if (clipExport != null) { ExportProgressLine(task = clipExport,` 与三个字符串锚点）。
+ * 卡片整块可点开对应弹层；取消走新增的可选参数，不改变导出逻辑。
+ */
 @Composable
-private fun ExportProgressLine(task: ExportTask, currentSourceUri: String, modifier: Modifier, onOpen: () -> Unit) {
+private fun ExportProgressLine(
+    task: ExportTask,
+    currentSourceUri: String,
+    modifier: Modifier = Modifier,
+    onOpen: () -> Unit,
+    onCancel: (() -> Unit)? = null
+) {
     val label = if (task.cancelling) {
         stringResource(R.string.player_clip_cancelling)
     } else {
@@ -1996,15 +2614,29 @@ private fun ExportProgressLine(task: ExportTask, currentSourceUri: String, modif
             (task.progress * 100f).toInt()
         )
     }
-    Text(
-        text = if (task.request.sourceUri == currentSourceUri) label else stringResource(
-            R.string.player_export_other_source, task.request.sourceName, label
-        ),
-        style = MonoStyle,
-        color = WotaText,
-        modifier = modifier.widthIn(max = 320.dp).clickable(onClick = onOpen),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
+    val title = if (task.request.sourceUri == currentSourceUri) label else stringResource(
+        R.string.player_export_other_source, task.request.sourceName, label
+    )
+    val detail = when (val d = task.request.details) {
+        is ExportDetails.Clip -> stringResource(
+            R.string.player_clip_keep,
+            formatDuration((d.bMs - d.aMs).coerceAtLeast(0L)),
+            formatDuration(d.durationMs)
+        )
+        is ExportDetails.Track -> stringResource(
+            R.string.player_track_export_track,
+            stringResource(if (d.selected == SelectedTrack.ENV) R.string.player_track_env else R.string.player_track_cap)
+        )
+    }
+    PlayerStateCard(
+        title = title,
+        modifier = modifier.clickable(onClick = onOpen),
+        progress = task.progress,
+        detail = detail,
+        cancelling = task.cancelling,
+        cancelLabel = if (task.cancelling) null else stringResource(R.string.cancel),
+        onCancel = if (task.cancelling) null else onCancel,
+        tier = WotaGlass.thick
     )
 }
 
@@ -2243,10 +2875,16 @@ private fun ArcRepairPopup(
     }
 }
 
+/**
+ * 播放器顶栏（画布 02）：55+1 分隔线、glassThick 玻璃底、底 1vp 白 12% 分隔线。
+ * 返回 20 图标 / 48dp 命中、标题 13sp、fps 24sp、右上裸图标组（收藏心/对比/删除/分享/标签），
+ * 源码既有 restore/purge/collapse 功能追加在最右同规格裸图标（不删功能）。
+ */
 @Composable
 private fun PlayerTopBar(
     modifier: Modifier = Modifier,
     clip: VideoClip,
+    fps: Float,
     onBack: () -> Unit,
     /** 收藏切换（2026-10-30）：传目标值而不是"取反"——红心动画要把状态与效果绑在同一次点击上 */
     onLike: (Boolean) -> Unit,
@@ -2257,62 +2895,98 @@ private fun PlayerTopBar(
     onCompare: () -> Unit,
     onCollapse: () -> Unit
 ) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .background(AcrylicScrim)
-            .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
-            // 29 §6.2-2：保留 statusBars ∪ displayCutout 内边距（状态栏隐藏后 inset 自然归 0，
-            // 顶栏贴到顶；下滑临时呼出时随之下移），纵向内边距 2dp → 1dp
-            .padding(horizontal = 2.dp, vertical = 1.dp)
-            // 控件条容器必须自己是命中目标：这一行原本只有 background（不构成命中），
-            // 文件名 Text 与四周内边距这些"裸区"的点按会穿透到底下的画面手势区，
-            // 被判成画面单击（误切控件显隐）甚至两下凑成双击（误启停）。空 pointerInput
-            // 让整条顶栏进入命中路径，底下画面收不到这些点；栏内按钮自带点击链，
-            // 事件在 Main pass 先于容器分发，不受影响。
-            // 防退化点：删掉这行不会有任何 JVM 测试变红——兄弟节点穿透属 Compose
-            // 命中测试路径，JVM 单测桩测不到，只能真机点按文件名空当实证（显隐不得切换）。
-            .pointerInput(Unit) {},
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // 顶栏 7 枚圆钮压到 30dp：M3 IconButton 强制 ≥48dp，七个就把文件名挤成「…」
-        BarIconSlot(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.gallery_desc_back), onClick = onBack)
-        Text(
-            clip.name,
-            style = MaterialTheme.typography.titleMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(horizontal = 2.dp)
-        )
-        BarIconSlot(Icons.AutoMirrored.Outlined.CompareArrows, stringResource(R.string.gallery_menu_compare), onClick = onCompare)
-        // 收藏红心（2026-10-30 用户需求）：Bencho "Like" 的红心动画（绽放环 + 七对彩点 +
-        // 红心弹出，无数字滚动）。图标已经分状态、标签也必须跟着分——原来恒报「已收藏」，
-        // 未收藏的成片读屏也说成已收藏。
-        LikeHeart(
-            liked = clip.liked,
-            onToggle = onLike,
-            contentDescription = stringResource(
-                if (clip.liked) R.string.gallery_desc_liked else R.string.gallery_desc_unliked
-            )
-        )
-        BarIconSlot(Icons.Outlined.Tune, stringResource(R.string.gallery_menu_tags), onClick = onTag)
-        BarIconSlot(Icons.Outlined.Share, stringResource(R.string.gallery_menu_share), onClick = onShare)
-        if (clip.isTrashed) {
-            BarIconSlot(Icons.Outlined.Restore, stringResource(R.string.gallery_menu_restore), onClick = onTrash)
-        } else {
-            BarIconSlot(Icons.Outlined.Delete, stringResource(R.string.gallery_menu_trash), onClick = onTrash)
+    Column(modifier.fillMaxWidth()) {
+        GlassSurface(
+            modifier = Modifier.fillMaxWidth(),
+            tier = WotaGlass.thick,
+            corner = 0.dp,
+            tint = WotaColor.surface
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    // 29 §6.2-2：保留 statusBars ∪ displayCutout 内边距（状态栏隐藏后 inset 自然归 0，
+                    // 顶栏贴到顶；下滑临时呼出时随之下移）
+                    .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
+                    .height(TopBarHeight)
+                    .padding(horizontal = 4.dp)
+                    // 控件条容器必须自己是命中目标：文件名 Text 与四周空当这些"裸区"的点按不能穿透到
+                    // 底下画面手势区（误切显隐/误启停）。空 pointerInput 只改命中归属，栏内按钮照旧先收事件。
+                    .pointerInput(Unit) {},
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PlayerTopBarIcon(
+                    image = Icons.AutoMirrored.Outlined.ArrowBack,
+                    description = stringResource(R.string.gallery_desc_back),
+                    glyph = TopBarBackGlyphSize,
+                    onClick = onBack
+                )
+                Text(
+                    clip.name,
+                    style = PlayerTopBarTitleStyle,
+                    color = WotaColor.textHi,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
+                )
+                // fps 读数（画布 02 x=1182 24sp 白）：fpsStepLabelRes 原口径不动
+                Text(
+                    stringResource(fpsStepLabelRes(fps), fps),
+                    style = PlayerFpsStyle,
+                    color = WotaColor.textHi,
+                    maxLines = 1,
+                    modifier = Modifier.padding(end = 8.dp)
+                )
+                // 收藏红心（2026-10-30 用户需求）：Bencho "Like" 的红心动画（绽放环 + 七对彩点 +
+                // 红心弹出，无数字滚动）。图标已经分状态、标签也必须跟着分——原来恒报「已收藏」，
+                // 未收藏的成片读屏也说成已收藏。LikeHeart 自带 48dp 命中盒。
+                LikeHeart(
+                    liked = clip.liked,
+                    onToggle = onLike,
+                    contentDescription = stringResource(
+                        if (clip.liked) R.string.gallery_desc_liked else R.string.gallery_desc_unliked
+                    )
+                )
+                PlayerTopBarIcon(
+                    Icons.AutoMirrored.Outlined.CompareArrows,
+                    stringResource(R.string.gallery_menu_compare),
+                    onClick = onCompare
+                )
+                if (clip.isTrashed) {
+                    PlayerTopBarIcon(
+                        Icons.Outlined.Restore,
+                        stringResource(R.string.gallery_menu_restore),
+                        onClick = onTrash
+                    )
+                } else {
+                    PlayerTopBarIcon(
+                        Icons.Outlined.Delete,
+                        stringResource(R.string.gallery_menu_trash),
+                        onClick = onTrash
+                    )
+                }
+                PlayerTopBarIcon(Icons.Outlined.Share, stringResource(R.string.gallery_menu_share), onClick = onShare)
+                PlayerTopBarIcon(Icons.Outlined.Tune, stringResource(R.string.gallery_menu_tags), onClick = onTag)
+                // 彻底删除（危险专色 WotaRec）与收起顶栏（KeyboardArrowUp）按同款裸图标追加在最右
+                PlayerTopBarIcon(
+                    Icons.Outlined.DeleteForever,
+                    stringResource(R.string.gallery_menu_purge),
+                    tint = WotaRec,
+                    onClick = onPurge
+                )
+                PlayerTopBarIcon(
+                    Icons.Outlined.KeyboardArrowUp,
+                    stringResource(R.string.player_top_bar_collapse),
+                    onClick = onCollapse
+                )
+            }
         }
-        BarIconSlot(
-            Icons.Outlined.DeleteForever,
-            stringResource(R.string.gallery_menu_purge),
-            tint = WotaRec,
-            onClick = onPurge
-        )
-        // 第 8 枚（29 §6.3）：收起顶栏。放最右端不动 weight(1f) 的文件名布局，窄屏由 ellipsis 兜底
-        BarIconSlot(
-            Icons.Outlined.KeyboardArrowUp,
-            stringResource(R.string.player_top_bar_collapse),
-            onClick = onCollapse
+        // 底 1vp 白 12% 分隔线（画布 02：顶栏 55 + 1）
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(TopBarDividerHeight)
+                .background(TopBarDividerColor)
         )
     }
 }
@@ -2397,12 +3071,11 @@ internal fun Modifier.pinchZoom(
 
 /**
  * 进度条：唯一可拖动 seek 的入口，轨道上画 A/B 标记。
- * 拖动中本地值覆盖轮询值，松手才 seek。
+ * 拖动中本地值覆盖轮询值，松手才 seek。签名/回调保持不变（CompareScreen 复用）。
  *
- * 样式来源=用户 2026-10-01 视觉规格：已播放 [WotaColor.sliderFill]（白）、未播放轨道
- * [WotaColor.sliderRest]（#333）、thumb 是直径 6px@2x 的白色微小圆点、拖拽时圆点放大——
- * 放大走 if 跳变，颜色/尺寸动画被 MotionHygieneTest 守卫拦，不做动画。
- * 规格里「thumb 散发微光」一条不做：本工程设计纪律禁投影/发光（见 Tokens.kt 头注）。
+ * 2026-12-21 画布 02 新进度卡视觉：轨道 12dp 圆角 [WotaColor.sliderRest]（#333）、已播放白
+ * [WotaColor.sliderFill]、A/B 蓝竖线 3×24 [WotaColor.accent]、thumb 18dp 蓝圆（拖动时放大 2dp）——
+ * 颜色/尺寸一律 if 跳变，不做颜色/尺寸动画（MotionHygieneTest 守卫）。
  */
 @Composable
 fun WotaSeekBar(
@@ -2418,7 +3091,7 @@ fun WotaSeekBar(
     Box(
         modifier
             .fillMaxWidth()
-            .height(24.dp)
+            .height(SeekBarHeight)
             .pointerInput(enabled) {
                 awaitEachGesture {
                     if (!enabled) return@awaitEachGesture
@@ -2440,21 +3113,31 @@ fun WotaSeekBar(
             },
         contentAlignment = Alignment.Center
     ) {
-        Canvas(Modifier.fillMaxWidth().height(20.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(SeekBarHeight)) {
             val cy = size.height / 2f
             val w = size.width
             val f = fraction.coerceIn(0f, 1f)
-            val tick = 7.dp.toPx()
-            drawLine(WotaColor.sliderRest, Offset(0f, cy), Offset(w, cy), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
-            drawLine(WotaColor.sliderFill, Offset(0f, cy), Offset(w * f, cy), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+            val trackW = SeekTrackHeight.toPx()
+            val capInset = (trackW / 2f).coerceAtMost(w / 2f)
+            val startX = capInset
+            val endX = (w - capInset).coerceAtLeast(startX)
+            drawLine(WotaColor.sliderRest, Offset(startX, cy), Offset(endX, cy), strokeWidth = trackW, cap = StrokeCap.Round)
+            if (f > 0f) {
+                val fillX = (w * f).coerceIn(startX, endX)
+                drawLine(WotaColor.sliderFill, Offset(startX, cy), Offset(fillX, cy), strokeWidth = trackW, cap = StrokeCap.Round)
+            }
+            val tickHalf = SeekAbTickHeight.toPx() / 2f
+            val tickW = SeekAbTickWidth.toPx()
             aFraction?.let {
-                drawLine(WotaColor.textMid, Offset(w * it, cy - tick), Offset(w * it, cy + tick), strokeWidth = 2.dp.toPx())
+                val x = (w * it.coerceIn(0f, 1f)).coerceIn(0f, w)
+                drawLine(WotaColor.accent, Offset(x, cy - tickHalf), Offset(x, cy + tickHalf), strokeWidth = tickW, cap = StrokeCap.Round)
             }
             bFraction?.let {
-                drawLine(WotaColor.textMid, Offset(w * it, cy - tick), Offset(w * it, cy + tick), strokeWidth = 2.dp.toPx())
+                val x = (w * it.coerceIn(0f, 1f)).coerceIn(0f, w)
+                drawLine(WotaColor.accent, Offset(x, cy - tickHalf), Offset(x, cy + tickHalf), strokeWidth = tickW, cap = StrokeCap.Round)
             }
-            // 微光规格按工程禁投影纪律不做，2026-10-01
-            drawCircle(WotaColor.sliderFill, radius = (if (dragging) 5.dp else 3.dp).toPx(), center = Offset(w * f, cy))
+            val thumbR = ((SeekThumbSize / 2) + if (dragging) 1.dp else 0.dp).toPx()
+            drawCircle(WotaColor.accent, radius = thumbR, center = Offset(w * f, cy))
         }
     }
 }

@@ -13,6 +13,11 @@
     <string name="player_zoom">%1$.1fx 缩放</string>
     <string name="player_zoom_badge">x%1$.2f</string>
     <string name="player_error">播放失败，文件可能已损坏或格式不支持</string>
+    <!-- 画布 02/88/89 折叠 Dock 与 18 状态卡（2026-12-21 P1 新增值，不改既有资源名） -->
+    <string name="player_dock_expand">展开控件面板</string>
+    <string name="player_dock_collapse">收起控件面板</string>
+    <string name="player_dock_track">音轨 %1$s</string>
+    <string name="player_arc_card_detail">目标 %1$s · %2$s · %3$s %4$d</string>
 
     <!-- 光弧修复（用户需求第 7 项 v2 抽帧+补弧口径：可选按钮，绝不自动；先选目标帧率，GPU/CPU 二选一） -->
     <string name="player_arc_repair">光弧修复</string>

@@ -13,7 +13,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -32,6 +31,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -66,7 +66,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
@@ -103,17 +102,17 @@ import com.wotagei.cam.ui.dialog.BottomPanel
 import com.wotagei.cam.ui.dialog.MediaAccessDialog
 import com.wotagei.cam.ui.design.WotaChip
 import com.wotagei.cam.ui.design.WotaColor
+import com.wotagei.cam.ui.design.WotaGlass
 import com.wotagei.cam.ui.design.WotaIconButton
 import com.wotagei.cam.ui.design.WotaPillPopup
 import com.wotagei.cam.ui.design.WotaShape
-import com.wotagei.cam.ui.design.WotaStroke
 import com.wotagei.cam.ui.design.pillAnchor
 import com.wotagei.cam.ui.design.wotaCard
+import com.wotagei.cam.ui.design.wotaGlass
 import com.wotagei.cam.ui.theme.MonoStyle
 import com.wotagei.cam.ui.theme.WotaAccent
 import com.wotagei.cam.ui.theme.WotaBg
 import com.wotagei.cam.ui.theme.WotaDivider
-import com.wotagei.cam.ui.theme.WotaSurface
 import com.wotagei.cam.ui.theme.WotaText
 import com.wotagei.cam.ui.theme.WotaTextDim
 import kotlinx.coroutines.Job
@@ -862,7 +861,7 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                                 size = BarIconSize,
                                 glyph = BarGlyphSize
                             )
-                            ComparePill(
+                            WotaChip(
                                 label = stringResource(if (manual) R.string.compare_mode_manual else R.string.compare_mode_auto),
                                 selected = manual,
                                 onClick = { manual = !manual }
@@ -873,12 +872,12 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            ComparePill(
+                            WotaChip(
                                 label = stringResource(R.string.compare_side_a),
                                 selected = audioSide == Side.LEFT,
                                 onClick = { audioSide = Side.LEFT }
                             )
-                            ComparePill(
+                            WotaChip(
                                 label = stringResource(R.string.compare_side_b),
                                 selected = audioSide == Side.RIGHT,
                                 onClick = {
@@ -890,7 +889,7 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                             // 门与行为门同源（audioSideDual）——两处各写一份判据会「UI 能选、点了没效果」。
                             // 文案复用既有资源（任务 3 独占 strings.xml，不新增文案）
                             if (audioSideDual) {
-                                ComparePill(
+                                WotaChip(
                                     label = stringResource(
                                         if (audioTrack == AudioTrackKind.ENV) R.string.player_track_env else R.string.player_track_cap
                                     ),
@@ -900,7 +899,7 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                                     }
                                 )
                             }
-                            ComparePill(
+                            WotaChip(
                                 label = stringResource(R.string.compare_sync),
                                 selected = syncing,
                                 onClick = {
@@ -908,7 +907,7 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                                     if (clip == null) banner = R.string.compare_need_right else runAudioSync(clip)
                                 }
                             )
-                            ComparePill(
+                            WotaChip(
                                 label = stringResource(R.string.compare_history),
                                 selected = historyOpen,
                                 onClick = { historyOpen = !historyOpen }
@@ -959,8 +958,9 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                             Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
-                                // WotaShape.card 是 Dp 件位值（24dp）不是 Shape，wotaCard 要 Shape 就地包
-                                .wotaCard(RoundedCornerShape(WotaShape.card))
+                                // WotaShape.card 是 Dp 件位值（24dp）不是 Shape，就地包 RoundedCornerShape；
+                                // 2026-12-21 换肤：手动双进度卡走 wotaGlass(thin) 玻璃卡（容器内控件同材质族）
+                                .wotaGlass(tier = WotaGlass.thin, shape = RoundedCornerShape(WotaShape.card))
                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                                 // 有衬底的卡片必须自己是命中目标：「左片/右片」标签 Text 与卡片内边距
                                 // 原本不构成命中，点上去会穿透到画面层被当成单击（误切控制层显隐），
@@ -1103,7 +1103,7 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                             )
                             // 全程循环（时间线开关，r02）：开=T≥Tmax 双轨统一回绕 Tmin；关=末帧停驻，
                             // ENDED 后点播放重播。语义与单页循环钮同族，A/B 段循环仍归 AbRow 那颗「循环」
-                            ComparePill(
+                            WotaChip(
                                 label = stringResource(R.string.compare_loop_full),
                                 selected = timelineLoop,
                                 onClick = { timelineLoop = !timelineLoop }
@@ -1114,7 +1114,7 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                                 modifier = Modifier.pillAnchor { rect -> speedAnchor = rect },
                                 onClick = { speedMenu = !speedMenu }
                             )
-                            ComparePill(
+                            WotaChip(
                                 label = stringResource(R.string.compare_mirror),
                                 selected = mirror != 0,
                                 modifier = Modifier.pillAnchor { rect -> mirrorAnchor = rect },
@@ -1123,7 +1123,7 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                             // 对着左片练（2026-10-04 方向 4）：左路参考视频 primeWith 记下后压栈
                             // 录制页——录制页自动切分屏、右半屏循环播放这条左片，录完自动弹回来
                             // 把新片填进右槽（桥见 ComparePractice）
-                            ComparePill(
+                            WotaChip(
                                 label = stringResource(R.string.compare_practice),
                                 selected = false,
                                 onClick = {
@@ -1186,6 +1186,8 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                 banner = null
             }
         }
+        // 18 号状态卡样式：失败（播放失败/选片失败）走 warning 45% 边 + 红点，其余走中性玻璃卡
+        val isErrorBanner = msg == R.string.player_error || msg == R.string.compare_pick_failed
         androidx.compose.animation.AnimatedVisibility(
             visible = msg != null,
             enter = androidx.compose.animation.fadeIn(mtn.float) +
@@ -1194,13 +1196,25 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                 androidx.compose.animation.slideOutVertically(mtn.offset) { it },
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
-            Box(
+            Row(
                 Modifier
                     .padding(bottom = 120.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(WotaSurface)
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            ) { Text(stringResource(snapshot.intValue), style = MaterialTheme.typography.bodyMedium, color = WotaText) }
+                    .wotaGlass(
+                        tier = WotaGlass.regular,
+                        shape = RoundedCornerShape(WotaShape.level6),
+                        tint = WotaColor.surface,
+                        borderColor = if (isErrorBanner) WotaColor.warning else Color.White,
+                        borderAlpha = if (isErrorBanner) 0.45f else WotaGlass.BORDER_ALPHA
+                    )
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (isErrorBanner) {
+                    Box(Modifier.size(10.dp).background(WotaColor.warning, CircleShape))
+                }
+                Text(stringResource(snapshot.intValue), style = MaterialTheme.typography.bodyMedium, color = WotaText)
+            }
         }
         if (syncing) {
             Box(Modifier.fillMaxSize().background(WotaColor.scrim), contentAlignment = Alignment.Center) {
@@ -1458,39 +1472,9 @@ private fun MirrorPopup(
 }
 
 /**
- * 仿 HarmonyOS 6/7 / iOS 26 的**浮层胶囊芯片**（参考图 Side A/Side B/同步 那一枚）：
- * 未选中=半透黑衬底（`WotaColor.scrim` 令牌）+ 浅字，选中=accentSurface 实底 + onAccent 字
- * （labelMedium 白字小字的承载面，白字对 #007DFF(accent) 只有 3.91:1 不过 AA 正文，
- * 对 #0A59F7 5.55:1 过——见 WotaColor.accentSurface 注），
- * 细高光描边收边。颜色**即时切换**（#81 第 1 条禁动画颜色）。
- * 不直接用 WotaChip 的原因：它的未选中态是透明底，浮在亮画面上读不出来——
- * 参考图的未选中片自带深色胶囊底，这就是那层衬底。
+ * 底部「当前 / 右偏移 / 总时长」读数的悬浮胶囊：等宽字压在任意画面上都要有衬底，否则亮场读不出（#36 同族）。
+ * 2026-12-21 全界面改造：从 wotaCard 实底收敛为 wotaGlass(thin) 悬浮玻璃胶囊。10-01 起读数与控件同处一行。
  */
-@Composable
-private fun ComparePill(
-    label: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier
-            .clip(WotaShape.pill)
-            .background(if (selected) WotaColor.accentSurface else WotaColor.scrim)
-            .border(WotaStroke.hairline, WotaColor.acrylicBorder, WotaShape.pill)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (selected) WotaColor.onAccent else WotaColor.textHi,
-            maxLines = 1
-        )
-    }
-}
-
-/** 底部「当前 / 右偏移 / 总时长」读数的半透胶囊：等宽字压在任意画面上都要有衬底，否则亮场读不出（#36 同族）。10-01 起这三个读数与控件同处一行 */
 @Composable
 private fun TimePill(text: String, modifier: Modifier = Modifier) {
     Text(
@@ -1499,12 +1483,12 @@ private fun TimePill(text: String, modifier: Modifier = Modifier) {
         color = WotaColor.textHi,
         maxLines = 1,
         modifier = modifier
-            .wotaCard(WotaShape.pill)
+            .wotaGlass(tier = WotaGlass.thin, shape = WotaShape.pill)
             .padding(horizontal = 8.dp, vertical = 2.dp)
     )
 }
 
-/** 每片缩放倍率角标（参考图左上角 x1.2088724 那枚）：1x 附近不组合；缩小（下限 0.1x）同样显示 */
+/** 每片缩放倍率角标（参考图左上角 x1.2088724 那枚）：1x 附近不组合；缩小（下限 0.1x）同样显示。wotaGlass(thin) 胶囊。 */
 @Composable
 private fun ZoomBadge(zoom: Float, modifier: Modifier = Modifier) {
     if (zoom in 0.99f..1.01f) return
@@ -1514,7 +1498,7 @@ private fun ZoomBadge(zoom: Float, modifier: Modifier = Modifier) {
         color = WotaColor.textHi,
         maxLines = 1,
         modifier = modifier
-            .wotaCard(WotaShape.pill)
+            .wotaGlass(tier = WotaGlass.thin, shape = WotaShape.pill)
             .padding(horizontal = 8.dp, vertical = 3.dp)
     )
 }
