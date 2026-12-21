@@ -1172,7 +1172,7 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
             MediaAccessDialog(state = state, onDismiss = { accessPrompt = null })
         }
 
-        // 同步结果反馈条：从底边浮起、3.2s 后淡出。文案钉在快照上，
+        // 同步结果反馈条：从底边浮起、2.6s 后淡出（§6 Toast 停留 2600ms，与相机/相册/播放器对齐）。文案钉在快照上，
         // 否则退场动画那一帧 banner 已置空，条子会先变成空的再滑走
         val msg = banner
         val mtn = com.wotagei.cam.ui.anim.LocalMotion.current
@@ -1182,7 +1182,7 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
         if (msg != null) snapshot.intValue = msg
         LaunchedEffect(msg) {
             if (msg != null) {
-                kotlinx.coroutines.delay(3200)
+                kotlinx.coroutines.delay(2600)
                 banner = null
             }
         }

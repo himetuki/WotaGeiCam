@@ -310,8 +310,11 @@ object WotaStroke {
 
 /** 动效时长：FLUENT 档收尾 415ms（设计 v2.3，float/offset/durationMs 共用）；enter/interact/exit 为三档一致项 */
 object WotaMotion {
-    /** 按压反馈不跟着放长：按下必须即时，只有状态变化的收尾按用户定的 415ms 走 */
-    const val PRESS_MS = 120
+    /**
+     * 按压反馈不跟着放长：v2.3 起 press 槽位固定 [INTERACT_MS]（240ms），液态档走 press spring
+     * （0.20/0.90，由 MotionSpec 消费）；此常量保留为兼容引用，值不再使用旧 120ms。
+     */
+    const val PRESS_MS = 240
 
     /** FLUENT 档收尾时长：设计 v2.3（2026-12-21）定稿 415ms，float / offset / durationMs 共用 */
     const val COMMIT_MS = 415

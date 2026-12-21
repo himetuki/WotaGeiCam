@@ -164,7 +164,8 @@ private fun LiquidGestureSwitch(
     }
 
     val swell by animateFloatAsState(
-        if (gesture.pressing && interactive) SwellPressed else 1f,
+        // 减少动效（hardSnap）下按压形变停用（§9.1/§9.9）：目标保持 1f，不再落到 1.035 造成瞬时膨胀
+        if (gesture.pressing && interactive && !hardSnap) SwellPressed else 1f,
         motion.press
     )
 
