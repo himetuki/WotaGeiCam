@@ -2889,7 +2889,9 @@ fun CameraScreen(
         // 画幅胶囊下方读数（24 R3 钉子 3）：无背景 + 半透明灰 + 红描边，仅 GPU 显示。
         // 锚点用 SIZE 胶囊布局期回报的窗口矩形（与 pillAnchorReport 同一坐标系），不改 HUD 布局/不占格；
         // DIRECT 无独立预览分辨率参数、分屏态锚点不随 graphicsLayer 变换回报，两态都不显示。
-        if (renderMode == RenderMode.GPU && !splitOn) {
+        // 画布 64/65：曲线浮层打开时隐藏这组 HUD 辅助读数，避免「预览：原片」亮红字
+        // 压在曲线面板顶边被切；关闭即恢复（不改预览/浮层 scrim/锚点逻辑）。
+        if (renderMode == RenderMode.GPU && !splitOn && sheet != Sheet.CURVE) {
             // 画布 05 §1.1：顶栏左块为「SIZE 行 + STORAGE 行」两行；预览档读数必须挂在
             // 整个顶栏左块（两行的最下缘）之下，否则「预览：原片」会压住存储读数行（WIKO 实测）。
             val rawSizeAnchor = pillAnchors[PillKey.SIZE]
