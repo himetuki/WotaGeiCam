@@ -377,6 +377,8 @@
     <string name="cam_marker_add">加一条站位线</string>
     <string name="cam_marker_remove">减一条站位线</string>
     <string name="marker_color_yellow">黄色</string>
+    <!-- 画布 27 选色面板标题（站位线颜色）；仅新增画布明确标题，不改既有色名资源 -->
+    <string name="marker_color_panel_title">站位线颜色</string>
     <string name="marker_color_cyan">青色</string>
     <string name="marker_color_magenta">品红</string>
     <string name="marker_color_green">绿色</string>

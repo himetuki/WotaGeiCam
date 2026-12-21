@@ -69,11 +69,13 @@ import androidx.compose.material.icons.outlined.ViewWeek
 import androidx.compose.material.icons.outlined.Splitscreen
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -2392,8 +2394,10 @@ fun CameraScreen(
                             onDismissRequest = { markerColorPop = false },
                             properties = PopupProperties(focusable = true)
                         ) {
-                            // 选色格同样按实测可用宽折行（Y55）：上限套在卡片外，含 padding
-                            // 一起算，右缘不会越 Dock；宽窗仍是单行六色，窄窗折成两行。
+                            // 画布 27：284×196 面板（r20/wotaCard；填充#1a1a1a+白10%边），
+                            // 标题 11sp Bold 白 + 分隔线 + 6 色 24dp 两行三列 + 选中 36dp 白环 + 9sp 标签。
+                            // 外层 FlowRow/宽度上限锚点保留（右 Dock 保留区同源）；内层宽度 268+16=284，
+                            // 窄窗由外层 widthIn(max=markerPopupMaxWidth) 收缩并让 FlowRow 自然折行。
                             FlowRow(
                                 Modifier
                                     .widthIn(max = markerPopupMaxWidth)
@@ -2405,28 +2409,76 @@ fun CameraScreen(
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(WotaSpace.s)
                             ) {
-                                MarkerLineColor.ALL.forEach { c ->
-                                    val selected = c == markerColor
-                                    Box(
-                                        Modifier
-                                            .size(24.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(c.argb.toULong() shl 32))
-                                            .let {
-                                                if (selected) it.border(
-                                                    2.dp, WotaColor.textHi, CircleShape
-                                                ) else it
-                                            }
-                                            .clickable {
-                                                params.markerColor.value = c
-                                                markerColorPop = false
-                                                // 选色是离散完成点：当场落盘（颜色入档，线数不入档）
-                                                persist.flush()
-                                            }
-                                            .semantics {
-                                                contentDescription = context.getString(c.labelRes)
-                                            }
+                                Column(
+                                    Modifier
+                                        .width(268.dp)
+                                        .height(180.dp)
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.marker_color_panel_title),
+                                        style = TextStyle(
+                                            fontSize = 11.sp,
+                                            lineHeight = 15.sp,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = WotaColor.textHi,
+                                        maxLines = 1
                                     )
+                                    HorizontalDivider(
+                                        color = WotaColor.divider.copy(alpha = 0.60f)
+                                    )
+                                    FlowRow(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        MarkerLineColor.ALL.forEach { c ->
+                                            val selected = c == markerColor
+                                            Column(
+                                                Modifier
+                                                    .width(72.dp)
+                                                    .clickable {
+                                                        params.markerColor.value = c
+                                                        markerColorPop = false
+                                                        // 选色是离散完成点：当场落盘（颜色入档，线数不入档）
+                                                        persist.flush()
+                                                    }
+                                                    .semantics {
+                                                        contentDescription = context.getString(c.labelRes)
+                                                    },
+                                                horizontalAlignment = Alignment.CenterHorizontally
+                                            ) {
+                                                Box(
+                                                    Modifier
+                                                        .size(36.dp)
+                                                        .then(
+                                                            if (selected) Modifier.border(
+                                                                2.dp, WotaColor.textHi, CircleShape
+                                                            ) else Modifier
+                                                        ),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Box(
+                                                        Modifier
+                                                            .size(24.dp)
+                                                            .clip(CircleShape)
+                                                            .background(Color(c.argb.toULong() shl 32))
+                                                    )
+                                                }
+                                                Text(
+                                                    text = stringResource(c.labelRes),
+                                                    style = TextStyle(
+                                                        fontSize = 9.sp,
+                                                        lineHeight = 12.sp
+                                                    ),
+                                                    color = if (selected) WotaColor.textHi else WotaColor.textMid,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
