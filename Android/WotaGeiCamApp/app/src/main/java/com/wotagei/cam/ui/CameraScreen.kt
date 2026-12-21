@@ -40,6 +40,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -2385,36 +2386,6 @@ fun CameraScreen(
                                             (markerSpread - MarkerLines.MIN_SPREAD) /
                                                 (MarkerLines.MAX_SPREAD - MarkerLines.MIN_SPREAD)
                                             ).coerceIn(0f, 1f)
-                                        Canvas(
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .height(20.dp)
-                                        ) {
-                                            val inset = 7.dp.toPx()
-                                            val trackLen = (size.width - inset * 2f).coerceAtLeast(1f)
-                                            val cy = size.height / 2f
-                                            val trackH = 4.dp.toPx()
-                                            val knobR = 7.dp.toPx()
-                                            val startX = inset
-                                            val knobX = startX + trackLen * fraction
-                                            drawRoundRect(
-                                                color = WotaColor.surfaceHigh,
-                                                topLeft = Offset(startX, cy - trackH / 2f),
-                                                size = Size(trackLen, trackH),
-                                                cornerRadius = CornerRadius(trackH / 2f)
-                                            )
-                                            drawRoundRect(
-                                                color = WotaColor.accent,
-                                                topLeft = Offset(startX, cy - trackH / 2f),
-                                                size = Size((knobX - startX).coerceAtLeast(0f), trackH),
-                                                cornerRadius = CornerRadius(trackH / 2f)
-                                            )
-                                            drawCircle(
-                                                color = WotaColor.textHi,
-                                                radius = knobR,
-                                                center = Offset(knobX, cy)
-                                            )
-                                        }
                                         // 间距滑杆 = 调「整组展开宽度」：等距线随之变疏/变密（方向一致），
                                         // 任意 (线数, spread) 组合都保证全部线落在预览宽内（MarkerLines 头注）
                                         Slider(
@@ -2429,7 +2400,7 @@ fun CameraScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .height(40.dp),
-                                            // 视觉由下层 Canvas 绘制；M3 默认轨道/旋钮透明，只留触摸层
+                                            // 视觉由上层 Canvas 绘制；M3 默认轨道/旋钮透明，只留触摸层
                                             colors = SliderDefaults.colors(
                                                 thumbColor = Color.Transparent,
                                                 activeTrackColor = Color.Transparent,
@@ -2443,6 +2414,41 @@ fun CameraScreen(
                                                 disabledInactiveTickColor = Color.Transparent
                                             )
                                         )
+                                        // 画布 27：4dp 轨道（#262626 / 激活 brand）+ 14dp 白旋钮。
+                                        // 用普通 composable 几何绘制（透明 Popup 窗口上实测 Canvas 自绘不出）；
+                                        // 放在 Slider 之后保证可见，Slider 仍负责触摸/回调。
+                                        BoxWithConstraints(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .height(20.dp)
+                                        ) {
+                                            val inset = 7.dp
+                                            val trackW = (maxWidth - inset * 2f).coerceAtLeast(0.dp)
+                                            val activeW = trackW * fraction
+                                            Box(
+                                                Modifier
+                                                    .align(Alignment.CenterStart)
+                                                    .padding(start = inset)
+                                                    .width(trackW)
+                                                    .height(4.dp)
+                                                    .background(WotaColor.surfaceHigh, RoundedCornerShape(2.dp))
+                                            )
+                                            Box(
+                                                Modifier
+                                                    .align(Alignment.CenterStart)
+                                                    .padding(start = inset)
+                                                    .width(activeW)
+                                                    .height(4.dp)
+                                                    .background(WotaColor.accent, RoundedCornerShape(2.dp))
+                                            )
+                                            Box(
+                                                Modifier
+                                                    .align(Alignment.CenterStart)
+                                                    .offset(x = inset + activeW - 7.dp)
+                                                    .size(14.dp)
+                                                    .background(WotaColor.textHi, CircleShape)
+                                            )
+                                        }
                                     }
                                     Text(
                                         text = stringResource(R.string.marker_spread),
