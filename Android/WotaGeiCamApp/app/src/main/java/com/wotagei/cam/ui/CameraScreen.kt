@@ -255,7 +255,8 @@ import com.wotagei.cam.ui.design.WotaHit
 import com.wotagei.cam.ui.design.WotaIconButton as DesignIconButton
 import com.wotagei.cam.ui.design.HudTopBar
 import com.wotagei.cam.ui.design.WotaTopIconButton
-import com.wotagei.cam.ui.design.WotaNotice
+import com.wotagei.cam.ui.design.WotaNoticeData
+import com.wotagei.cam.ui.design.WotaNoticeStack
 import com.wotagei.cam.ui.design.WotaSpace
 import com.wotagei.cam.ui.design.WotaGlass
 import com.wotagei.cam.ui.design.WotaShape
@@ -549,7 +550,9 @@ fun CameraScreen(
         recStatus == RecordStatus.STOPPING
 
     var sheet by remember { mutableStateOf(Sheet.NONE) }
-    var hint by remember { mutableStateOf<String?>(null) }
+    // Toast 堆叠（§6）：最多 2 条、间距 8、顶部安全区内居中，单条驻留 2600ms。
+    var hintItems by remember { mutableStateOf<List<WotaNoticeData>>(emptyList()) }
+    var hintSeq by remember { mutableStateOf(0L) }
     var lastUri by remember { mutableStateOf<Uri?>(null) }
     var freeMb by remember { mutableLongStateOf(0L) }
 
@@ -621,7 +624,10 @@ fun CameraScreen(
     val lockTipText = stringResource(R.string.cam_lock_tip)
     val unsupportedText = stringResource(R.string.unsupported_by_device)
     val approxTipText = stringResource(R.string.approx_mark_tip)
-    val showTip: (String) -> Unit = { hint = it }
+    val showTip: (String) -> Unit = { text ->
+        hintSeq += 1
+        hintItems = (hintItems + WotaNoticeData(key = hintSeq, text = text)).takeLast(2)
+    }
     val lockTip: () -> Unit = { showTip(lockTipText) }
     // 对焦锁定（用户反馈第 2 条）的文案与「首次轻触」节流：
     // 锁定成功一句；锁定期间轻触/双击/按中心对焦条目都走同一条"被挡"提示，每次上锁最多给一次
@@ -640,20 +646,8 @@ fun CameraScreen(
     // 解锁后重置"已提示"标志（下次上锁重新给一次）
     LaunchedEffect(focusLocked) { if (!focusLocked) lockedTapTipShown = false }
 
-    // 两阶段撤提示：先翻 shown=false 让 HintBar 跑完淡出，再撤掉 Popup。
-    // 只有一阶段的话 Popup 窗口会跟着 hint 一起消失，淡出动画根本没机会画
-    var hintShown by remember { mutableStateOf(false) }
-    val hintMotion = LocalMotion.current
-    LaunchedEffect(hint) {
-        val text = hint ?: return@LaunchedEffect
-        hintShown = true
-        delay(HINT_MS)
-        if (hint == text) {
-            hintShown = false
-            delay(hintMotion.durationMs.toLong())
-            if (hint == text) hint = null
-        }
-    }
+    // Toast 的进出场/驻留/移除全部交给 WotaNoticeStack（每项独立生命周期）：
+    // 旧单条两阶段计时（hintShown）已由堆叠宿主统一处理。
     LaunchedEffect(focusPoint) {
         if (focusPoint == null) return@LaunchedEffect
         delay(FOCUS_HINT_MS)
@@ -2713,7 +2707,7 @@ fun CameraScreen(
         }
         // 提示必须与胶囊同一层甚至更高：胶囊是独立窗口，写在主窗口里的提示会被它整个盖住，
         // 于是「录制中不能改画幅」这句话在真机上点了锁定项也看不见（v0.0.2 胶囊改造实测）
-        hint?.let { text ->
+        if (hintItems.isNotEmpty()) {
             Popup(
                 alignment = Alignment.TopCenter,
                 properties = PopupProperties(focusable = false, dismissOnClickOutside = false)
@@ -2724,9 +2718,9 @@ fun CameraScreen(
                 // 而这个 Popup 挂在根 Box（窗口原点）下——审查 P1：不先消费 inset 的话，竖屏挖孔机
                 //（顶 inset 34dp 级）提示条会压进顶栏。所以先 safeDrawingPadding() 把原点对回安全盒，
                 // 再叠实测高；横屏 inset=0 时逐字等于旧算式
-                HintBar(
-                    text = text,
-                    shown = hintShown,
+                WotaNoticeStack(
+                    items = hintItems,
+                    onExpire = { key -> hintItems = hintItems.filterNot { it.key == key } },
                     modifier = Modifier
                         .safeDrawingPadding()
                         .padding(top = topBarH.dp + WotaSpace.s)
@@ -3232,7 +3226,8 @@ private fun SplitComparePlayer(autoAttachId: Long?, modifier: Modifier = Modifie
 
 /** P1-C 底栏 Dock 额外底部留白（6 + 18 = 画布 05 的 24dp；不改 BottomBarOuterPadV 常量） */
 private val DockP1BottomExtraPad = 18.dp
-private const val HINT_MS = 2_000L
+/** Toast 驻留时长（§6：2600ms；出现/消失动效由 [WotaNoticeStack] 按当前 MotionMode 驱动） */
+private const val HINT_MS = 2_600L
 private const val FOCUS_HINT_MS = 1_500L
 private const val TAG_UI = "WotaUi"
 
@@ -3318,31 +3313,6 @@ private fun BoxScope.FocusBox(point: TapPoint?, locked: Boolean) {
             }
         }
     }
-}
-
-/** 顶部横幅提示（不用 Snackbar，避免与取景器抢层） */
-/**
- * 顶部短提示。只在有文案时挂（调用方用独立 `Popup` 包住它），
- * 所以这里不再需要淡出动画——淡出留给文案自己那 2 秒的生命周期。
- */
-@Composable
-private fun HintBar(text: String, shown: Boolean, modifier: Modifier = Modifier) {
-    // 提示条挂在独立 Popup 里，Popup 一组合就要动：animateFloatAsState 首次组合直接落在
-    // 目标值不会跑，所以用 Animatable 从 0 起。退场同理 —— 由上层的 shown 翻 false 驱动，
-    // 等动画跑完再真正撤掉 Popup（见 CameraScreen 里 hintShown 那段两阶段计时）
-    val mtn = LocalMotion.current
-    val appear = remember { androidx.compose.animation.core.Animatable(0f) }
-    // 画布 13/14：上移 8vp + 淡入；动效走当前 MotionMode（§9），不写死旧 §5 spring 值
-    val slidePx = with(androidx.compose.ui.platform.LocalDensity.current) { 8.dp.toPx() }
-    LaunchedEffect(shown) { appear.animateTo(if (shown) 1f else 0f, mtn.float) }
-    WotaNotice(
-        text = text,
-        maxLines = 3,
-        modifier = modifier.graphicsLayer {
-            alpha = appear.value
-            translationY = -(1f - appear.value) * slidePx
-        }
-    )
 }
 
 /** 预览未就绪时的遮罩：只给重试与去设置，不遮挡录制条 */
