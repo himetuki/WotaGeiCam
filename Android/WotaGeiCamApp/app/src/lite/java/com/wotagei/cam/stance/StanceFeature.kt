@@ -5,21 +5,24 @@ import android.hardware.camera2.CameraCharacteristics
 import android.media.ImageReader
 import android.view.Surface
 import com.wotagei.cam.camera.AnalysisSessionDecision
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.wotagei.cam.ui.design.WotaColor
+import com.wotagei.cam.ui.design.WotaGlass
+import com.wotagei.cam.ui.design.WotaShape
+import com.wotagei.cam.ui.design.WotaSpace
+import com.wotagei.cam.ui.design.WotaType
+import com.wotagei.cam.ui.design.wotaGlass
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -99,6 +102,9 @@ class StanceFeature private constructor(private val appContext: Context) {
      *
      * [modifier] 由调用方给：CameraScreen 按实测右缘目标传入 `widthIn(max = …)`（Y55），
      * 窄窗/分屏时面板整体收缩而不是越过右 Dock 槽左缘。
+     *
+     * 2026-12-21 P2 视觉改造：硬编码半透明底/r18 换 wotaGlass(regular, sheet32) 玻璃壳，
+     * 标题/正文/副文换 WotaType + WotaColor token；宽度锚点与文案保持不变（不加 lite 角标/×/底栏）。
      */
     @Suppress("UNUSED_PARAMETER")
     @Composable
@@ -106,21 +112,39 @@ class StanceFeature private constructor(private val appContext: Context) {
         Column(
             modifier
                 .widthIn(min = 264.dp, max = 320.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xCC1C1C24))
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .wotaGlass(
+                    tier = WotaGlass.regular,
+                    shape = RoundedCornerShape(WotaShape.sheet),
+                    tint = WotaColor.surface,
+                )
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(WotaSpace.s),
         ) {
-            Text("站位提示", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Text(
-                "此版本为无AI站位指示版本，如需使用AI站位指示功能，请前往项目仓库获取",
-                color = Color(0xFFDDDDDD),
-                fontSize = 13.sp,
+                text = "站位提示",
+                style = WotaType.title.copy(
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                color = WotaColor.textHi,
+            )
+            HorizontalDivider(color = WotaColor.divider.copy(alpha = 0.6f))
+            Text(
+                text = "此版本为无AI站位指示版本，如需使用AI站位指示功能，请前往项目仓库获取",
+                style = WotaType.chip.copy(
+                    fontWeight = FontWeight.Normal,
+                    lineHeight = 19.sp,
+                ),
+                color = WotaColor.textHi,
             )
             Text(
-                "（full 变体内置 YOLO 站位检测、判定模型与安全区标定，可在录制前对站位偏差给出逐号位语音与画面提示）",
-                color = Color(0xFF9A9AA6),
-                fontSize = 11.sp,
+                text = "（full 变体内置 YOLO 站位检测、判定模型与安全区标定，可在录制前对站位偏差给出逐号位语音与画面提示）",
+                style = WotaType.label.copy(
+                    fontWeight = FontWeight.Normal,
+                    lineHeight = 16.sp,
+                ),
+                color = WotaColor.textMid,
             )
         }
     }
