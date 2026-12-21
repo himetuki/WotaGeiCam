@@ -8,12 +8,16 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,8 +27,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import com.wotagei.cam.R
@@ -32,11 +38,13 @@ import com.wotagei.cam.bt.BtSpeakerController
 import com.wotagei.cam.record.CaptureState
 import com.wotagei.cam.record.PlaybackCaptureController
 import com.wotagei.cam.ui.anim.LocalMotion
-import com.wotagei.cam.ui.design.WotaChip
 import com.wotagei.cam.ui.design.WotaColor
+import com.wotagei.cam.ui.design.WotaGlass
 import com.wotagei.cam.ui.design.WotaPillPopup
+import com.wotagei.cam.ui.design.WotaShape
 import com.wotagei.cam.ui.design.WotaSwitch
 import com.wotagei.cam.ui.design.WotaType
+import com.wotagei.cam.ui.design.wotaGlass
 
 /**
  * 音源管理弹窗（内录体系批 2）：原「蓝牙」胶囊位换成「音频」chip 后的就近面板。
@@ -52,10 +60,14 @@ import com.wotagei.cam.ui.design.WotaType
  *
  * 开关真源（音源双开定版 2026-10-07）：左开关（内录）的选中态派生自
  * `controller.state is Active`（状态真源是 controller，见 CameraScreen 的接线）；右开关
- * （环境音）的真源是 [ambientEnabled]（WotaParams.audioEnabled，录制成片的环境音通道位）。
+ * （环境音）的真源是 [ambientEnabled]（WotaParams.audioEnabled，录制成片的音源通道位）。
  * **两开关独立、可任意组合**（双轨并存，见 audioTrackPlan 桥）——旧「内录激活即环境音关」
  * 的互斥派生是批 2 单源时代的视觉遗留，已废（真机实证：面板显示环境音关、成片仍双轨）。
  * 面板只渲染状态、发意图，不自己持有会话态。
+ *
+ * 2026-12-21 全界面改造（画布 62/63）：弹窗壳由 `WotaPillPopup` 统一 `GlassSurface(regular, sheet32)`；
+ * 页签改 r8 玻璃分段（`wotaGlass(thin)`，选中 brand 18% 洗底 + 55% 描边），说明/状态文字
+ * 由 `textLo` 升 `textMid`（§0.4 第 5 条：glassRegular 上不承载 textLo 长文），行宽随 400dp 壳铺满。
  *
  * @param anchor 无默认值必传（§69 锚点纪律）：这枚弹窗锚在触发它的那颗「音频」chip 上，
  *   漏挂锚点浮层就会按 IntRect.Zero 钉在屏幕左上角。
@@ -75,22 +87,34 @@ fun AudioSourcePanel(
     val tabs = audioSourceTabs(captureState, editable, onEnableCapture, capture, bt, ambientEnabled, onToggleAmbient)
     var selected by remember { mutableStateOf(tabs.first().key) }
     val motion = LocalMotion.current
-    WotaPillPopup(anchor, onDismiss, title = stringResource(R.string.audio_panel_title)) {
+    // 画布 62/63：400 宽壳、内距 20（标题行 + 分隔线由 WotaPillPopup 统一绘制）。
+    // 右上当前值（环境音/蓝牙）没有对应 string 资源，按 C10 默认不新增文案，valueText 不传。
+    WotaPillPopup(
+        anchor,
+        onDismiss,
+        title = stringResource(R.string.audio_panel_title),
+        maxWidth = 400.dp,
+        contentPadding = 20.dp,
+        verticalPadding = 12.dp,
+    ) {
         // A4 录制中只读：弹窗可开，两个开关禁用（BT 不在可调白名单）
         if (!editable) Text(
             text = stringResource(R.string.cam_recording_readonly),
             style = WotaType.caption,
-            color = WotaColor.textLo,
-            modifier = Modifier.widthIn(max = 220.dp)
+            color = WotaColor.textMid,
+            modifier = Modifier.fillMaxWidth()
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             tabs.forEach { spec ->
-                WotaChip(
+                AudioTabSegment(
                     label = spec.title,
                     selected = spec.key == selected,
                     onClick = { selected = spec.key },
-                    // fill = false（2026-10-05 紧凑化）：weight 的 fill 默认 true 会把页签行
-                    // 撑到弹窗最大宽（400dp），弹窗面积跟着翻倍；改内容定宽
+                    // fill = false（2026-10-05 紧凑化）并保留 PopupCompactGuardTest 的锚点；
+                    // 画布 62/63 的 177×27 等宽两格由 AudioTabSegment 内的 fillMaxWidth 在 weight 槽里铺满
                     modifier = Modifier.weight(1f, fill = false)
                 )
             }
@@ -107,6 +131,44 @@ fun AudioSourcePanel(
         ) { key ->
             tabs.first { it.key == key }.content()
         }
+    }
+}
+
+/**
+ * 弹窗页签分段块（画布 62/63）：r8（WotaShape.chip）+ glassThin；选中 brand 18% 洗底 +
+ * 55% 描边、白字；未选白 6% + 白 12% 描边、textMid（压玻璃面 ≥ 4.5:1）。
+ */
+@Composable
+private fun AudioTabSegment(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(WotaShape.chip)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 28.dp)
+            .wotaGlass(
+                tier = WotaGlass.thin,
+                shape = shape,
+                tint = if (selected) WotaColor.accent else Color.White,
+                tintAlpha = if (selected) 0.18f else 0.06f,
+                borderColor = if (selected) WotaColor.accent else Color.White,
+                borderAlpha = if (selected) 0.55f else 0.12f,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = WotaType.chip,
+            color = if (selected) WotaColor.textHi else WotaColor.textMid,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -160,7 +222,7 @@ private fun AudioSourceTab(
     onToggleAmbient: () -> Unit
 ) {
     val active = captureState is CaptureState.Active
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         AudioSourceRow(
             label = stringResource(R.string.audio_capture_label),
             checked = active,
@@ -186,15 +248,17 @@ private fun AudioSourceTab(
     }
 }
 
-/** 一行开关：整行可点（toggleable 挂行上），Switch 本体只显状态——与设置页同一套观感。
- *  行宽封顶 220dp（2026-10-05 紧凑化）：SpaceBetween 需要一段确定宽度才分得出「标签 | 开关」，
- *  但不封顶时 fillMaxWidth 会把整枚弹窗顶到 400dp 上限。 */
+/**
+ * 一行开关：整行可点（toggleable 挂行上），Switch 本体只显状态——与设置页同一套观感。
+ * 2026-12-21：行宽随 400dp 壳铺满（原 220dp 封宽在 360 内容宽里留空），行高抬到 48vp 命中区
+ * （§0.4 触控最小）；左标签主文字 textHi、禁用退 textLo，右侧仍是唯一的 [WotaSwitch]（不改几何）。
+ */
 @Composable
 private fun AudioSourceRow(label: String, checked: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
         Modifier
-            .widthIn(max = 220.dp)
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .toggleable(value = checked, role = Role.Switch, enabled = enabled, onValueChange = { onClick() }),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -208,12 +272,14 @@ private fun AudioSourceRow(label: String, checked: Boolean, enabled: Boolean = t
             checked = checked,
             onCheckedChange = null,
             enabled = enabled,
-
         )
     }
 }
 
-/** 开关下的状态提示小字：授权中 / 失败原因 / 已撤销可重开（P3-3：撤销态必须给重新授权入口） */
+/**
+ * 开关下的状态提示小字：授权中 / 失败原因 / 已撤销可重开（P3-3：撤销态必须给重新授权入口）。
+ * 普通状态用 textMid（压 glassRegular 过 AA 正文）；失败/撤销按警示色 warn 呈现。
+ */
 @Composable
 private fun AudioStateHint(state: CaptureState) {
     val text = when (state) {
@@ -223,11 +289,13 @@ private fun AudioStateHint(state: CaptureState) {
         is CaptureState.Revoked -> stringResource(R.string.audio_state_revoked)
         is CaptureState.Idle -> stringResource(R.string.audio_state_idle)
     }
+    val warn = state is CaptureState.Failed || state is CaptureState.Revoked
     Text(
         text = text,
         style = WotaType.caption,
-        color = WotaColor.textLo,
-        // 与开关行同一条封宽账（220dp）：状态说明在行宽内折行，不顶宽弹窗
-        modifier = Modifier.widthIn(max = 220.dp)
+        color = if (warn) WotaColor.warn else WotaColor.textMid,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp)
     )
 }
