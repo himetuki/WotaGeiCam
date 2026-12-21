@@ -400,23 +400,40 @@ private fun SizePill(
     ) {
         if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
         if (options.isEmpty()) Note(R.string.unsupported_by_device, WotaColor.warn)
-        PillChoices(
-            options = options.mapIndexed { i, o -> PillOption(i, sizeText(o.size), o.supported) },
-            selected = selected,
-            columns = 2,
-            label = stringResource(R.string.cam_p_size),
-            onPick = { opt ->
-                val target = options.getOrNull(opt.value)
-                when {
-                    target == null || !target.supported -> onUnsupported()
-                    else -> {
-                        params.requestSize(target.size)
-                        onClose()
-                    }
-                }
-            },
-            enabled = editable
+        // 画布 79/80：分辨率 2 列等宽玻璃按钮（长名 4160x3120 4:3 也按两列等分，不再参差）
+        Text(
+            text = stringResource(R.string.cam_p_size),
+            style = WotaType.label,
+            color = WotaColor.textMid,
+            maxLines = 1
         )
+        val sizeOptions = options.mapIndexed { i, o -> PillOption(i, sizeText(o.size), o.supported) }
+        sizeOptions.chunked(2).forEach { rowOptions ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                rowOptions.forEach { opt ->
+                    WideChoiceButton(
+                        label = opt.label,
+                        selected = opt.value == selected,
+                        enabled = editable && opt.enabled,
+                        onClick = {
+                            val target = options.getOrNull(opt.value)
+                            when {
+                                target == null || !target.supported -> onUnsupported()
+                                else -> {
+                                    params.requestSize(target.size)
+                                    onClose()
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                repeat(2 - rowOptions.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
         // 分辨率与帧率是同一件事的两半（换分辨率后帧率档可能失效），放一个弹窗里免得来回点
         FpsChoices(
             ability = ability,
@@ -449,32 +466,47 @@ private fun SizePill(
         if (gpuMode) {
             val displayScale by params.displayScale.observed()
             val content = previewContentSize()
-            PillChoices(
-                options = DisplayScale.ALL.map { s ->
-                    // 「原片」永远可用（它就是回退档）；其余档要等比区 ÷ divisor 两维都 ≥128px。
-                    // 判定与引擎共用 resolveDisplayRtOrNull —— 灰显的档引擎也判不可用，
-                    // 两处不会一个说能点、一个悄悄按原片跑
-                    val ok = s == DisplayScale.ORIG ||
-                        (content != null &&
-                            resolveDisplayRtOrNull(content.first, content.second, s.divisor) != null)
-                    PillOption(
-                        s.divisor,
-                        if (s == DisplayScale.ORIG) stringResource(R.string.cam_display_scale_orig)
-                        else s.divisor.toString(),
-                        ok
-                    )
-                },
-                selected = displayScale.divisor,
-                columns = 5,
-                label = stringResource(R.string.cam_display_scale),
-                onPick = { opt ->
-                    params.displayScale.value = DisplayScale.fromDivisor(opt.value)
-                    onPersist()
-                },
-                // 录制中由 editable 锁住（PillKey.SIZE 不在可调白名单）：首次切档要建 RT + 编 blit
-                // program，排在编码 swap 前会掉格（24 §2.4 的理由改写）
-                enabled = editable
+            val previewOptions = DisplayScale.ALL.map { s ->
+                // 「原片」永远可用（它就是回退档）；其余档要等比区 ÷ divisor 两维都 ≥128px。
+                // 判定与引擎共用 resolveDisplayRtOrNull —— 灰显的档引擎也判不可用，
+                // 两处不会一个说能点、一个悄悄按原片跑
+                val ok = s == DisplayScale.ORIG ||
+                    (content != null &&
+                        resolveDisplayRtOrNull(content.first, content.second, s.divisor) != null)
+                PillOption(
+                    s.divisor,
+                    if (s == DisplayScale.ORIG) stringResource(R.string.cam_display_scale_orig)
+                    else s.divisor.toString(),
+                    ok
+                )
+            }
+            Text(
+                text = stringResource(R.string.cam_display_scale),
+                style = WotaType.label,
+                color = WotaColor.textMid,
+                maxLines = 1
             )
+            // 画布 79/80：预览档 5 列等宽按钮（原片/2/4/8/16）
+            previewOptions.chunked(5).forEach { rowOptions ->
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    rowOptions.forEach { opt ->
+                        WideChoiceButton(
+                            label = opt.label,
+                            selected = opt.value == displayScale.divisor,
+                            enabled = editable && opt.enabled,
+                            onClick = {
+                                params.displayScale.value = DisplayScale.fromDivisor(opt.value)
+                                onPersist()
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    repeat(5 - rowOptions.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
             // 状态行：原片 / 「当前：4（上屏 W×H）」/ 窗口太小不可用
             val rt = content?.let { resolveDisplayRtOrNull(it.first, it.second, displayScale.divisor) }
             if (displayScale == DisplayScale.ORIG) {
@@ -692,13 +724,32 @@ private fun FpsChoices(
     val options = fpsOptions(ability, size).filter {
         !(only30 && it.value in WotaTiers.REQUIRED_FPS)
     }
-    PillChoices(
-        options = options,
-        selected = selected,
-        onPick = onPick,
-        enabled = enabled,
-        label = label
-    )
+    if (label != null) {
+        Text(
+            text = label,
+            style = WotaType.label,
+            color = WotaColor.textMid,
+            maxLines = 1
+        )
+    }
+    // 画布 79/80：帧率档等宽 3 列玻璃按钮（保持 options 可用性与 onPick 原回调）
+    options.chunked(3).forEach { rowOptions ->
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            rowOptions.forEach { opt ->
+                WideChoiceButton(
+                    label = opt.label,
+                    selected = opt.value == selected,
+                    enabled = enabled && opt.enabled,
+                    onClick = { onPick(opt) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            repeat(3 - rowOptions.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
     if (only30) NoteText(stringResource(R.string.cam_fps_only30_note))
 }
 
