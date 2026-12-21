@@ -63,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
@@ -1096,11 +1097,14 @@ private fun BlockHud(prefs: SharedPreferences, onOpenHudEditor: () -> Unit) {
 
     SettingGroup(stringResource(R.string.set_group_hud))
     Card {
-        NoteText(
-            text = stringResource(R.string.set_hud_note),
-            modifier = Modifier.padding(top = WotaSpace.xs)
+        // 画布 03：卡片内只留「显示项 / 控件」小标 + 复选网格 + 编辑控件位置 + 毛玻璃开关；
+        // 原三段长说明（set_hud_note/set_pill_note/set_hud_editor_note）资源保留但不再铺在卡内。
+        Text(
+            text = stringResource(R.string.set_hud_readout),
+            style = TextStyle(fontSize = 9.sp, lineHeight = 12.sp, fontWeight = FontWeight.Normal),
+            color = WotaColor.textMid,
+            modifier = Modifier.padding(top = WotaSpace.xs, bottom = WotaSpace.xs)
         )
-        Spacer(Modifier.height(WotaSpace.xs))
         // 显示项：画布 4 列复选网格；仍完整遍历 HudItem.ALL
         HudItem.ALL.chunked(4).forEach { rowItems ->
             Row(Modifier.fillMaxWidth()) {
@@ -1121,11 +1125,12 @@ private fun BlockHud(prefs: SharedPreferences, onOpenHudEditor: () -> Unit) {
             }
         }
         Spacer(Modifier.height(WotaSpace.s))
-        NoteText(
-            text = stringResource(R.string.set_pill_note),
-            modifier = Modifier.padding(top = WotaSpace.xs)
+        Text(
+            text = stringResource(R.string.set_hud_controls),
+            style = TextStyle(fontSize = 9.sp, lineHeight = 12.sp, fontWeight = FontWeight.Normal),
+            color = WotaColor.textMid,
+            modifier = Modifier.padding(top = WotaSpace.xs, bottom = WotaSpace.xs)
         )
-        Spacer(Modifier.height(WotaSpace.xs))
         // 控件：画布 4 列复选网格；仍完整遍历 CamPill.ALL（含隐藏/实验项，不裁入口）
         CamPill.ALL.chunked(4).forEach { rowItems ->
             Row(Modifier.fillMaxWidth()) {
@@ -1151,10 +1156,6 @@ private fun BlockHud(prefs: SharedPreferences, onOpenHudEditor: () -> Unit) {
         }
         Spacer(Modifier.height(WotaSpace.s))
         // 位置编辑入口（键 hud_layout）：只列上面开着显示的控件，入口文案必须把这条说清楚
-        NoteText(
-            text = stringResource(R.string.set_hud_editor_note),
-            modifier = Modifier.padding(top = WotaSpace.xs, bottom = WotaSpace.xs)
-        )
         Line()
         NavRow(
             label = stringResource(R.string.set_hud_editor),
@@ -1163,11 +1164,9 @@ private fun BlockHud(prefs: SharedPreferences, onOpenHudEditor: () -> Unit) {
         )
         Line()
         // 毛玻璃背板开关（键 hud_frost_blur，#84 步骤 2 · A2 混合）。
-        // ⚠ 本轮**唯一**没走 `res/values/strings_settings.xml` 的两条 UI 文案：那个文件不在本刀的
-        // 可改清单里。下一轮把它换成 `R.string.set_frost_blur` / `set_frost_blur_note` 两个 key，
-        // 与本文件其余行一致（记在这儿免得被当成"本来就该硬编码"）。
+        // 文案走 strings_settings.xml 的 set_frost_blur / set_frost_blur_note，与同卡其它行一致。
         SwitchRow(
-            label = "HUD 毛玻璃背板",
+            label = stringResource(R.string.set_frost_blur),
             checked = frostBlur,
             onCheckedChange = {
                 frostBlur = it
@@ -1176,7 +1175,7 @@ private fun BlockHud(prefs: SharedPreferences, onOpenHudEditor: () -> Unit) {
                 // GL 在下一帧把它搬进引擎那枚门（UI 拿不到引擎实例，这是唯一一条生产路）
                 FrostCardTable.setUiEnabled(it)
             },
-            sub = "取景控件底板透出被模糊的实时画面。仅 GPU 模式生效；关掉即回到现在的观感。"
+            sub = stringResource(R.string.set_frost_blur_note)
         )
     }
 }

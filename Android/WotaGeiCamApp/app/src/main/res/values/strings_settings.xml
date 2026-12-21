@@ -43,6 +43,10 @@
     <!-- 取景器常驻读数 -->
     <string name="set_group_hud">取景器常驻功能</string>
     <string name="set_hud_note">上排是常驻读数（默认只放「快门 / 帧率 / 码率」），下排是录制页的控件胶囊，勾掉即从取景器消失。</string>
+    <string name="set_hud_readout">显示项</string>
+    <string name="set_hud_controls">控件</string>
+    <string name="set_frost_blur">HUD 毛玻璃背板</string>
+    <string name="set_frost_blur_note">取景控件底板透出被模糊的实时画面。仅 GPU 模式生效；关掉即回到现在的观感。</string>
 
     <!-- 滑杆吸附（2026-10-21：逐参数在刻度吸附 / 连续值之间切换） -->
     <string name="set_group_slider">滑杆吸附</string>
