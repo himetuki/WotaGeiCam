@@ -2082,28 +2082,40 @@ private fun StabPill(
         verticalPadding = 20.dp
     ) {
         if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
-        PillChoices(
-            options = Stabilize.values().mapIndexed { i, m ->
-                val ok = when (m) {
-                    Stabilize.OFF -> true
-                    Stabilize.OIS -> ability?.oisAvailable == true
-                    Stabilize.EIS -> ability?.eisAvailable == true
-                    Stabilize.OIS_EIS -> ability != null && ability.oisAvailable && ability.eisAvailable
+        // 画布 52/53：四档 2×2 等宽玻璃按钮；能力可用性与点选即关闭保持原样。
+        val stabOptions = Stabilize.values().mapIndexed { i, m ->
+            val ok = when (m) {
+                Stabilize.OFF -> true
+                Stabilize.OIS -> ability?.oisAvailable == true
+                Stabilize.EIS -> ability?.eisAvailable == true
+                Stabilize.OIS_EIS -> ability != null && ability.oisAvailable && ability.eisAvailable
+            }
+            PillOption(m.ordinal, names[i], ok)
+        }
+        stabOptions.chunked(2).forEach { rowOptions ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                rowOptions.forEach { opt ->
+                    WideChoiceButton(
+                        label = opt.label,
+                        selected = opt.value == stabilize.ordinal,
+                        enabled = editable && opt.enabled,
+                        onClick = {
+                            if (!opt.enabled) {
+                                onUnsupported()
+                            } else {
+                                params.stabilize.value = Stabilize.values()[opt.value]
+                                onClose()
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
-                PillOption(m.ordinal, names[i], ok)
-            },
-            selected = stabilize.ordinal,
-            columns = 2,
-            onPick = { opt ->
-                if (!opt.enabled) {
-                    onUnsupported()
-                } else {
-                    params.stabilize.value = Stabilize.values()[opt.value]
-                    onClose()
-                }
-            },
-            enabled = editable
-        )
+                repeat(2 - rowOptions.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
     }
 }
 
@@ -2144,39 +2156,58 @@ private fun DenoisePill(
         if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
 
         NoteText(stringResource(R.string.denoise_title_audio))
-        PillChoices(
-            options = com.wotagei.cam.core.AudioDenoise.ALL.mapIndexed { i, m ->
-                // 系统降噪档对"本机是否真的有 NoiseSuppressor"不做预判（NoiseSuppressor.create 要到
-                // 起录才试得起），这里恒可选；真机不支持时由 AudioDenoiser 降级并在日志留痕
-                PillOption(m.ordinal, audioNames[i], true)
-            },
-            selected = audio.ordinal,
-            columns = 2,
-            onPick = { opt ->
-                params.audioDenoise.value = com.wotagei.cam.core.AudioDenoise.ALL[opt.value]
-                onPersist()
-            },
-            enabled = editable
-        )
+        val audioOptions = com.wotagei.cam.core.AudioDenoise.ALL.mapIndexed { i, m ->
+            // 系统降噪档对"本机是否真的有 NoiseSuppressor"不做预判（NoiseSuppressor.create 要到
+            // 起录才试得起），这里恒可选；真机不支持时由 AudioDenoiser 降级并在日志留痕
+            PillOption(m.ordinal, audioNames[i], true)
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            audioOptions.forEach { opt ->
+                WideChoiceButton(
+                    label = opt.label,
+                    selected = opt.value == audio.ordinal,
+                    enabled = editable,
+                    onClick = {
+                        params.audioDenoise.value = com.wotagei.cam.core.AudioDenoise.ALL[opt.value]
+                        onPersist()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
         NoteText(stringResource(R.string.denoise_audio_note))
 
         NoteText(stringResource(R.string.denoise_title_video))
-        PillChoices(
-            options = com.wotagei.cam.core.VideoDenoise.ALL.mapIndexed { i, m ->
-                // HAL 两档**逐档**判：模式集合里有它才可选（与 RequestApplier 的下发门同一集合，
-                // 否则"能点但一个键都不发"，界面会谎报生效）
-                val ok = com.wotagei.cam.core.halNoiseReductionMode(m)?.let { it in halModes }
-                    ?: (m == com.wotagei.cam.core.VideoDenoise.OFF || gpuMode)
-                PillOption(m.ordinal, videoNames[i], ok)
-            },
-            selected = video.ordinal,
-            columns = 2,
-            onPick = { opt ->
-                params.videoDenoise.value = com.wotagei.cam.core.VideoDenoise.ALL[opt.value]
-                onPersist()
-            },
-            enabled = editable
-        )
+        val videoOptions = com.wotagei.cam.core.VideoDenoise.ALL.mapIndexed { i, m ->
+            // HAL 两档**逐档**判：模式集合里有它才可选（与 RequestApplier 的下发门同一集合，
+            // 否则"能点但一个键都不发"，界面会谎报生效）
+            val ok = com.wotagei.cam.core.halNoiseReductionMode(m)?.let { it in halModes }
+                ?: (m == com.wotagei.cam.core.VideoDenoise.OFF || gpuMode)
+            PillOption(m.ordinal, videoNames[i], ok)
+        }
+        videoOptions.chunked(2).forEach { rowOptions ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                rowOptions.forEach { opt ->
+                    WideChoiceButton(
+                        label = opt.label,
+                        selected = opt.value == video.ordinal,
+                        enabled = editable && opt.enabled,
+                        onClick = {
+                            params.videoDenoise.value = com.wotagei.cam.core.VideoDenoise.ALL[opt.value]
+                            onPersist()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                repeat(2 - rowOptions.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
         NoteText(stringResource(R.string.denoise_video_note))
         // GPU 双边 + 监看叠加开着：**预览**这一路按 denoise=0 渲染（判读工具不该被处理），
         // 但成片仍按所选档降噪（2026-10-27 双槽改口，docs/plan/25 §3.9.3）——
