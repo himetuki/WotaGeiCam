@@ -176,6 +176,7 @@
     <!-- 屏幕监看面板 -->
     <string name="cam_monitor_title">屏幕监看</string>
     <string name="cam_monitor_effect">效果</string>
+    <string name="cam_monitor_direct_meta">DIRECT</string>
     <string name="cam_monitor_need_gpu">需切到「使用 GPU」才生效</string>
     <!-- 25 号计划 B4：录制中整组可调，但改了只影响预览（成片只由曲线/Glow/降噪/相机决定） -->
     <string name="cam_monitor_preview_only">监看叠加只上屏，不进成片</string>

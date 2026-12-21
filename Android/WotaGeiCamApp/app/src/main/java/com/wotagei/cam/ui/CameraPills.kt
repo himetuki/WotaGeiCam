@@ -1459,7 +1459,8 @@ private fun MonitorPill(
     WotaPillPopup(
         anchor, onClose,
         title = stringResource(R.string.cam_monitor_title),
-        valueText = effectNames.getOrElse(effect.ordinal) { "" },
+        valueText = if (!gpuMode) stringResource(R.string.cam_monitor_direct_meta)
+        else effectNames.getOrElse(effect.ordinal) { "" },
         maxWidth = 380.dp,
         contentPadding = 20.dp,
         verticalPadding = 20.dp
@@ -1469,6 +1470,10 @@ private fun MonitorPill(
         // MONITOR 已不再触发，保留是因为这个闸对其它状态的弹窗仍是唯一总闸）
         Note(R.string.cam_monitor_preview_only)
         if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
+        // 画布 78：DIRECT 提示放在效果组之上，先讲清再展示整组灰控件。
+        if (!gpuMode) {
+            Note(R.string.cam_direct_no_effect, WotaColor.warn)
+        }
         // 画布 60/61：效果分组标签 + 三档两列等宽按钮；两组参数始终展示，
         // 非当前效果的组以禁用/「—」呈现（与画布一致），参数写回仍只走各自回调。
         Text(
@@ -1487,16 +1492,13 @@ private fun MonitorPill(
                     WideChoiceButton(
                         label = opt.label,
                         selected = opt.value == effect.ordinal,
-                        enabled = editable,
+                        enabled = editable && gpuMode,
                         onClick = { params.frameEffect.value = FrameEffect.values()[opt.value] },
                         modifier = Modifier.weight(1f)
                     )
                 }
                 repeat(2 - rowOptions.size) { Spacer(Modifier.weight(1f)) }
             }
-        }
-        if (!gpuMode) {
-            Note(R.string.cam_direct_no_effect, WotaColor.warn)
         }
         // 斑马纹组（始终可见；仅「斑马纹」选中且可编辑/GPU 时可拖）
         val zebraActive = editable && gpuMode && effect == FrameEffect.ZEBRA
@@ -1528,7 +1530,7 @@ private fun MonitorPill(
                 WideChoiceButton(
                     label = densityNames.getOrElse(density - 1) { "" },
                     selected = density == zebraDensity,
-                    enabled = editable && effect == FrameEffect.ZEBRA,
+                    enabled = editable && gpuMode && effect == FrameEffect.ZEBRA,
                     onClick = { params.zebraDensity.value = density },
                     modifier = Modifier.weight(1f)
                 )
@@ -1565,7 +1567,7 @@ private fun MonitorPill(
                     WideChoiceButton(
                         label = opt.label,
                         selected = opt.value == peakingColor.ordinal,
-                        enabled = editable,
+                        enabled = editable && gpuMode,
                         onClick = { params.peakingColor.value = PeakingColor.values()[opt.value] },
                         modifier = Modifier.weight(1f)
                     )
