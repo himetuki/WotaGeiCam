@@ -257,6 +257,8 @@ import com.wotagei.cam.ui.design.HudTopBar
 import com.wotagei.cam.ui.design.WotaTopIconButton
 import com.wotagei.cam.ui.design.WotaNoticeData
 import com.wotagei.cam.ui.design.WotaNoticeStack
+import com.wotagei.cam.ui.design.WotaFullState
+import com.wotagei.cam.ui.design.NoticeTone
 import com.wotagei.cam.ui.design.WotaSpace
 import com.wotagei.cam.ui.design.WotaGlass
 import com.wotagei.cam.ui.design.WotaShape
@@ -2754,6 +2756,54 @@ fun CameraScreen(
                         .safeDrawingPadding()
                         .padding(top = topBarH.dp + WotaSpace.s)
                 )
+            }
+        }
+        // 画布 84：无相机权限是整页不可用态（居中图标 48 + 标题 15 + 主按钮；不显示播放/HUD 控件）。
+        // 放在根层最上方，用不透明底 + 吞掉所有指针事件遮住 HUD/顶栏/缩放等控件；主出口「去系统设置」，
+        // 另保留「重试」以沿用原来的重新请求权限/重启预览行为（不新增文案/权限语义）。
+        if (ui.needsCameraPermission) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(WotaColor.bg)
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent().changes.forEach { it.consume() }
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(WotaSpace.m)
+                ) {
+                    WotaFullState(
+                        icon = Icons.Filled.Lock,
+                        title = stringResource(R.string.cam_no_camera_perm),
+                        tone = NoticeTone.Warn,
+                        actionLabel = stringResource(R.string.perm_open_settings),
+                        onAction = { context.openAppSettings() }
+                    )
+                    Box(
+                        Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(WotaShape.level6))
+                            .clickable {
+                                val missing = ctrl.missingPermissions()
+                                if (missing.isNotEmpty()) permissionLauncher.launch(missing) else ctrl.restartPreview()
+                            }
+                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(R.string.retry),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = WotaColor.textHi
+                        )
+                    }
+                }
             }
         }
     }
