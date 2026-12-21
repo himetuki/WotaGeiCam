@@ -737,16 +737,18 @@ private fun SettingsBody(
     prefs: SharedPreferences,
     onOpenHudEditor: () -> Unit
 ) {
-    // 4vp 栅格近似画布页边距/列距：单栏页边 16；两栏 Row 外 4 + 每块 12 ⇒ 页边 16、列距 24
+    // 画布 03：页边 32、列间 48（左右各 32 / 中 48）；每块自身仍吃 12dp 卡外距，
+    // 所以 Row 外 20 + 卡 12 = 32，左块右 12 + 列间 24 + 右块左 12 = 48。单栏沿用 16。
     val cardPad = if (plan.columns == 2) WotaSpace.m else WotaSpace.l
     CompositionLocalProvider(LocalSettingsCardPad provides cardPad) {
         if (plan.columns == 1) {
             plan.left.forEach { BlockHost(it, prefs, onOpenHudEditor) }
         } else {
-            Row(Modifier.fillMaxWidth().padding(horizontal = WotaSpace.xs)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
                 Column(Modifier.weight(1f)) {
                     plan.left.forEach { BlockHost(it, prefs, onOpenHudEditor) }
                 }
+                Spacer(Modifier.width(WotaSpace.xl))
                 Column(Modifier.weight(1f)) {
                     plan.right.forEach { BlockHost(it, prefs, onOpenHudEditor) }
                 }
@@ -792,6 +794,7 @@ private fun BlockDefault(prefs: SharedPreferences) {
     var defaultRender by remember { mutableStateOf(WotaSettings.defaultRenderMode(prefs)) }
     var defaultMuted by remember { mutableStateOf(WotaSettings.defaultAudioMuted(prefs)) }
     var defaultDeadband by remember { mutableIntStateOf(WotaSettings.arcMergeDeadband(prefs)) }
+    var deadbandOpen by remember { mutableStateOf(false) }
     // 并入门槛要写**同一个**总线 setter（参数域钳制 + 同步发布 ArcMergeDeadband 快照都在里面）：
     // 设置页本来不持有参数总线，照 HudLayoutEditor 的惯例造一份本地总线（开机默认档照常套上），别处不读它。
     val settingsParams = remember(prefs) {
@@ -803,6 +806,7 @@ private fun BlockDefault(prefs: SharedPreferences) {
     SettingGroup(stringResource(R.string.set_group_default))
     Card {
         TierPicker(
+            collapsedRow = true,
             label = stringResource(R.string.set_default_bitrate),
             selected = defaultBitrate / 1_000_000,
             items = WotaTiers.BITRATES.map { TierItem(it / 1_000_000, bitrateText(it)) },
@@ -813,6 +817,7 @@ private fun BlockDefault(prefs: SharedPreferences) {
             }
         )
         TierPicker(
+            collapsedRow = true,
             label = stringResource(R.string.set_default_sample),
             selected = defaultSampleRate,
             items = WotaTiers.SAMPLE_RATES.map { TierItem(it, sampleRateText(it)) },
@@ -826,6 +831,7 @@ private fun BlockDefault(prefs: SharedPreferences) {
         val directLabel = stringResource(R.string.cam_render_direct)
         val renderNames = listOf(gpuLabel, directLabel)
         TierPicker(
+            collapsedRow = true,
             label = stringResource(R.string.set_default_render),
             selected = defaultRender.ordinal,
             items = RenderMode.values().map { TierItem(it.ordinal, renderNames.getOrElse(it.ordinal) { "" }) },
@@ -836,38 +842,62 @@ private fun BlockDefault(prefs: SharedPreferences) {
                 prefs.edit().putString(WotaSettings.KEY_DEFAULT_RENDER, mode.name).apply()
             }
         )
-        // 并入门槛（补弧差分死区 D，0..32，默认 12）：冷启动默认值，与录制页/播放器共用同一个键。
-        // 拖动即写总线（快照同步），松手才落盘——与录制页滑杆同一条账
-        Text(
-            text = stringResource(R.string.set_default_deadband),
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 16.sp),
-            color = WotaColor.textHi,
-            modifier = Modifier.padding(top = WotaSpace.s)
-        )
-        PillSlider(
-            value = defaultDeadband.toFloat(),
-            lo = ArcMergeDeadband.MIN.toFloat(),
-            hi = ArcMergeDeadband.MAX.toFloat(),
-            step = 1f,
-            label = null,
-            modifier = Modifier.padding(vertical = WotaSpace.xs),
-            onValueChange = {
-                val v = it.roundToInt()
-                defaultDeadband = v
-                settingsParams.setArcMergeDeadband(v)
-            },
-            format = { "${it.roundToInt()}" },
-            onValueChangeFinished = {
-                prefs.edit().putInt(WotaSettings.KEY_DEFAULT_ARC_MERGE_DEADBAND, defaultDeadband).apply()
-            },
-            // 整数域（0..32 逐格），没有可关的吸附
-            snapKey = null,
-            ladder = deadbandLadder()
-        )
-        NoteText(
-            text = stringResource(R.string.set_default_deadband_note),
-            modifier = Modifier.padding(bottom = WotaSpace.xs)
-        )
+        // 并入门槛（补弧差分死区 D，0..32，默认 12）：画布 03 为「label | 12 | ›」行；
+        // 点行展开原 PillSlider + 说明（行为、写盘与总线 setter 完全保留）。
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = WotaHit.min)
+                .clickable { deadbandOpen = !deadbandOpen }
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.set_default_deadband),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                color = WotaColor.textHi,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "${defaultDeadband}",
+                style = MonoStyle.copy(fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Normal),
+                color = WotaColor.textMid,
+                maxLines = 1
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "›",
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 16.sp),
+                color = WotaColor.textMid
+            )
+        }
+        if (deadbandOpen) {
+            // 拖动即写总线（快照同步），松手才落盘——与录制页滑杆同一条账
+            PillSlider(
+                value = defaultDeadband.toFloat(),
+                lo = ArcMergeDeadband.MIN.toFloat(),
+                hi = ArcMergeDeadband.MAX.toFloat(),
+                step = 1f,
+                label = null,
+                modifier = Modifier.padding(vertical = WotaSpace.xs),
+                onValueChange = {
+                    val v = it.roundToInt()
+                    defaultDeadband = v
+                    settingsParams.setArcMergeDeadband(v)
+                },
+                format = { "${it.roundToInt()}" },
+                onValueChangeFinished = {
+                    prefs.edit().putInt(WotaSettings.KEY_DEFAULT_ARC_MERGE_DEADBAND, defaultDeadband).apply()
+                },
+                // 整数域（0..32 逐格），没有可关的吸附
+                snapKey = null,
+                ladder = deadbandLadder()
+            )
+            NoteText(
+                text = stringResource(R.string.set_default_deadband_note),
+                modifier = Modifier.padding(bottom = WotaSpace.xs)
+            )
+        }
         Line()
         SwitchRow(
             label = stringResource(R.string.set_default_mute),
@@ -909,6 +939,7 @@ private fun BlockOrientation(prefs: SharedPreferences) {
             }
         }
         TierPicker(
+            collapsedRow = true,
             label = stringResource(R.string.set_orientation_style),
             selected = uiOrientation.ordinal,
             items = options.map { TierItem(it.ordinal, nameOf(it)) },
@@ -953,6 +984,7 @@ private fun BlockMotion(prefs: SharedPreferences) {
         // 所以 key 用展示索引，避免表头与点击映射错位
         val selectedIndex = modes.indexOf(motionMode).coerceAtLeast(0)
         TierPicker(
+            collapsedRow = true,
             label = stringResource(R.string.set_motion_style),
             selected = selectedIndex,
             items = modes.mapIndexed { i, m -> TierItem(i, nameOf(m)) },
@@ -981,6 +1013,7 @@ private fun BlockBrightness(prefs: SharedPreferences) {
     Card {
         // ① 启动后自动亮屏：0–10s 步长 1；0 = 关闭（全程跟随系统）
         TierPicker(
+            collapsedRow = true,
             label = stringResource(R.string.set_brighten_camera),
             selected = brightenDelay,
             items = (0..10).map { TierItem(it, if (it == 0) offLabel else "$it") },
@@ -996,6 +1029,7 @@ private fun BlockBrightness(prefs: SharedPreferences) {
         )
         // ② 起播渐亮：0–3s 步长 0.5（存十分之一秒）；0 = 关闭
         TierPicker(
+            collapsedRow = true,
             label = stringResource(R.string.set_brighten_player),
             selected = playerRamp,
             items = (0..30 step 5).map { TierItem(it, if (it == 0) offLabel else "$it") },
@@ -1275,6 +1309,7 @@ private fun BlockCompare(prefs: SharedPreferences) {
         // 对比播放编排节拍（键 compare_tick_ms）：两轨同步/交接/回绕的检查间隔。
         // 消费方每拍重读 prefs，改完下一次检查即生效
         TierPicker(
+            collapsedRow = true,
             label = stringResource(R.string.set_compare_tick),
             selected = compareTick,
             items = WotaSettings.COMPARE_TICK_TIERS.map { TierItem(it, "$it") },
@@ -1844,6 +1879,7 @@ private fun shareLogFile(context: Context, file: File) {
 private fun TextScalePicker(label: String, scale: Float, onPick: (Int) -> Unit) {
     val pct = (scale * 100f).roundToInt()
     TierPicker(
+        collapsedRow = true,
         label = label,
         selected = pct,
         items = WotaSettings.TEXT_SCALE_PCTS.map { TierItem(it, "$it%", true) },

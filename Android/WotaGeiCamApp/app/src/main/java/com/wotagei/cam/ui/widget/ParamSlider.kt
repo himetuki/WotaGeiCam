@@ -3,6 +3,7 @@ package com.wotagei.cam.ui.widget
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.graphics.Color
@@ -90,21 +91,65 @@ fun TierPicker(
     enabled: Boolean = true,
     zeroValue: Int? = null,
     onUnsupported: () -> Unit = {},
-    note: String? = null
+    note: String? = null,
+    /** 画布 03 设置页：默认收成「label | 当前值 | ›」单行（48dp），点行展开原药丸选择器；弹窗保持默认 inline。 */
+    collapsedRow: Boolean = false
 ) {
     val continuousDomain = slider?.takeIf { it.usable }
     var continuous by remember(label) { mutableStateOf(false) }
     val showSlider = continuous && continuousDomain != null
+    var expanded by remember(label) { mutableStateOf(false) }
     Column(modifier.fillMaxWidth()) {
-        ValueHeader(
-            label = label,
-            valueText = format(selected),
-            onDoubleTapZero = zeroValue?.let { z -> { onPick(z) } },
-            sliderMode = if (continuousDomain == null) null else showSlider,
-            onToggleSlider = { continuous = !continuous },
-            enabled = enabled
-        )
+        if (collapsedRow) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = WotaHit.min)
+                    .clickable(enabled = enabled) { expanded = !expanded }
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                    color = if (enabled) WotaColor.textHi else WotaColor.textMid,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = format(selected),
+                    style = MonoStyle.copy(fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Normal),
+                    color = if (enabled) WotaColor.textMid else WotaColor.textLo,
+                    maxLines = 1,
+                    modifier = if (zeroValue == null) Modifier
+                    else Modifier
+                        .widthIn(min = 56.dp, max = 110.dp)
+                        .height(26.dp)
+                        .pointerInput(zeroValue) {
+                            detectTapGestures(onDoubleTap = { onPick(zeroValue) })
+                        }
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "›",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 16.sp),
+                    color = WotaColor.textMid
+                )
+            }
+        } else {
+            ValueHeader(
+                label = label,
+                valueText = format(selected),
+                onDoubleTapZero = zeroValue?.let { z -> { onPick(z) } },
+                sliderMode = if (continuousDomain == null) null else showSlider,
+                onToggleSlider = { continuous = !continuous },
+                enabled = enabled
+            )
+        }
         val domain = continuousDomain
+        val showPills = !collapsedRow || expanded
         if (showSlider && domain != null) {
             ContinuousSlider(
                 label = label,
@@ -117,7 +162,7 @@ fun TierPicker(
                 format = { format(it.roundToInt()) },
                 modifier = Modifier.padding(top = 2.dp)
             )
-        } else {
+        } else if (showPills) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -132,7 +177,14 @@ fun TierPicker(
                         selected = item.value == selected,
                         supported = item.supported,
                         enabled = enabled,
-                        onClick = { if (item.supported) onPick(item.value) else onUnsupported() },
+                        onClick = {
+                            if (item.supported) {
+                                onPick(item.value)
+                                if (collapsedRow) expanded = false
+                            } else {
+                                onUnsupported()
+                            }
+                        },
                         onLongPress = { if (domain != null && enabled) continuous = true }
                     )
                 }

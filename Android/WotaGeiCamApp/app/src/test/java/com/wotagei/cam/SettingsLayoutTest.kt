@@ -48,22 +48,22 @@ class SettingsLayoutTest {
     }
 
     @Test
-    fun `columnOfBlock逐项点名`() {
+    fun `columnOfBlock逐项点名_按画布03新分组`() {
         assertEquals(0, columnOfBlock(SettingsBlock.DEFAULT))
         assertEquals(0, columnOfBlock(SettingsBlock.ORIENTATION))
         assertEquals(0, columnOfBlock(SettingsBlock.MOTION))
         assertEquals(0, columnOfBlock(SettingsBlock.BRIGHTNESS))
-        assertEquals(0, columnOfBlock(SettingsBlock.HUD))
-        assertEquals(0, columnOfBlock(SettingsBlock.SLIDER))
+        assertEquals(0, columnOfBlock(SettingsBlock.TEXT))
+        assertEquals(0, columnOfBlock(SettingsBlock.PERM))
         assertEquals(0, columnOfBlock(SettingsBlock.STORAGE))
+        assertEquals(0, columnOfBlock(SettingsBlock.FEEDBACK))
+        assertEquals(1, columnOfBlock(SettingsBlock.HUD))
         assertEquals(1, columnOfBlock(SettingsBlock.REFLINE))
         assertEquals(1, columnOfBlock(SettingsBlock.LEVEL))
         assertEquals(1, columnOfBlock(SettingsBlock.COMPARE))
-        assertEquals(1, columnOfBlock(SettingsBlock.TEXT))
-        assertEquals(1, columnOfBlock(SettingsBlock.PERM))
-        assertEquals(1, columnOfBlock(SettingsBlock.ABOUT))
-        assertEquals(1, columnOfBlock(SettingsBlock.FEEDBACK))
         assertEquals(1, columnOfBlock(SettingsBlock.DIAG))
+        assertEquals(1, columnOfBlock(SettingsBlock.ABOUT))
+        assertEquals(1, columnOfBlock(SettingsBlock.SLIDER))
     }
 
     @Test
@@ -96,11 +96,34 @@ class SettingsLayoutTest {
     }
 
     @Test
-    fun `两栏各自保持blocksOf的相对顺序`() {
+    fun `两栏各自保持画布03的视觉顺序`() {
         val plan = layoutPlanOf(766)
-        // 各栏取子序列后必须与全表顺序一致（顺序错则 filter 出来的子序列与当前栏不等）
-        assertEquals(expectedOrder.filter { it in plan.left.toSet() }, plan.left)
-        assertEquals(expectedOrder.filter { it in plan.right.toSet() }, plan.right)
+        // 画布 03：左 8 组（开机初始值→…→问题反馈）；右 6 组 + 滑杆吸附（画布未列）排最末
+        assertEquals(
+            listOf(
+                SettingsBlock.DEFAULT,
+                SettingsBlock.ORIENTATION,
+                SettingsBlock.MOTION,
+                SettingsBlock.BRIGHTNESS,
+                SettingsBlock.TEXT,
+                SettingsBlock.PERM,
+                SettingsBlock.STORAGE,
+                SettingsBlock.FEEDBACK,
+            ),
+            plan.left,
+        )
+        assertEquals(
+            listOf(
+                SettingsBlock.HUD,
+                SettingsBlock.REFLINE,
+                SettingsBlock.LEVEL,
+                SettingsBlock.COMPARE,
+                SettingsBlock.DIAG,
+                SettingsBlock.ABOUT,
+                SettingsBlock.SLIDER,
+            ),
+            plan.right,
+        )
     }
 
     @Test
@@ -112,22 +135,22 @@ class SettingsLayoutTest {
                 SettingsBlock.ORIENTATION,
                 SettingsBlock.MOTION,
                 SettingsBlock.BRIGHTNESS,
-                SettingsBlock.HUD,
-                SettingsBlock.SLIDER,
+                SettingsBlock.TEXT,
+                SettingsBlock.PERM,
                 SettingsBlock.STORAGE,
+                SettingsBlock.FEEDBACK,
             ),
             plan.left,
         )
         assertEquals(
             listOf(
+                SettingsBlock.HUD,
                 SettingsBlock.REFLINE,
                 SettingsBlock.LEVEL,
                 SettingsBlock.COMPARE,
-                SettingsBlock.TEXT,
-                SettingsBlock.PERM,
-                SettingsBlock.ABOUT,
-                SettingsBlock.FEEDBACK,
                 SettingsBlock.DIAG,
+                SettingsBlock.ABOUT,
+                SettingsBlock.SLIDER,
             ),
             plan.right,
         )
