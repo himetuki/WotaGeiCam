@@ -365,12 +365,11 @@ enum class WotaChipTier(val horizontalPad: Dp, val minLabelEm: Float) {
 }
 
 /**
- * Chip 的件位形（圆角 18dp = `WotaShape.chip`，design-spec §4.2 `ohos_id_corner_radius_tips_instant_tip`）
- * 与菜单弹层的件位形（20dp = `WotaShape.menu`）。放文件级省得每颗胶囊都 new 一枚。
- * 28dp 高的件上 18dp 半径会被裁成短边一半（14dp），观感仍近全圆——HDS 就是这个口径（design-spec §4.4）。
+ * Chip / 工具胶囊的件位形：统一走全圆角 [WotaShape.pill]（画布 87 工具胶囊 96×40 r20 = 胶囊）；
+ * 分段控件才用 [WotaShape.chip]（8dp = level4）。菜单弹层用 24dp（[WotaShape.menu] = level7）。
+ * 放文件级省得每颗胶囊都 new 一枚。
  */
-private val chipShape = RoundedCornerShape(WotaShape.chip)
-private val menuShape = RoundedCornerShape(WotaShape.menu)
+private val chipShape = WotaShape.pill
 
 /**
  * 胶囊 chip：参考图顶栏「广角 13mm / 1080p 25p / 96.5G 3h20m」那一排。**全局档**，见 [WotaChipTier.Standard]。
@@ -462,8 +461,25 @@ private fun WotaChipImpl(
      * 选中 = [WotaColor.accentSurface]——13sp 白字要过 AA 正文，白字对 #007DFF 只有 3.91:1，
      * 对旧蓝 5.55:1（scripts/contrast-audit.py 实测），所以承载小字的选中面不走 [WotaColor.accent]。
      */
-    val fill = if (selected) WotaColor.accentSurface else WotaColor.chipBg
     val labelColor = if (selected) WotaColor.onAccent else WotaColor.textHi
+    // 2026-12-21 液态玻璃：纸面页（frost == null）统一走 glassThin；选中 = brand 18% 洗底 +
+    // accent 55% 描边（画布 87 工具胶囊选中态）。HUD 仍保留 GL 霜路径（wotaHudCard + accentSurface 实底），
+    // 等 P1 录制页换装时再迁。两路都保留 1vp 高光/描边纪律。
+    val chipGlass = Modifier.wotaGlass(
+        tier = WotaGlass.thin,
+        shape = chipShape,
+        tint = if (selected) WotaColor.accent else WotaColor.surface,
+        tintAlpha = if (selected) 0.18f else null,
+        borderColor = if (selected) WotaColor.accent else Color.White,
+        borderAlpha = if (selected) 0.55f else WotaGlass.BORDER_ALPHA,
+    )
+    val surfaceModifier = if (frost != null) {
+        Modifier
+            .wotaHudCard(chipShape, if (secondary != null) null else frost)
+            .background(if (selected) WotaColor.accentSurface else WotaColor.chipBg)
+    } else {
+        chipGlass
+    }
     val clickable = if (onClick == null) modifier else modifier
         .clip(chipShape)
         .then(
@@ -481,11 +497,7 @@ private fun WotaChipImpl(
     Row(
         clickable
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            // 带 secondary 标签（textLo 那级）的胶囊**不接霜**：14 号计划 §二 的审计表里
-            // textLo 在 0xA6~0xB3 这整个透光区间都不合格（worst case 2.52 < 4.5；换成白基 40% 后
-            // 实底上也只有 3.83，仍只够辅助文本档），所以承载它的件只准用 74.9% 不透明的实底。
-            .wotaHudCard(chipShape, if (secondary != null) null else frost)
-            .background(fill)
+            .then(surfaceModifier)
             .clip(chipShape)
             // 高 28dp = HDS 件高档（ohos_id_piece_height，component-map Top 8 #3）：
             // 18sp 行高 + 2×5dp 内边距正好 28，heightIn 兜住更小字体缩放的情形，随字体放大照常长高。
@@ -554,11 +566,21 @@ fun WotaIconButton(
     // 整页 live 只在 GL 真画了任一块板之后才为 true；选中态那层不透明 accentSurface 实底
     // 在"本枚板有霜"和"本枚板落在黑边、底下是自绘实底"两种情形下都兜得住图形
     val onFrost = frost != null && HudFrost.live
+    // 纸面页（frost == null）换 glassThin 圆玻璃钮；HUD 走原 GL 霜路径不动
+    val paperGlass = Modifier.wotaGlass(
+        tier = WotaGlass.thin,
+        shape = CircleShape,
+        tint = if (selected) WotaColor.accent else WotaColor.surface,
+        tintAlpha = if (selected) 0.18f else null,
+        borderColor = if (selected) WotaColor.accent else Color.White,
+        borderAlpha = if (selected) 0.55f else WotaGlass.BORDER_ALPHA,
+    )
+    val surfaceModifier = if (frost != null) Modifier.wotaHudCard(CircleShape, frost) else paperGlass
     Box(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .size(size)
-            .wotaHudCard(CircleShape, frost)
+            .then(surfaceModifier)
             // 实底画在 wotaHudCard 内侧（链上更里一环）：clip 已是圆形，fill 跟着裁；霜的让位只发生在
             // wotaHudCard 自己那层 background，这里的 fill 与 WotaChipImpl 选中底同一做法，霜动不到
             .then(
@@ -663,8 +685,10 @@ fun WotaMenuPopup(
         val appear = remember { androidx.compose.animation.core.Animatable(0f) }
         val slidePx = with(LocalDensity.current) { 14.dp.toPx() }
         androidx.compose.runtime.LaunchedEffect(Unit) { appear.animateTo(1f, motion.float) }
-        Column(
-            modifier
+        // 2026-12-21 液态玻璃：弹层壳统一 glassRegular + 菜单圆角 24vp（WotaShape.menu），
+        // 1vp 顶高光/描边由 GlassSurface 统一提供；不再散写 0.88 底与阴影。
+        GlassSurface(
+            modifier = modifier
                 .graphicsLayer {
                     alpha = appear.value
                     translationY = (1f - appear.value) * slidePx
@@ -672,42 +696,41 @@ fun WotaMenuPopup(
                     scaleY = 0.97f + 0.03f * appear.value
                 }
                 .padding(horizontal = 10.dp, vertical = 10.dp)
-                .widthIn(max = 300.dp)
-                .clip(menuShape)
-                // 底透明度与 WotaPillPopup 同一轮透明化裁决（2026-10-05）：0.97 → 0.88，
-                // 真机可调点同（PillPopup.kt 那条注释）；RGB 曲线弹窗是独立容器，豁免
-                .background(WotaColor.surface.copy(alpha = 0.88f))
-                .border(1.dp, WotaColor.acrylicBorder, menuShape)
-                .padding(vertical = 4.dp)
+                .widthIn(max = Popups.compact.width),
+            tier = WotaGlass.regular,
+            corner = WotaShape.menu,
+            tint = WotaColor.surface,
         ) {
-            if (title != null) {
-                Text(
-                    text = title,
-                    style = WotaType.label,
-                    color = WotaColor.textLo,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                )
-            }
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                entries.forEach { entry ->
+            Column(Modifier.padding(vertical = 4.dp)) {
+                if (title != null) {
                     Text(
-                        text = entry.label,
-                        style = WotaType.chip,
-                        color = if (entry.danger) WotaColor.rec else WotaColor.textHi,
+                        text = title,
+                        style = WotaType.label,
+                        color = WotaColor.textLo,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(34.dp)
-                            .clip(WotaShape.small)
-                            // 不在这里替调用方 dismiss：有些项要打开二级弹窗，
-                            // 菜单先卸载就会把二级弹窗的状态一起带走（真机踩过）
-                            .clickable(onClick = entry.onClick)
-                            .padding(horizontal = 14.dp),
-                        textAlign = TextAlign.Start
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                     )
+                }
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    entries.forEach { entry ->
+                        Text(
+                            text = entry.label,
+                            style = WotaType.chip,
+                            color = if (entry.danger) WotaColor.rec else WotaColor.textHi,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(34.dp)
+                                .clip(WotaShape.small)
+                                // 不在这里替调用方 dismiss：有些项要打开二级弹窗，
+                                // 菜单先卸载就会把二级弹窗的状态一起带走（真机踩过）
+                                .clickable(onClick = entry.onClick)
+                                .padding(horizontal = 14.dp),
+                            textAlign = TextAlign.Start
+                        )
+                    }
                 }
             }
         }

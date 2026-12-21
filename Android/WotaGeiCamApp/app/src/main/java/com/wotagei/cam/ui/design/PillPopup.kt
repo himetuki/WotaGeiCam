@@ -68,22 +68,6 @@ private const val MAX_HEIGHT_RATIO = 0.62f
 private val PILL_SLIDER_MAX_WIDTH = 220.dp
 
 /**
- * HDS 阴影 md 档（Toast/气泡/菜单默认档）落 Compose 的 elevation：令牌
- * `ohos_id_shadow_default_md_shadow`=60 / `md_offset_y`=10（tokens.json，design-spec §5.3）。
- * Compose 的 `shadow()` 没有 blur/offset 直调参数，按平台经验映射 blur ≈ 2×elevation 取 30；
- * Y 偏移不可表达——系统光源自顶部，落影天然偏下，方向与 10vp 同侧。
- * 阴影色/不透明度：HDS 素材没有 A 级色值（design-spec §1.3 缺口），用默认黑、交系统渲染。
- */
-private val HDS_SHADOW_MD_ELEVATION = 30.dp
-
-/**
- * 菜单弹层的件位形：`WotaShape.menu` 自 Top 8 #2 起是 20dp 的 **Dp** 半径值、不再是 Shape，
- * 而 shadow/clip/border 三处要的都是 Shape——包一枚放文件级，本文件三处共用（同 Widgets.kt 的
- * `chipShape`/`menuShape` 惯例，省得每处各 new 一枚）。
- */
-private val menuShape = RoundedCornerShape(WotaShape.menu)
-
-/**
  * 就近锚定的胶囊小弹窗（仿 HarmonyOS Next 的控件级浮层）。
  *
  * 三条硬约定，都是为了让"控件即入口"这件事不打断取景：
@@ -467,68 +451,59 @@ fun WotaPillPopup(
         // 内容区自己滚、标题与「收起」钉住：本机分辨率有 16 档，整块不滚的话「收起」被顶出屏幕底
         // （720p 横屏真机截图核对），弹窗也会盖住整屏
         val maxContentH = (area.height * MAX_HEIGHT_RATIO / density.density).dp
-        Column(
-            modifier
-                // 最大宽 400dp 封顶：HDS「最大拉伸到 400vp 宽度时不再跟随放大」
-                // （.tmp/hw_popup-0000001956975269.md 指向型气泡节；component-map Top 8 #6）。
-                // 上限只是 max：内容一律内容定宽（weight(fill=false) / 行不撑满），
-                // 弹窗面积由最宽的行决定（2026-10-05 紧凑化裁决）；唯一显式传宽的是镜像三选 120dp
+        // 2026-12-21 液态玻璃：弹窗壳统一 glassRegular + 32vp 超大圆角（WotaShape.sheet），
+        // 1vp 顶部高光（白 30%）+ 1vp 描边（白 20%）由 GlassSurface 统一绘制；深色层级用明度差，不用投影。
+        GlassSurface(
+            modifier = modifier
+                // 最大宽 400dp 封顶：上限只是 max，内容一律内容定宽（weight(fill=false) / 行不撑满），
+                // 弹窗面积由最宽的行决定（2026-10-05 紧凑化裁决）。
                 .widthIn(max = 400.dp)
                 .onSizeChanged { popupSize = it }
                 .graphicsLayer {
                     alpha = appearAlpha
                     scaleX = appearScale
                     scaleY = appearScale
-                }
-                // 阴影 md 档见 [HDS_SHADOW_MD_ELEVATION]；圆角对齐 HDS 菜单档 20vp
-                // （令牌 ohos_id_corner_radius_menu，design-spec §4.2；component-map Top 8 #6）
-                .shadow(
-                    elevation = HDS_SHADOW_MD_ELEVATION,
-                    shape = menuShape,
-                    ambientColor = Color.Black,
-                    spotColor = Color.Black
-                )
-                .clip(menuShape)
-                // 底透明度（2026-10-05 透明化裁决）：0.97 → 0.88，弹窗更透、画面占用量观感更轻。
-                // **真机可调点**：亮背景场景文字发虚就把这里往回调大（0.88 → 0.92 档）；
-                // scripts/contrast-audit.py 的「弹层底组」从本文件现抓这个字面量，别改成命名常量。
-                // RGB 曲线弹窗（CurvePopup）自带独立容器与自己的 0.97，豁免不动
-                .background(WotaColor.surface.copy(alpha = 0.88f))
-                .border(1.dp, WotaColor.acrylicBorder, menuShape)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                },
+            tier = WotaGlass.regular,
+            corner = WotaShape.sheet,
+            tint = WotaColor.surface,
         ) {
-            if (title != null) {
-                Text(
-                    text = title,
-                    style = WotaType.label,
-                    color = WotaColor.textLo,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
             Column(
-                Modifier.heightIn(max = maxContentH).verticalScroll(rememberScrollState()),
+                Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                content()
-            }
-            // 取景页上"点外面"很容易被误当成点按对焦，所以再给一个明确的收起命中区。
-            // 不 fillMaxWidth（2026-10-05 紧凑化）：fill 会把这行顶到弹窗最大宽，
-            // 反过来把整枚弹窗钉死在 400dp——改内容定宽 + 左右 10dp 命中加宽
-            Box(
-                Modifier
-                    .height(26.dp)
-                    .clip(WotaShape.pill)
-                    .clickable(onClick = onDismiss)
-                    .padding(horizontal = 10.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = stringResource(R.string.pill_dismiss),
-                    style = WotaType.label,
-                    color = WotaColor.textLo
-                )
+                if (title != null) {
+                    Text(
+                        text = title,
+                        style = WotaType.label,
+                        color = WotaColor.textLo,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Column(
+                    Modifier.heightIn(max = maxContentH).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    content()
+                }
+                // 取景页上"点外面"很容易被误当成点按对焦，所以再给一个明确的收起命中区。
+                // 不 fillMaxWidth（2026-10-05 紧凑化）：fill 会把这行顶到弹窗最大宽，
+                // 反过来把整枚弹窗钉死在 400dp——改内容定宽 + 左右 10dp 命中加宽
+                Box(
+                    Modifier
+                        .height(26.dp)
+                        .clip(WotaShape.pill)
+                        .clickable(onClick = onDismiss)
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stringResource(R.string.pill_dismiss),
+                        style = WotaType.label,
+                        color = WotaColor.textLo
+                    )
+                }
             }
         }
     }

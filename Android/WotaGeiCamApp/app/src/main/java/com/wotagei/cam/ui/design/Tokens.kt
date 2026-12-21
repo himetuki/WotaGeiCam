@@ -25,22 +25,30 @@ import androidx.compose.ui.unit.sp
  * 不必把三屏所有引用点改一遍，也不会出现半新半旧的中间态。
  */
 object WotaColor {
-    /** 无画面时的底：暖黑（原冷灰 0xFF0E1116 与参考图气质不符） */
-    val bg = Color(0xFF12100E)
-    val surface = Color(0xFF1C1917)
-    val layer = Color(0xFF26221F)
-    val outline = Color(0xFF3A342F)
+    // ---- 2026-12-21 全界面改造：规范 §2.0 色板（深色） ----
+    // brand 选中/开关/滑块/焦点；warning 录制/危险；alert 次级警示/星环；
+    // confirm 已授予/已回正；bg 深色底；surface 三级明度阶梯；divider 分隔线；
+    // 文本白 100% / 66% / 40%。深色层级用明度差，不用投影；彩色只用于语义。
+    val brand = Color(0xFF1F71FF)
+    val warning = Color(0xFFE84026)
+    val alert = Color(0xFFED6F21)
+    val confirm = Color(0xFF64BB5C)
+    val surfaceHigh = Color(0xFF262626)
+    val surfaceHigher = Color(0xFF2E2E2E)
+    val divider = Color(0xFF3A3A3A)
+    val textPrimary = Color(0xFFFFFFFF)
+    val textSecondary = Color(0xA8FFFFFF)
+    val textTertiary = Color(0x66FFFFFF)
 
-    /**
-     * 选中态主色（**图形/激活填充**档）。2026-10-02 换代：0xFF0A59F7 → **#007DFF**（design-spec §2.1：
-     * 现行 HarmonyOS `brand`/`ohos_id_color_emphasize`，color.json L1424/L40；#0A59F7 是旧一代残留，
-     * color_sys.json L304）。本 App 常暗，深色语境的映射按 design-spec §2.3 拆成三枚，别混用：
-     * - 承载**白字小字的面**走 [accentSurface]——白字对 #007DFF 只有 3.91:1，过不了 AA 正文；
-     * - 控件激活/按压态档 [accentActive]；深色强调变体 [accentDim]。
-     * 它自己作前景（图标 tint/描边/小字文字色）压 bg ≈4.9、压板 ≈4.8，比旧蓝的 3.4 反而更好
-     * （scripts/contrast-audit.py 同式复核）。
-     */
-    val accent = Color(0xFF007DFF)
+    /** 页面底（规范 §2.0 bg #000000） */
+    val bg = Color(0xFF000000)
+    /** 卡片明度阶梯：surface #1A1A1A / layer #262626（另有 [surfaceHigher] #2E2E2E） */
+    val surface = Color(0xFF1A1A1A)
+    val layer = Color(0xFF262626)
+    val outline = Color(0xFF3A3A3A)
+
+    /** 品牌主色 brand #1F71FF（规范 §2.0）：选中、开关、滑块、焦点。 */
+    val accent = Color(0xFF1F71FF)
 
     /**
      * 承载小字的强调**面**：旧强调蓝 #0A59F7 的保留档（对比度闸门的取舍，design-spec §2.5 有记）。
@@ -53,7 +61,11 @@ object WotaColor {
      * 控件激活/按压态：HDS 深色控件激活 `ohos_id_color_component_activated_dark` = **#317AF7**
      * （design-spec §2.3，color_dark.json L48）。白字对它 3.99:1，同 [accent] 只准图形/大字。
      */
-    val accentActive = Color(0xFF317AF7)
+    /**
+     * 控件激活/按压态：规范 §2.0 brand（深色主题强调色统一 #1F71FF）。
+     * 字段名保留供既有调用点（WotaSwitch/SettingsScreen）零改动引用。
+     */
+    val accentActive = Color(0xFF1F71FF)
 
     /**
      * 「这颗能点」的**提示描边**色：accent 压到 45% 不透明度。
@@ -69,7 +81,7 @@ object WotaColor {
      *  提到 0xFF3D7BFF（对 bg 非文字 3:1 档 ≈4.97 过）——深色主题的压暗态也不该暗过 3:1。
      *  2026-10-02 再贴 HDS：换 `emphasize_dark` **#006CDE**（design-spec §2.3，color_dark.json L24），
      *  压 bg ≈3.80:1 仍过非文字 3:1 档（scripts/contrast-audit.py 复核）；它只用于吸附预览描边这类图形。 */
-    val accentDim = Color(0xFF006CDE)
+    val accentDim = Color(0xFF1F71FF)
 
     /**
      * Chip/操作块**常态底**：HDS `ohos_id_color_button_normal` = **#0C182431**（design-spec §2.2，
@@ -81,8 +93,10 @@ object WotaColor {
 
     /** 选中态文字色（原深绿 0xFF0C2417）：规格「蓝底白字」，压在 [accentSurface] 上 AA=5.55:1 过 4.5 */
     val onAccent = Color(0xFFFFFFFF)
-    val rec = Color(0xFFE5484D)
-    val warn = Color(0xFFF5A524)
+    /** 录制键 / 录制中 / 危险：规范 §2.0 warning #E84026 */
+    val rec = Color(0xFFE84026)
+    /** 次级警示 / 星环：规范 §2.0 alert #ED6F21 */
+    val warn = Color(0xFFED6F21)
 
     /** 播放进度条：来源=用户 2026-10-01 视觉规格「已播放 #FFFFFF、未播放 #333333」 */
     val sliderFill = Color(0xFFFFFFFF)
@@ -100,18 +114,11 @@ object WotaColor {
     val focus = Color(0xFFE8A33D)
 
     /**
-     * 深色文字三档：**白基色 + alpha 0xDB(86%) / 0x99(60%) / 0x66(40%)**（HDS 深色文字规范，
-     * design-spec §2.3 color_dark.json L124/L132/L140、§7；2026-10-02 从三个固定暖灰
-     * #F3F1EE/#CFC9C2/#A9A39C 换代）。字段名不动，调用点零改动。
-     *
-     * 门槛（scripts/contrast-audit.py，文字 alpha 先 src-over 再比）：textHi/textMid 压 bg/卡/浮层/
-     * HUD 实底板全部过正文 4.5；textLo 只够非正文/辅助文本的 3:1 档（实测 ≈3.7~3.8）——
-     * **textLo 只准用于非正文**（时间戳、次级标签这类），正文与数值一律 [textMid] 以上。
-     * 「承载 textLo 的件不接霜」的老规矩不变：霜 worst case（白墙透光）它只有 ≈2.5，
-     * 比旧暖灰的 2.80 还低，所以那条规避路径仍然必需。
+     * 深色文字三档（规范 §2.0）：白 100% / 66% / 40%（[textPrimary] / [textSecondary] / [textTertiary]）。
+     * 字段名不动，既有调用点零改动；旧注释里的 0xDB/0x99 已随 v2.3 色板统一。
      */
-    val textHi = Color(0xDBFFFFFF)
-    val textMid = Color(0x99FFFFFF)
+    val textHi = Color(0xFFFFFFFF)
+    val textMid = Color(0xA8FFFFFF)
     val textLo = Color(0x66FFFFFF)
 
     /** 参考线：非红线一律半透明白，红线固定红 */
@@ -173,9 +180,26 @@ object WotaSpace {
     val l: Dp = 16.dp
     val xl: Dp = 24.dp
     val xxl: Dp = 32.dp
+
+    /** 48vp：弹窗/页面大间距档（画布 04 D 节 4vp 栅格：xxs..xxxl = 2/4/8/12/16/24/32/48） */
+    val xxxl: Dp = 48.dp
 }
 
 object WotaShape {
+    /**
+     * 官方 corner_radius Token 子集（规范 §0.1 / 画布 04 B 节）：
+     * 2 / 4 / 6 / 8 / 12 / 16 / 24 / 32。所有界面圆角都落在这一套上，不另立命名。
+     * 弹窗与半模态用 [sheet]（32vp 超大圆角）。
+     */
+    val level1: Dp = 2.dp
+    val level2: Dp = 4.dp
+    val level3: Dp = 6.dp
+    val level4: Dp = 8.dp
+    val level5: Dp = 12.dp
+    val level6: Dp = 16.dp
+    val level7: Dp = 24.dp
+    val sheet: Dp = 32.dp
+
     /**
      * 圆角**半径值**（dp）——同一件事的唯一真源。
      *
@@ -190,10 +214,12 @@ object WotaShape {
      * [WotaShape.pill] 与 `CircleShape` 没有这一档：它们的半径恒等于**短边一半**，
      * 由注册点在量到实测尺寸之后现场算（送进表的是负数哨兵，见 camera 侧的 `frostResolveRadiusPx`）。
      */
-    val radiusCard: Dp = 14.dp
-    val radiusLarge: Dp = 18.dp
-    val radiusSmall: Dp = 8.dp
-    val radiusMedium: Dp = 12.dp
+    /** HUD 常驻小卡半径：统一到 token level6 = 16dp（原 14dp 不在官方 2/4/6/8/12/16/24/32 阶梯上）。 */
+    val radiusCard: Dp = level6
+    /** 浮层/次级卡半径：统一到 token level6 = 16dp（原 18dp）。 */
+    val radiusLarge: Dp = level6
+    val radiusSmall: Dp = level4
+    val radiusMedium: Dp = level5
 
     /**
      * **件位圆角**（design-spec §4.2「按件定值」，float.json L328–L432；Top 8 #2 的四方共同契约，
@@ -206,18 +232,21 @@ object WotaShape {
      * ⚠ 原 `WotaShape.card: RoundedCornerShape(14)` 因与本枚撞名已按契约改为 Dp 24：
      * 要 Shape 就地写 `RoundedCornerShape(card)`（[com.wotagei.cam.ui.design.wotaCard] 的默认形参已是它）。
      */
-    val card = 24.dp      // 大卡：相册卡/弹窗/半模态底板（ohos_id_corner_radius_card）
-    val dialog = 24.dp    // 弹窗（ohos_id_corner_radius_dialog）
-    val menu = 20.dp      // 菜单/气泡（ohos_id_corner_radius_menu）
-    val button = 20.dp    // 按钮（≈40vp 高按钮的胶囊半径，ohos_id_corner_radius_button）
-    val chip = 18.dp      // Chip/轻提示（ohos_id_corner_radius_tips_instant_tip）
-    val icon = 8.dp       // 图标底板（ohos_id_corner_radius_icon）
-    val check = 4.dp      // 勾选框（ohos_id_corner_radius_check_box）
+    // 2026-12-21 全界面改造：件位圆角全部落回官方 token（§0.1 / 画布 04）：
+    // 卡片/菜单 24（level7）、弹窗/半模态 32（sheet）、按钮 16（level6）、
+    // chip/图标底板 8（level4）、勾选框 4（level2）。字段名保留，调用点零改动。
+    val card = level7      // 大卡：相册卡/设置页卡片/弹层底板
+    val dialog = sheet     // 弹窗/半模态：32vp 超大圆角
+    val menu = level7      // 菜单/气泡：24vp
+    val button = level6    // 按钮：16vp
+    val chip = level4      // Chip/分段/轻提示：8vp
+    val icon = level4      // 图标底板：8vp
+    val check = level2     // 勾选框：4vp
 
     /** 胶囊：参考图顶栏读数、状态点、模式选中态全是全圆角 */
     val pill = RoundedCornerShape(percent = 50)
 
-    /** 弹层/浮层与次级卡（18dp 沿用 radiusLarge；大卡/菜单/Chip 有各自的件位档，见上面那批 Dp） */
+    /** 弹层/浮层与次级卡（16dp = radiusLarge；大卡/菜单/Chip 有各自的件位档，见上面那批 Dp） */
     val large = RoundedCornerShape(radiusLarge)
 
     /** 兼容上一轮命名，值收敛到新体系 */

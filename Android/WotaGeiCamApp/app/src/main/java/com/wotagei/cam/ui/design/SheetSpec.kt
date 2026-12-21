@@ -30,8 +30,8 @@ internal val SheetMinHeight = 320.dp
 internal const val SheetMaxShortRatio = 0.9f
 internal val SheetSignalGap = 8.dp
 
-/** 弹窗内间距 12dp（⑤；design-spec §5.1 `ohos_id_default_padding_start/end`=12vp） */
-internal val SheetInnerPadding = 12.dp
+/** 弹窗内间距 20dp（2026-12-21 全界面改造：§3 统一口径「内边距 20vp」，原 12dp 旧值作废） */
+internal val SheetInnerPadding = 20.dp
 
 internal const val SheetCenterBreakpoint = 600
 

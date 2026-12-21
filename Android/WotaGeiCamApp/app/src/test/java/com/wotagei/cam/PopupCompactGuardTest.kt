@@ -14,9 +14,11 @@ import org.junit.Test
 /**
  * 弹窗三连改（2026-10-05 用户裁决）的结构守卫：
  *
- * 1. **透明化**：弹窗壳底 alpha 0.97 → 0.88，落点是 `WotaPillPopup`（PillPopup.kt）与
- *    `WotaMenuPopup`（Widgets.kt）两处共用面；RGB 曲线弹窗（CurvePopup）**豁免**——
- *    它自带独立容器与自己的 0.97，必须原样保留（用户原话「除了 RGB 曲线弹窗以外」）。
+ * 1. **玻璃壳统一**（2026-12-21 v2.3 全界面改造，取代旧「0.97→0.88 透明化」裁决）：
+ *    弹窗壳底一律走 `GlassSurface` + `WotaGlass.regular`，圆角 32（`WotaShape.sheet`）/
+ *    菜单 24（`WotaShape.menu`），不再在调用点散写 `surface.copy(alpha=…)` 或阴影；
+ *    落点是 `WotaPillPopup`（PillPopup.kt）与 `WotaMenuPopup`（Widgets.kt）两处共用面；
+ *    RGB 曲线弹窗（CurvePopup）**本轮仍豁免**（独立容器，待 P2 弹窗批次迁移）。
  * 2. **紧凑化**：weight 行一律 `fill = false`、行不 fillMaxWidth、定宽常量废除——
  *    「两三字符按钮拉成二十字符长」的根因就是 fill 撑满弹窗最大宽（400dp）。
  * 3. **右 Dock 弹窗贴右 + 锚点冻结**：`rightEdgeAnchorOf` 合成锚点的**行为桥**
@@ -34,22 +36,30 @@ class PopupCompactGuardTest {
     // --------------------------------------------------------------- 1. 透明化
 
     @Test
-    fun `弹窗壳底透明度落在两处共用面且曲线弹窗豁免`() {
+    fun `弹窗壳统一走glassRegular且曲线弹窗本轮豁免`() {
         val pill = main("ui/design/PillPopup.kt")
         val widgets = main("ui/design/Widgets.kt")
         val curve = main("ui/dialog/CurvePopup.kt")
         assertTrue(
-            "WotaPillPopup 壳底必须是 0.88（2026-10-05 透明化）",
-            pill.contains("WotaColor.surface.copy(alpha = 0.88f)")
+            "WotaPillPopup 壳必须走 GlassSurface + glassRegular + sheet 圆角",
+            pill.contains("GlassSurface(") &&
+                pill.contains("tier = WotaGlass.regular") &&
+                pill.contains("corner = WotaShape.sheet")
         )
-        assertTrue("PillPopup.kt 不许再留 0.97 底", !pill.contains("0.97f"))
         assertTrue(
-            "WotaMenuPopup 与 PillPopup 同一轮透明化",
-            widgets.contains("WotaColor.surface.copy(alpha = 0.88f)")
+            "PillPopup.kt 不许再散写 surface.copy(alpha=…)/0.97 旧壳底",
+            !pill.contains("surface.copy(alpha =") && !pill.contains("0.97f")
         )
-        // 豁免清单：CurvePopup 独立容器保持 0.97，不许被顺手改掉
-        assertTrue("CurvePopup 必须保持自带 0.97（豁免）", curve.contains("alpha = 0.97f"))
-        assertTrue("CurvePopup 不在透明化范围", !curve.contains("0.88f"))
+        assertTrue(
+            "WotaMenuPopup 同样走 GlassSurface + glassRegular + menu 圆角",
+            widgets.contains("GlassSurface(") &&
+                widgets.contains("tier = WotaGlass.regular") &&
+                widgets.contains("corner = WotaShape.menu")
+        )
+        assertTrue("Widgets.kt 菜单壳不许再散写 0.88 旧底", !widgets.contains("alpha = 0.88f"))
+        // 豁免清单：CurvePopup 独立容器本轮保持 0.97，待 P2 弹窗批次再迁移
+        assertTrue("CurvePopup 本轮仍保持自带 0.97（豁免）", curve.contains("alpha = 0.97f"))
+        assertTrue("CurvePopup 不在本轮玻璃壳迁移范围", !curve.contains("0.88f"))
     }
 
     // --------------------------------------------------------------- 2. 紧凑化
@@ -181,10 +191,11 @@ class PopupCompactGuardTest {
     @Test
     fun `尺子自己能红`() {
         val pill = main("ui/design/PillPopup.kt")
-        // 透明化被改回 0.97 ⇒ 必红
+        // 玻璃档被换错（regular → ultra）⇒ 必红
         assertTrue(
-            "透明化回退必须红",
-            !pill.replace("0.88f", "0.97f").contains("alpha = 0.88f")
+            "弹窗玻璃档回退必须红",
+            !pill.replace("tier = WotaGlass.regular", "tier = WotaGlass.ultra")
+                .contains("tier = WotaGlass.regular")
         )
         // weight fill=false 被删 ⇒ fill=false 计数清零、裸 weight 涨到 5，两条判据都爆
         val mutated = pill.replace(", fill = false", "")
