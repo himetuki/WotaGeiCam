@@ -379,6 +379,8 @@
     <string name="marker_color_yellow">黄色</string>
     <!-- 画布 27 选色面板标题（站位线颜色）；仅新增画布明确标题，不改既有色名资源 -->
     <string name="marker_color_panel_title">站位线颜色</string>
+    <string name="marker_spread">间距</string>
+    <string name="marker_spread_note">spread %1$s（整组展开宽度，%2$s–%3$s）</string>
     <string name="marker_color_cyan">青色</string>
     <string name="marker_color_magenta">品红</string>
     <string name="marker_color_green">绿色</string>

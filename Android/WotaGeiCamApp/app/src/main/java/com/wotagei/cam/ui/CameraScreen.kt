@@ -101,7 +101,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size as GeoSize
 import androidx.compose.ui.graphics.ColorFilter
@@ -2354,28 +2356,121 @@ fun CameraScreen(
                                         }
                                     )
                                 }
-                                // 间距滑杆 = 调「整组展开宽度」：等距线随之变疏/变密（方向一致），
-                                // 任意 (线数, spread) 组合都保证全部线落在预览宽内（MarkerLines 头注）
-                                Slider(
-                                    value = markerSpread,
-                                    onValueChange = {
-                                        params.markerSpread.value = MarkerLines.clampSpread(it)
-                                    },
-                                    // 松手落盘（2026-10-27）：间距入档，和 PillSlider 同一套"完成点写盘"
-                                    // 纪律——拖拽中途不写盘，避免每帧 commit
-                                    onValueChangeFinished = { persist.flush() },
-                                    valueRange = MarkerLines.MIN_SPREAD..MarkerLines.MAX_SPREAD,
-                                    // 宽屏保持 220dp；窄窗/分屏按实测可用宽收缩（Y55），
-                                    // 否则左缘钳制会把右缘顶过右 Dock 槽左缘
-                                    modifier = Modifier
+                                // 画布 27：间距控件行 = 4dp 轨道（#262626 / 激活 brand）+ 14dp 白旋钮，
+                                // 右侧 9sp「间距」；底下脚注实时显示 spread 当前值与范围。
+                                // 宽度上限与旧锚点一致（220dp 与右 Dock 保留区取小），滑杆由 M3 负责触摸，
+                                // 视觉由下层 Canvas 按同一 value 绘制。
+                                Row(
+                                    Modifier
                                         .widthIn(max = minOf(220.dp, markerPopupMaxWidth))
                                         .fillMaxWidth(),
-                                    // 画布 27：轨道 #262626 / 激活 brand / 白色旋钮
-                                    colors = SliderDefaults.colors(
-                                        thumbColor = WotaColor.textHi,
-                                        activeTrackColor = WotaColor.accent,
-                                        inactiveTrackColor = WotaColor.surfaceHigh
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .weight(1f)
+                                            .height(40.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        val fraction = (
+                                            (markerSpread - MarkerLines.MIN_SPREAD) /
+                                                (MarkerLines.MAX_SPREAD - MarkerLines.MIN_SPREAD)
+                                            ).coerceIn(0f, 1f)
+                                        Canvas(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .height(20.dp)
+                                        ) {
+                                            val inset = 7.dp.toPx()
+                                            val trackLen = (size.width - inset * 2f).coerceAtLeast(1f)
+                                            val cy = size.height / 2f
+                                            val trackH = 4.dp.toPx()
+                                            val knobR = 7.dp.toPx()
+                                            val startX = inset
+                                            val knobX = startX + trackLen * fraction
+                                            drawRoundRect(
+                                                color = WotaColor.surfaceHigh,
+                                                topLeft = Offset(startX, cy - trackH / 2f),
+                                                size = Size(trackLen, trackH),
+                                                cornerRadius = CornerRadius(trackH / 2f)
+                                            )
+                                            drawRoundRect(
+                                                color = WotaColor.accent,
+                                                topLeft = Offset(startX, cy - trackH / 2f),
+                                                size = Size((knobX - startX).coerceAtLeast(0f), trackH),
+                                                cornerRadius = CornerRadius(trackH / 2f)
+                                            )
+                                            drawCircle(
+                                                color = WotaColor.textHi,
+                                                radius = knobR,
+                                                center = Offset(knobX, cy)
+                                            )
+                                        }
+                                        // 间距滑杆 = 调「整组展开宽度」：等距线随之变疏/变密（方向一致），
+                                        // 任意 (线数, spread) 组合都保证全部线落在预览宽内（MarkerLines 头注）
+                                        Slider(
+                                            value = markerSpread,
+                                            onValueChange = {
+                                                params.markerSpread.value = MarkerLines.clampSpread(it)
+                                            },
+                                            // 松手落盘（2026-10-27）：间距入档，和 PillSlider 同一套"完成点写盘"
+                                            // 纪律——拖拽中途不写盘，避免每帧 commit
+                                            onValueChangeFinished = { persist.flush() },
+                                            valueRange = MarkerLines.MIN_SPREAD..MarkerLines.MAX_SPREAD,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(40.dp),
+                                            // 视觉由下层 Canvas 绘制；M3 默认轨道/旋钮透明，只留触摸层
+                                            colors = SliderDefaults.colors(
+                                                thumbColor = Color.Transparent,
+                                                activeTrackColor = Color.Transparent,
+                                                inactiveTrackColor = Color.Transparent,
+                                                activeTickColor = Color.Transparent,
+                                                inactiveTickColor = Color.Transparent,
+                                                disabledThumbColor = Color.Transparent,
+                                                disabledActiveTrackColor = Color.Transparent,
+                                                disabledInactiveTrackColor = Color.Transparent,
+                                                disabledActiveTickColor = Color.Transparent,
+                                                disabledInactiveTickColor = Color.Transparent
+                                            )
+                                        )
+                                    }
+                                    Text(
+                                        text = stringResource(R.string.marker_spread),
+                                        style = TextStyle(
+                                            fontSize = 9.sp,
+                                            lineHeight = 12.sp,
+                                            shadow = Shadow(
+                                                color = Color.Black,
+                                                offset = Offset(1f, 1f),
+                                                blurRadius = 3f
+                                            )
+                                        ),
+                                        color = WotaColor.textMid,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(start = 6.dp)
                                     )
+                                }
+                                val spreadNoteStyle = TextStyle(
+                                    fontSize = 9.sp,
+                                    lineHeight = 12.sp,
+                                    shadow = Shadow(
+                                        color = Color.Black,
+                                        offset = Offset(1f, 1f),
+                                        blurRadius = 3f
+                                    )
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.marker_spread_note,
+                                        String.format(Locale.US, "%.2f", markerSpread),
+                                        String.format(Locale.US, "%.2f", MarkerLines.MIN_SPREAD),
+                                        String.format(Locale.US, "%.2f", MarkerLines.MAX_SPREAD)
+                                    ),
+                                    style = spreadNoteStyle,
+                                    color = WotaColor.textMid,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
