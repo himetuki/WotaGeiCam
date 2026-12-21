@@ -1775,6 +1775,11 @@ fun HudReadoutZone(
     /** 读数块的默认表格子（#80）：预留**列数**用，透明底板 ⇒ 预留不花观感钱；纵向是有意留的缺口，
      *  理由逐条写在 [GridAnchor] 的文件头。无默认值（#69 铁律） */
     defaultCells: Map<HudEntry, GridCell>,
+    /**
+     * 一行几颗：必须与 [com.wotagei.cam.ui.planReadoutRow] 的 `perRow` 同源，不能硬编码 3——
+     * 窄宽/分屏/自定义布局 plan 给 2 时，读数行要与网格落位一致。缺省 3 仅兜底旧调用。
+     */
+    perRow: Int = 3,
     modifier: Modifier = Modifier
 ) {
     // P1 画布 05 §1.4（1600×900dp 参考板）：右下 6 项读数 = 3 列 × 2 行裸文字
@@ -1813,7 +1818,7 @@ fun HudReadoutZone(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(rowGap)
             ) {
-                gridItems.chunked(3).forEach { rowItems ->
+                gridItems.chunked(perRow.coerceAtLeast(1)).forEach { rowItems ->
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(colGap),
                         verticalAlignment = Alignment.Top

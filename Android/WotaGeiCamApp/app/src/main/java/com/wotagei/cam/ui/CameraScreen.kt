@@ -2605,6 +2605,8 @@ fun CameraScreen(
                                 // #80：读数块只预留**列数**（透明底板 ⇒ 不花观感钱），纵向那一轴是有意留的缺口，
                                 // 理由与两条出路都写在 GridAnchor 的文件头
                                 hudLayout.defaultGridOf(HudZone.READOUT, gridPlan),
+                                // 与 planReadoutRow 同源的 perRow：窄宽/分屏 plan=2 时不再硬排 3 列
+                                perRow = readoutPlan.perRow,
                                 // 手机短屏：右缘让出右轨（8dp 边距 + 48dp 命中宽）⇒ 3×2 读数与右轨不重叠
                                 modifier = Modifier.padding(end = if (p1TallScreen) 0.dp else 56.dp)
                             )

@@ -116,7 +116,7 @@
     <string name="set_feedback_open_failed">打开失败：本机没有能打开链接的应用</string>
     <!-- 检查更新（纯手动：仅点击时联网，无自动检查） -->
     <string name="set_update">检查更新</string>
-    <string name="set_update_idle">点此联网检查 GitHub 最新版</string>
+    <string name="set_update_idle">点此联网检查</string>
     <string name="set_update_checking">检查中…</string>
     <string name="set_update_cancelling">取消中…</string>
     <string name="set_update_latest">已是最新版本</string>
@@ -149,7 +149,7 @@
     <string name="set_update_close">关闭</string>
     <string name="set_update_size_unknown">大小未知</string>
     <!-- 所有文件访问：删改本机任何视频都不弹系统英文确认框的前提 -->
-    <string name="set_group_storage">所有文件访问</string>
+    <string name="set_group_storage">存储与文件访问</string>
     <string name="set_storage_note">可选权限。系统里这项叫「所有文件访问」：授予后，系统层面会允许本应用读写共享存储中的全部文件（不止视频）；本应用只把它用于跨应用视频的删除、回收站、还原与重命名，不会读取或上传其他文件。录制、查看和管理自录视频不需要它。不授予时：自录视频照常管理；改动其他应用的视频会失败并提示回到这里开启，本应用不会自动提升权限。可随时回此处开关。</string>
     <string name="set_storage_open">去系统设置打开</string>
     <string name="set_storage_on">已开启</string>
