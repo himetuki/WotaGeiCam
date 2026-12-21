@@ -93,10 +93,12 @@ import com.wotagei.cam.ui.anim.MotionMode
 import com.wotagei.cam.ui.dialog.bitrateText
 import com.wotagei.cam.ui.dialog.sampleRateText
 import com.wotagei.cam.ui.design.GlassSurface
+import com.wotagei.cam.ui.design.NoticeTone
 import com.wotagei.cam.ui.design.PillSlider
 import com.wotagei.cam.ui.design.WotaColor
 import com.wotagei.cam.ui.design.WotaGlass
 import com.wotagei.cam.ui.design.WotaHit
+import com.wotagei.cam.ui.design.WotaInlineNote
 import com.wotagei.cam.ui.design.WotaShape
 import com.wotagei.cam.ui.design.WotaSpace
 import com.wotagei.cam.ui.design.WotaSwitch
@@ -104,7 +106,6 @@ import com.wotagei.cam.ui.design.WotaType
 import com.wotagei.cam.ui.design.wotaCard
 import com.wotagei.cam.ui.design.wotaGlass
 import com.wotagei.cam.ui.theme.MonoStyle
-import com.wotagei.cam.ui.theme.WotaRec
 import com.wotagei.cam.ui.theme.WotaText
 import com.wotagei.cam.ui.widget.SliderKey
 import com.wotagei.cam.ui.widget.TierItem
@@ -1515,16 +1516,20 @@ private fun BlockFeedback() {
         }
         NoteText(text = stringResource(R.string.set_feedback_note))
         if (openFailed) {
-            NoteText(
+            // 打开失败 = 失败回执：左竖条语义红（画布 81 InlineNote 规格），不新建色
+            WotaInlineNote(
                 text = stringResource(R.string.set_feedback_open_failed),
-                // 失败提示与权限「未授权」同一强调色（WotaRec），不新建色
-                color = WotaRec
+                tone = NoticeTone.Error,
+                modifier = Modifier.padding(top = WotaSpace.xs)
             )
         }
     }
 }
 
 // ------------------------------------------------------------------ 小件
+
+/** 诊断动作回执（文字 + 语义色）：失败/部分失败不再与成功共用强调蓝。 */
+private data class DiagStatus(val text: String, val tone: NoticeTone)
 
 /**
  * 诊断日志区块（2026-10-09 用户指令「把日志功能加上」；2026-10-13 用户裁决「总开关默认关 + 清除」）：
@@ -1545,7 +1550,7 @@ private fun BlockDiag(prefs: SharedPreferences) {
     var verbose by remember { mutableStateOf(WotaSettings.diagVerbose(prefs)) }
     // 正在跑的动作（null = 空闲）：三颗按钮各自显示忙态，互不串台
     var busy by remember { mutableStateOf<String?>(null) }
-    var status by remember { mutableStateOf<String?>(null) }
+    var status by remember { mutableStateOf<DiagStatus?>(null) }
     // B09：日志占用要枚举目录（磁盘 IO），不许在组合期同步跑在主线程。
     // null = 还没算出来，显示占位；每次动作/清除后 bump [usageTick] 重算。
     var usageBytes by remember { mutableStateOf<Long?>(null) }
@@ -1709,9 +1714,15 @@ private fun BlockDiag(prefs: SharedPreferences) {
                         busy = null
                         usageTick++
                         if (res == null) {
-                            status = context.getString(R.string.set_diag_share_failed)
+                            status = DiagStatus(
+                                text = context.getString(R.string.set_diag_share_failed),
+                                tone = NoticeTone.Error
+                            )
                         } else {
-                            status = context.getString(R.string.set_diag_share_done, res.file.name)
+                            status = DiagStatus(
+                                text = context.getString(R.string.set_diag_share_done, res.file.name),
+                                tone = NoticeTone.Success
+                            )
                             shareLogFile(context, res.file)
                         }
                     }
@@ -1731,12 +1742,18 @@ private fun BlockDiag(prefs: SharedPreferences) {
                         busy = null
                         usageTick++
                         status = if (res == null) {
-                            context.getString(R.string.set_diag_export_failed)
+                            DiagStatus(
+                                text = context.getString(R.string.set_diag_export_failed),
+                                tone = NoticeTone.Error
+                            )
                         } else {
-                            context.getString(
-                                R.string.set_diag_export_done,
-                                res.file.name,
-                                res.file.parent ?: ""
+                            DiagStatus(
+                                text = context.getString(
+                                    R.string.set_diag_export_done,
+                                    res.file.name,
+                                    res.file.parent ?: ""
+                                ),
+                                tone = NoticeTone.Success
                             )
                         }
                     }
@@ -1757,25 +1774,34 @@ private fun BlockDiag(prefs: SharedPreferences) {
                         busy = null
                         usageTick++
                         status = when (res.state) {
-                            Diag.DiagClearState.CLEARED -> context.getString(R.string.set_diag_cleared)
-                            Diag.DiagClearState.PARTIAL -> context.getString(
-                                R.string.set_diag_clear_partial, res.removed, res.failed
+                            Diag.DiagClearState.CLEARED -> DiagStatus(
+                                text = context.getString(R.string.set_diag_cleared),
+                                tone = NoticeTone.Success
                             )
-                            Diag.DiagClearState.FAILED -> if (res.failed > 0) {
-                                context.getString(R.string.set_diag_clear_failed, res.failed)
-                            } else {
-                                context.getString(R.string.set_diag_clear_error)
-                            }
+                            Diag.DiagClearState.PARTIAL -> DiagStatus(
+                                text = context.getString(
+                                    R.string.set_diag_clear_partial, res.removed, res.failed
+                                ),
+                                tone = NoticeTone.Warn
+                            )
+                            Diag.DiagClearState.FAILED -> DiagStatus(
+                                text = if (res.failed > 0) {
+                                    context.getString(R.string.set_diag_clear_failed, res.failed)
+                                } else {
+                                    context.getString(R.string.set_diag_clear_error)
+                                },
+                                tone = NoticeTone.Error
+                            )
                         }
                     }
                 }
             )
         }
         status?.let {
-            Text(
-                text = it,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 12.sp),
-                color = WotaColor.accent,
+            WotaInlineNote(
+                text = it.text,
+                tone = it.tone,
+                maxLines = 3,
                 modifier = Modifier.padding(top = WotaSpace.s)
             )
         }
