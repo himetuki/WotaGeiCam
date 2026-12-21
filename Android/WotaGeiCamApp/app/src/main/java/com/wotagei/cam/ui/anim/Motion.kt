@@ -235,6 +235,14 @@ class MotionSpec(val mode: MotionMode, private val timeScale: Float, private val
         if (reduced || mode == MotionMode.PLAIN) 0
         else (index.coerceAtLeast(0) * 20).coerceAtMost(60)
 
+    /** 96 标题文字上浮：液态 8vp / 流畅 4vp / 无动画与 reduced 0（配合 float 槽位淡入上移） */
+    val titleRiseDp: Float = when {
+        reduced -> 0f
+        mode == MotionMode.LIQUID -> 8f
+        mode == MotionMode.FLUENT -> 4f
+        else -> 0f
+    }
+
     /** 权限状态点是否呼吸：PLAIN（无动画）与系统 reduced 一律静态常亮 */
     val permBreathEnabled: Boolean = mode != MotionMode.PLAIN && !reduced
 

@@ -707,11 +707,23 @@ fun SettingsScreen(
                         modifier = Modifier.size(26.dp)
                     )
                 }
+                // 画布 96「标题上浮」：int 入 8vp/4vp 淡入上浮（motion.float；PLAIN/reduced 静态）。
+                val riseMotion = LocalMotion.current
+                val riseEnabled = riseMotion.mode != MotionMode.PLAIN && riseMotion.pressScale < 1f
+                val titleRise = remember { Animatable(if (riseEnabled) 0f else 1f) }
+                LaunchedEffect(Unit) {
+                    if (riseEnabled) titleRise.animateTo(1f, riseMotion.float)
+                }
                 Text(
                     text = stringResource(R.string.set_title),
                     style = WotaType.title.copy(fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold),
                     color = WotaColor.textHi,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .graphicsLayer {
+                            alpha = titleRise.value.coerceIn(0f, 1f)
+                            translationY = (1f - titleRise.value) * riseMotion.titleRiseDp.dp.toPx()
+                        }
                 )
                 Text(
                     text = "v" + BuildConfig.VERSION_NAME,
