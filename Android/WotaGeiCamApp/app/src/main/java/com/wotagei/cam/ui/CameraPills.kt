@@ -1009,30 +1009,43 @@ private fun WbPill(
         verticalPadding = 20.dp
     ) {
         // 白平衡属录制中可调白名单（A4）：预设行保持可选，否则手动组（色温/色调）不可达
-        PillChoices(
-            options = WbPreset.values().mapIndexed { i, p ->
-                // 手动档的门控（2026-10-26 反馈 #6）：增益生效的契约前提是 HAL 声明了
-                // TRANSFORM_MATRIX（见 CameraAbility.colorCorrectionModes）。没声明时手动档
-                // 按"选了也不生效"处理——在场但禁用，点了给解释（与对焦/闪光胶囊同一手法）。
-                // 预设档不受影响（走 AWB_MODE，另有 awbModes 门控）。
-                val ok = when {
-                    p != WbPreset.MANUAL -> ability?.awbModes?.contains(p.awbMode) != false
-                    // ability 为 null（编辑器/枚举前）放行：门控真源在 WotaParams.applyWhiteBalance 的回弹。
-                    // 2026-10-28：HAL 不采纳增益、但 GPU 管线在 ⇒ 由画面算法兜底，手动档**可用**
-                    // （DIRECT 没有场景层，仍按不可用出）
-                    else -> ability == null ||
-                        ability.manualWhiteBalancePossible() ||
-                        renderMode == RenderMode.GPU
+        // 画布 36/37：9 档 3 列等宽玻璃按钮（自动/白炽灯/荧光灯…手动色温），保留 XML 门控与写入逻辑。
+        val wbOptions = WbPreset.values().mapIndexed { i, p ->
+            // 手动档的门控（2026-10-26 反馈 #6）：增益生效的契约前提是 HAL 声明了
+            // TRANSFORM_MATRIX（见 CameraAbility.colorCorrectionModes）。没声明时手动档
+            // 按"选了也不生效"处理——在场但禁用，点了给解释（与对焦/闪光胶囊同一手法）。
+            // 预设档不受影响（走 AWB_MODE，另有 awbModes 门控）。
+            val ok = when {
+                p != WbPreset.MANUAL -> ability?.awbModes?.contains(p.awbMode) != false
+                // ability 为 null（编辑器/枚举前）放行：门控真源在 WotaParams.applyWhiteBalance 的回弹。
+                // 2026-10-28：HAL 不采纳增益、但 GPU 管线在 ⇒ 由画面算法兜底，手动档**可用**
+                // （DIRECT 没有场景层，仍按不可用出）
+                else -> ability == null ||
+                    ability.manualWhiteBalancePossible() ||
+                    renderMode == RenderMode.GPU
+            }
+            PillOption(p.ordinal, names[i], ok)
+        }
+        wbOptions.chunked(3).forEach { rowOptions ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                rowOptions.forEach { opt ->
+                    WideChoiceButton(
+                        label = opt.label,
+                        selected = opt.value == wbMode.ordinal,
+                        enabled = editable && opt.enabled,
+                        onClick = {
+                            if (opt.enabled) params.wbMode.value = WbPreset.values()[opt.value]
+                            else onUnsupported()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
-                PillOption(p.ordinal, names[i], ok)
-            },
-            selected = wbMode.ordinal,
-            columns = 3,
-            onPick = { opt ->
-                if (opt.enabled) params.wbMode.value = WbPreset.values()[opt.value] else onUnsupported()
-            },
-            enabled = editable
-        )
+                repeat(3 - rowOptions.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
         if (wbMode == WbPreset.MANUAL) {
             // 运行时提示（2026-10-28 用户需求）：本机没声明手动白平衡增益支持时，手动档是靠
             // 画面算法落地的——必须讲在明处，否则用户会以为滑杆在改 HAL 的绝对色温。
