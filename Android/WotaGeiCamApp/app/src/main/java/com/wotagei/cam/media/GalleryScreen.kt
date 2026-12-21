@@ -1804,35 +1804,42 @@ private fun CardMenu(targets: List<VideoClip>, ops: MediaOps, onDismiss: () -> U
     var renameDialog by remember { mutableStateOf(false) }
     var purgeDialog by remember { mutableStateOf(false) }
 
-    // 紧凑菜单弹层替代 AlertDialog：后者 24dp 内边距把 8 项撑出屏幕，「分类标签/重命名/彻底删除」根本点不到
-    WotaMenuPopup(
-        onDismiss = onDismiss,
-        title = clip.name,
-        entries = listOf(
-            // 收藏曾是菜单里唯一「点了没有可见反馈」的条目：菜单不关、setLike 成功也不出横幅，
-            // 连点两次「收藏→取消收藏」净效果为零，观感就是「菜单项无响应」；若菜单开在批量
-            // 收藏的重发时序窗里，快照还是旧的，两次全落成空写（2026-10-02 排查结论）。
-            // 补 onDismiss 让第一次点击必有可见回应（菜单收起+卡片红心变化），语义对齐
-            // compare/restore/trash 这组即时生效条目。**不**跟着关的另有两族且是有意的：
-            // share 完留在原页等系统分享面板；tags/rename/purge 要先开二级弹窗——
-            // WotaMenuPopup 刻意不替调用方 dismiss，菜单先卸载会把二级弹窗的状态一起带走
-            // （design/Widgets.kt 那条注释）。
-            WotaMenuEntry(stringResource(R.string.gallery_menu_like)) { ops.setLike(clip, !clip.liked); onDismiss() },
-            WotaMenuEntry(stringResource(R.string.gallery_menu_compare)) { onDismiss(); onCompare() },
-            WotaMenuEntry(stringResource(R.string.gallery_menu_share)) { ops.share(targets) },
-            if (clip.isTrashed) {
-                WotaMenuEntry(stringResource(R.string.gallery_menu_restore)) { ops.restoreFromTrash(targets); onDismiss() }
-            } else {
-                WotaMenuEntry(stringResource(R.string.gallery_menu_trash)) { ops.moveToTrash(targets); onDismiss() }
-            },
-            WotaMenuEntry(stringResource(R.string.gallery_menu_tags)) { tagDialog = true },
-            WotaMenuEntry(stringResource(R.string.gallery_menu_rename)) { renameDialog = true },
-            WotaMenuEntry(stringResource(R.string.gallery_menu_purge), danger = true) { purgeDialog = true }
+    // 紧凑菜单弹层替代 AlertDialog：后者 24dp 内边距把 8 项撑出屏幕，「分类标签/重命名/彻底删除」根本点不到。
+    // 二级对话框打开时**不组合**菜单 Popup（状态仍留在本 CardMenu，菜单卸载不会带走对话框），
+    // 否则 API<31 玻璃回退下整列菜单会透过对话框叠影；二级框关闭时同步 onDismiss 收起菜单。
+    if (!tagDialog && !renameDialog && !purgeDialog) {
+        WotaMenuPopup(
+            onDismiss = onDismiss,
+            title = clip.name,
+            entries = listOf(
+                // 收藏曾是菜单里唯一「点了没有可见反馈」的条目：菜单不关、setLike 成功也不出横幅，
+                // 连点两次「收藏→取消收藏」净效果为零，观感就是「菜单项无响应」；若菜单开在批量
+                // 收藏的重发时序窗里，快照还是旧的，两次全落成空写（2026-10-02 排查结论）。
+                // 补 onDismiss 让第一次点击必有可见回应（菜单收起+卡片红心变化），语义对齐
+                // compare/restore/trash 这组即时生效条目。**不**跟着关的另有两族且是有意的：
+                // share 完留在原页等系统分享面板；tags/rename/purge 要先开二级弹窗——
+                // 这里改由条件移除菜单 Popup（不卸载 CardMenu 状态）实现同样效果。
+                WotaMenuEntry(stringResource(R.string.gallery_menu_like)) { ops.setLike(clip, !clip.liked); onDismiss() },
+                WotaMenuEntry(stringResource(R.string.gallery_menu_compare)) { onDismiss(); onCompare() },
+                WotaMenuEntry(stringResource(R.string.gallery_menu_share)) { ops.share(targets) },
+                if (clip.isTrashed) {
+                    WotaMenuEntry(stringResource(R.string.gallery_menu_restore)) { ops.restoreFromTrash(targets); onDismiss() }
+                } else {
+                    WotaMenuEntry(stringResource(R.string.gallery_menu_trash)) { ops.moveToTrash(targets); onDismiss() }
+                },
+                WotaMenuEntry(stringResource(R.string.gallery_menu_tags)) { tagDialog = true },
+                WotaMenuEntry(stringResource(R.string.gallery_menu_rename)) { renameDialog = true },
+                WotaMenuEntry(stringResource(R.string.gallery_menu_purge), danger = true) { purgeDialog = true }
+            )
         )
-    )
+    }
 
-    if (tagDialog) MediaTagDialog(clip = clip, ops = ops, onDismiss = { tagDialog = false })
-    if (renameDialog) RenameDialog(clip = clip, ops = ops, onDismiss = { renameDialog = false })
+    if (tagDialog) {
+        MediaTagDialog(clip = clip, ops = ops, onDismiss = { tagDialog = false; onDismiss() })
+    }
+    if (renameDialog) {
+        RenameDialog(clip = clip, ops = ops, onDismiss = { renameDialog = false; onDismiss() })
+    }
     if (purgeDialog) {
         // 整组删除时确认框必须报**条数**：沿用单片那句「彻底删除该视频？」会把 3 个文件
         // 的删除藏在一个片子的说法后面（复用多选条已有的 gallery_purge_title_many）
@@ -1841,7 +1848,7 @@ private fun CardMenu(targets: List<VideoClip>, ops: MediaOps, onDismiss: () -> U
             else stringResource(R.string.gallery_purge_title),
             fileName = if (targets.size == 1) clip.name else null,
             fileSize = if (targets.size == 1) formatSize(clip.sizeBytes) else null,
-            onDismiss = { purgeDialog = false },
+            onDismiss = { purgeDialog = false; onDismiss() },
             onConfirm = {
                 purgeDialog = false
                 onDismiss()
