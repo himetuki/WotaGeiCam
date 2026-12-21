@@ -2,15 +2,28 @@ package com.wotagei.cam.media
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,9 +32,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,24 +52,26 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.CompareArrows
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.automirrored.outlined.CompareArrows
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.DeleteForever
-import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Fullscreen
-import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.ViewDay
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -78,32 +96,59 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.wotagei.cam.R
 import com.wotagei.cam.core.MediaAccessState
 import com.wotagei.cam.core.needsMediaAccessHint
-import com.wotagei.cam.player.rememberPlayerEngine
 import com.wotagei.cam.player.WotaPlayerSurface
+import com.wotagei.cam.player.rememberPlayerEngine
 import com.wotagei.cam.ui.WotaSettings
+import com.wotagei.cam.ui.anim.LocalMotion
+import com.wotagei.cam.ui.anim.MotionMode
+import com.wotagei.cam.ui.design.GlassSurface
 import com.wotagei.cam.ui.design.LikeHeart
+import com.wotagei.cam.ui.design.Popups
 import com.wotagei.cam.ui.design.WotaColor
+import com.wotagei.cam.ui.design.WotaGlass
+import com.wotagei.cam.ui.design.WotaHit
+import com.wotagei.cam.ui.design.WotaIconButton
 import com.wotagei.cam.ui.design.WotaMenuEntry
 import com.wotagei.cam.ui.design.WotaMenuPopup
-import com.wotagei.cam.ui.design.WotaOutlineIcon
+import com.wotagei.cam.ui.design.WotaNotice
 import com.wotagei.cam.ui.design.WotaShape
+import com.wotagei.cam.ui.design.WotaStroke
+import com.wotagei.cam.ui.design.wotaGlass
 import com.wotagei.cam.ui.dialog.BottomPanel
 import com.wotagei.cam.ui.dialog.DividerLine
+import com.wotagei.cam.ui.openAppSettings
 import com.wotagei.cam.ui.theme.MonoStyle
 import com.wotagei.cam.ui.theme.WotaAccent
 import com.wotagei.cam.ui.theme.WotaBg
@@ -112,19 +157,9 @@ import com.wotagei.cam.ui.theme.WotaSurface
 import com.wotagei.cam.ui.theme.WotaSurfaceAlt
 import com.wotagei.cam.ui.theme.WotaText
 import com.wotagei.cam.ui.theme.WotaTextDim
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
-import com.wotagei.cam.ui.anim.LocalMotion
-import com.wotagei.cam.ui.anim.MotionMode
 
 /**
  * 导航路由常量（UI 层 NavHost 照此注册）：
@@ -164,10 +199,37 @@ object WotaNav {
 private const val GALLERY_ENTER_SLIDE_DP = 24
 
 /**
- * HDS 子页签容器高：`ohos_id_tab_default_height` = 56vp（Tabs 默认高度，float.json L2016，
- * research/refs/oss/tokens.json size 组）。指示条/文字块在此容器内垂直居中。
+ * 画布 07/08/09/10 实测弹窗宽 360dp（P1 相册局部可配置默认值）。
+ * 规范 §3 的相册/设置弹窗档位 400–560vp 由 `Popups.paper` 统一持有（`GlassTokensTest` 钉死 440），
+ * 这里不改全局档位，只在相册私有弹窗壳使用画布真值（tmp/p1-gallery-spec.md §6-3）。
  */
-private val SUBTAB_CONTAINER_HEIGHT = 56.dp
+private val GalleryDialogWidth = 360.dp
+
+/**
+ * 画布 01 多选条 r20 / 画布 17 权限横幅 r14 不在 §0 官方圆角阶梯（2/4/6/8/12/16/24/32）上；
+ * 规格默认按画布值落地并登记冲突（tmp/p1-gallery-spec.md §6-5），其余圆角一律走 [WotaShape] token。
+ * 同一局部常量集中在这里，未来若统一收敛到 24/16 只改这两处。
+ */
+private val GallerySelectionCorner = 20.dp
+private val GalleryBannerCorner = 14.dp
+
+/** 画布 07/08 标签行高（含 1vp 顶部分隔线，见 §3.1）与列表滚动上限行数 */
+private val GalleryTagRowHeight = 38.dp
+private val GalleryTagRowContentHeight = 37.dp
+private const val GALLERY_TAG_MAX_ROWS = 4
+
+/**
+ * 画布 01/07/08/09/10/17 的次级文字/图标色 `#A6A6A6`（画布节点 fill 实测值）。
+ * 全局 `WotaColor.textLo` 是白 40%（≈ #666666），比画布暗一档；此处按画布真值保留为相册局部常量，
+ * 不改共享 token（tmp/p1-gallery-spec.md §0 证据索引 + §1.1/§1.3/§2/§3）。
+ */
+private val GalleryInkMid = Color(0xFFA6A6A6)
+
+/**
+ * HDS 子页签容器高：画布 01 页签条实测 54dp（y=72–126）。原 56vp 令牌让位给画布真值，
+ * 文字/指示条垂直居中，底线 1vp 白 10% 由 [GalleryTabStrip] 自己画。
+ */
+private val SUBTAB_CONTAINER_HEIGHT = 54.dp
 
 /**
  * 子页签指示条与文字的间距：`ohos_id_subtab_line_gap` = 8vp（float.json L588，tokens.json 同组）。
@@ -430,6 +492,7 @@ fun GalleryScreen(
                 if (picked.isNotEmpty()) barSnapshot = picked
                 AnimatedVisibility(
                     visible = picked.isNotEmpty(),
+                    modifier = Modifier.padding(start = 32.dp, end = 32.dp, bottom = 28.dp),
                     enter = fadeIn(motion.float) + slideInVertically(motion.offset) { it },
                     exit = fadeOut(motion.float) + slideOutVertically(motion.offset) { it }
                 ) {
@@ -449,34 +512,24 @@ fun GalleryScreen(
                 // 少这一层就是「误触一次 = 不可恢复地删掉整批」（2026-09-27 真机误删过 19 个测试片）
                 if (purgeKeys.isNotEmpty()) {
                     val doomed = clips.filter { rowKeyOf(it) in purgeKeys }
-                    AlertDialog(
-                        onDismissRequest = { purgeKeys = emptySet() },
-                        title = { Text(stringResource(R.string.gallery_purge_title_many, doomed.size)) },
-                        text = {
-                            Text(
-                                stringResource(R.string.gallery_purge_body),
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        },
-                        confirmButton = {
-                            TextButton(
-                                enabled = doomed.isNotEmpty(),
-                                onClick = {
-                                    purgeKeys = emptySet()
-                                    if (doomed.isNotEmpty()) {
-                                        ops.deleteForever(
-                                            doomed,
-                                            pop = { selectedKeys = emptySet() },
-                                            refresh = { repo.invalidate() }
-                                        )
-                                    }
-                                }
-                            ) { Text(stringResource(R.string.ok), color = WotaRec) }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { purgeKeys = emptySet() }) { Text(stringResource(R.string.cancel)) }
-                        },
-                        containerColor = WotaSurface
+                    // 多选批量彻底删除与卡片菜单共用同一枚玻璃确认框（画布 09/10）：
+                    // 逻辑/确认入口/disabled 门槛原样保留，只换呈现。
+                    PurgeDialog(
+                        title = stringResource(R.string.gallery_purge_title_many, doomed.size),
+                        fileName = null,
+                        fileSize = null,
+                        confirmEnabled = doomed.isNotEmpty(),
+                        onDismiss = { purgeKeys = emptySet() },
+                        onConfirm = {
+                            purgeKeys = emptySet()
+                            if (doomed.isNotEmpty()) {
+                                ops.deleteForever(
+                                    doomed,
+                                    pop = { selectedKeys = emptySet() },
+                                    refresh = { repo.invalidate() }
+                                )
+                            }
+                        }
                     )
                 }
 
@@ -492,14 +545,16 @@ fun GalleryScreen(
                     enter = fadeIn(motion.float) + scaleIn(motion.float, initialScale = 0.9f),
                     exit = fadeOut(motion.float) + scaleOut(motion.float, targetScale = 0.9f)
                 ) {
+                    // P0 统一提示条（glassRegular / r16 / min40 / 上限 420）；语义点默认中性，
+                    // 不臆造错误等级（tmp/p1-gallery-spec.md §6-11）。
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .padding(12.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(WotaSurface)
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                    ) { Text(stringResource(msgSnapshot ?: 0), style = MaterialTheme.typography.bodyMedium) }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        WotaNotice(text = stringResource(msgSnapshot ?: 0))
+                    }
                 }
             }
 
@@ -563,79 +618,258 @@ private fun GalleryTopBar(
     onColumns: (Int) -> Unit,
     onBack: () -> Unit
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(36.dp)
-            .padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        // M3 1.1.2 的 IconButton / TextButton 会把布局撑到 ≥48dp（不受父约束上限压缩），窄栏只能自绘命中区
-        ToolIcon(Icons.Outlined.Close, stringResource(R.string.gallery_desc_back), onBack)
-        Text(
-            stringResource(R.string.gallery_title),
-            style = MaterialTheme.typography.bodyMedium,
-            color = WotaText,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        ToolChip(
-            stringResource(if (scope == MediaScope.WotaLibrary) R.string.gallery_scope_wota else R.string.gallery_scope_album)
-        ) { onScope(if (scope == MediaScope.WotaLibrary) MediaScope.AllVideos else MediaScope.WotaLibrary) }
-        if (mode == ListMode.Grid) {
-            ToolChip(stringResource(R.string.gallery_cols_fmt, gridColumns)) {
-                onColumns(nextColumnTier(gridColumns))
-            }
-        }
-        ToolIcon(Icons.Outlined.ViewDay, stringResource(R.string.gallery_mode_timeline)) { onMode(ListMode.Timeline) }
-        ToolIcon(Icons.Outlined.GridView, stringResource(R.string.gallery_mode_grid)) { onMode(ListMode.Grid) }
-        ToolIcon(Icons.Outlined.Fullscreen, stringResource(R.string.gallery_mode_full)) { onMode(ListMode.Fullscreen) }
-    }
-}
-
-@Composable
-private fun ToolIcon(image: ImageVector, description: String, onClick: () -> Unit) {
+    val backDesc = stringResource(R.string.gallery_desc_back)
+    // 画布 01：黑底顶栏 72dp + 底部分隔线 1vp 白 12%（左右各缩进 32dp）；不另加玻璃底板。
     Box(
         Modifier
-            .size(30.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
+            .fillMaxWidth()
+            .height(72.dp)
     ) {
-        Icon(image, contentDescription = description, tint = WotaText, modifier = Modifier.size(18.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(72.dp)
+                .padding(start = 10.dp, end = 32.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // 返回「‹」26sp 裸箭头；视觉不画圆底，触控区撑到 48dp
+            Box(
+                Modifier
+                    .size(WotaHit.min)
+                    .clip(CircleShape)
+                    .clickable(onClick = onBack)
+                    .semantics { contentDescription = backDesc },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "‹",
+                    style = TextStyle(fontSize = 26.sp, lineHeight = 36.sp, fontWeight = FontWeight.Normal),
+                    color = WotaColor.textHi
+                )
+            }
+            Text(
+                text = stringResource(R.string.gallery_title),
+                style = TextStyle(
+                    fontSize = 18.sp,
+                    lineHeight = 25.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.3.sp
+                ),
+                color = WotaColor.textHi,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp)
+            )
+            // 右组 6 枚胶囊：作用域双 chip + 列数 + 三模式文字 chip；窄屏在右半区横向滚动，标题省略。
+            Box(
+                Modifier.weight(1f),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GalleryNavChip(
+                        label = stringResource(R.string.gallery_scope_wota),
+                        role = GalleryChipRole.Scope,
+                        selected = scope == MediaScope.WotaLibrary,
+                        onClick = { onScope(MediaScope.WotaLibrary) }
+                    )
+                    Spacer(Modifier.width(16.dp))
+                    GalleryNavChip(
+                        label = stringResource(R.string.gallery_scope_album),
+                        role = GalleryChipRole.Scope,
+                        selected = scope == MediaScope.AllVideos,
+                        onClick = { onScope(MediaScope.AllVideos) }
+                    )
+                    Spacer(Modifier.width(28.dp))
+                    if (mode == ListMode.Grid) {
+                        GalleryNavChip(
+                            label = stringResource(R.string.gallery_cols_fmt, gridColumns),
+                            role = GalleryChipRole.Columns,
+                            selected = false,
+                            onClick = { onColumns(nextColumnTier(gridColumns)) }
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    GalleryNavChip(
+                        label = stringResource(R.string.gallery_mode_timeline),
+                        role = GalleryChipRole.Mode,
+                        selected = mode == ListMode.Timeline,
+                        onClick = { onMode(ListMode.Timeline) }
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    GalleryNavChip(
+                        label = stringResource(R.string.gallery_mode_grid),
+                        role = GalleryChipRole.Mode,
+                        selected = mode == ListMode.Grid,
+                        onClick = { onMode(ListMode.Grid) }
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    GalleryNavChip(
+                        label = stringResource(R.string.gallery_mode_full),
+                        role = GalleryChipRole.Mode,
+                        selected = mode == ListMode.Fullscreen,
+                        onClick = { onMode(ListMode.Fullscreen) }
+                    )
+                }
+            }
+        }
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 32.dp)
+                .height(WotaStroke.hairline)
+                .background(Color.White.copy(alpha = 0.12f))
+        )
     }
 }
 
-@Composable
-private fun ToolChip(label: String, onClick: () -> Unit) {
-    Text(
-        text = label,
-        style = MaterialTheme.typography.bodyMedium,
-        color = WotaText,
-        maxLines = 1,
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(WotaSurface)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+private enum class GalleryChipRole { Scope, Mode, Columns }
+
+private data class GalleryChipLook(
+    val tint: Color,
+    val tintAlpha: Float,
+    val borderColor: Color,
+    val borderAlpha: Float,
+    val textColor: Color,
+    val fontSize: TextUnit,
+    val lineHeight: TextUnit,
+    val fontWeight: FontWeight,
+    val minWidth: Dp,
+    val horizontalPadding: Dp,
+)
+
+private fun galleryChipLook(role: GalleryChipRole, selected: Boolean): GalleryChipLook = when (role) {
+    GalleryChipRole.Scope -> if (selected) {
+        GalleryChipLook(
+            tint = WotaColor.brand,
+            tintAlpha = 0.18f,
+            borderColor = WotaColor.brand,
+            borderAlpha = 0.60f,
+            textColor = WotaColor.brand,
+            fontSize = 10.sp,
+            lineHeight = 14.sp,
+            fontWeight = FontWeight.Bold,
+            minWidth = 64.dp,
+            horizontalPadding = 12.dp,
+        )
+    } else {
+        GalleryChipLook(
+            tint = Color.White,
+            tintAlpha = 0.06f,
+            borderColor = Color.White,
+            borderAlpha = 0.12f,
+            textColor = WotaColor.textHi,
+            fontSize = 10.sp,
+            lineHeight = 14.sp,
+            fontWeight = FontWeight.Normal,
+            minWidth = 72.dp,
+            horizontalPadding = 12.dp,
+        )
+    }
+    GalleryChipRole.Mode -> if (selected) {
+        GalleryChipLook(
+            tint = Color.White,
+            tintAlpha = 0.12f,
+            borderColor = Color.White,
+            borderAlpha = 0.22f,
+            textColor = WotaColor.textHi,
+            fontSize = 9.sp,
+            lineHeight = 12.sp,
+            fontWeight = FontWeight.Normal,
+            minWidth = 58.dp,
+            horizontalPadding = 12.dp,
+        )
+    } else {
+        GalleryChipLook(
+            tint = Color.White,
+            tintAlpha = 0.05f,
+            borderColor = Color.White,
+            borderAlpha = 0.10f,
+            textColor = GalleryInkMid,
+            fontSize = 9.sp,
+            lineHeight = 12.sp,
+            fontWeight = FontWeight.Normal,
+            minWidth = 58.dp,
+            horizontalPadding = 12.dp,
+        )
+    }
+    GalleryChipRole.Columns -> GalleryChipLook(
+        tint = Color.White,
+        tintAlpha = 0.06f,
+        borderColor = Color.White,
+        borderAlpha = 0.12f,
+        textColor = GalleryInkMid,
+        fontSize = 10.sp,
+        lineHeight = 14.sp,
+        fontWeight = FontWeight.Normal,
+        minWidth = 58.dp,
+        horizontalPadding = 12.dp,
     )
 }
 
 /**
- * 页签条：HDS 子页签（下划线型）。形态依据 `.tmp/hw_chipsgroup-0000001929788350.md`：
- * 子页签是「在一个组件内切换不同页面内容」的切换控件，下划线即其传统形态；胶囊样式归
- * ChipGroup（筛选/可多选语义），且本条页签数随自定义 tag 无上限、文案可长——规范允许
- * 「文本较长时超出屏幕展示区域，同时提供左右滑动」，下划线 + 横向滚动比胶囊组更贴。
- * 数值全部取系统令牌（research/refs/oss/tokens.json，逐条带 float.json/color.json 行号）：
- * 容器高 56vp（[SUBTAB_CONTAINER_HEIGHT]）、指示条高 2vp（ohos_id_subtab_line_height）、
- * 文字↔指示条 8vp（[SUBTAB_LINE_GAP]）、指示条圆角 4vp（ohos_id_corner_radius_subtab）、
- * 选中字/线 = 品牌蓝 #007DFF（ohos_id_color_subtab_text_on / _line_on；作指示条是纯图形，
- * 作文字是 WotaColor.accent 审计过的前景用法）、未选字 = 60% 次级（ohos_id_color_subtab_text_off，
- * 深色 #99FFFFFF 与 WotaColor.textMid 逐值一致）。
- * M3 的 ScrollableTabRow/Tab 把高度钉在 48dp（TabBaselineLayout 内部取容器最小高，压不动），
- * 只能自绘。指示条不做位移/颜色动画（#81 第 1 条：状态即时切换；切页反馈由内容区入场位移承担）。
+ * 相册顶栏胶囊（画布 01）：容器内控件走 glassThin 族（`wotaGlass`），不再沿用旧实底 chip。
+ * 视觉高 28dp；外层命中区撑到 [WotaHit.min]（48dp）。
+ */
+@Composable
+private fun GalleryNavChip(
+    label: String,
+    role: GalleryChipRole,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val look = galleryChipLook(role, selected)
+    Box(
+        Modifier
+            .heightIn(min = WotaHit.min)
+            .clip(WotaShape.pill)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            Modifier
+                .height(28.dp)
+                .widthIn(min = look.minWidth)
+                .wotaGlass(
+                    tier = WotaGlass.thin,
+                    shape = WotaShape.pill,
+                    tint = look.tint,
+                    tintAlpha = look.tintAlpha,
+                    borderColor = look.borderColor,
+                    borderAlpha = look.borderAlpha,
+                )
+                .padding(horizontal = look.horizontalPadding),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                style = TextStyle(
+                    fontSize = look.fontSize,
+                    lineHeight = look.lineHeight,
+                    fontWeight = look.fontWeight,
+                ),
+                color = look.textColor,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/**
+ * 页签条（画布 01，y=72–126，高 54dp）：下划线型。
+ * 形态依据 `.tmp/hw_chipsgroup-0000001929788350.md`：子页签是「在一个组件内切换不同页面内容」的
+ * 切换控件，下划线即其传统形态；胶囊样式归 ChipGroup（筛选/可多选语义）。页签数随自定义 tag
+ * 无上限、文案可长——规范允许「文本较长时超出屏幕展示区域，同时提供左右滑动」。
+ * 画布真值：容器高 54dp（[SUBTAB_CONTAINER_HEIGHT]）、指示条高 2dp、文字↔指示条 8dp
+ * （[SUBTAB_LINE_GAP]）、指示条圆角 4dp（[WotaShape.level2]）、左右内距 32dp、项间距 30dp、
+ * 文字 12sp（选中 Bold brand #1F71FF / 未选 Regular #A6A6A6）、下划线宽 = 文字宽、宽条底线 1vp 白 10%。
+ * M3 的 ScrollableTabRow/Tab 把高度钉在 48dp，只能自绘。指示条不做位移/颜色动画
+ * （#81 第 1 条：状态即时切换；切页反馈由内容区入场位移承担）。
  */
 @Composable
 private fun GalleryTabStrip(tabs: List<GalleryTab>, selected: Int, onSelect: (Int, GalleryTab) -> Unit) {
@@ -644,44 +878,59 @@ private fun GalleryTabStrip(tabs: List<GalleryTab>, selected: Int, onSelect: (In
         val outOfView = listState.layoutInfo.visibleItemsInfo.none { it.index == selected }
         if (tabs.isNotEmpty() && outOfView) listState.animateScrollToItem(selected.coerceIn(0, tabs.size - 1))
     }
-    LazyRow(
-        state = listState,
-        modifier = Modifier.fillMaxWidth().height(SUBTAB_CONTAINER_HEIGHT),
-        contentPadding = PaddingValues(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        itemsIndexed(tabs) { i, tab ->
-            val active = i == selected
-            // #81 第 1 条：文字/指示条颜色即时切换，禁动画
-            val labelColor = if (active) WotaColor.accent else WotaColor.textMid
-            Column(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .widthIn(max = 140.dp)
-                    .clickable { onSelect(i, tab) }
-                    .padding(horizontal = 12.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    tab.label,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = labelColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(SUBTAB_LINE_GAP))
-                // 未选中不给指示条（规范只有 _line_on 一档），但保留透明占位，避免选中切换时行高跳动
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(2.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(if (active) WotaColor.accent else Color.Transparent)
-                )
+    Column(Modifier.fillMaxWidth().height(SUBTAB_CONTAINER_HEIGHT)) {
+        LazyRow(
+            state = listState,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(horizontal = 32.dp),
+            horizontalArrangement = Arrangement.spacedBy(30.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            itemsIndexed(tabs) { i, tab ->
+                val active = i == selected
+                // #81 第 1 条：文字/指示条颜色即时切换，禁动画
+                val labelColor = if (active) WotaColor.brand else GalleryInkMid
+                Column(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .widthIn(max = 140.dp)
+                        .width(IntrinsicSize.Max)
+                        .clickable { onSelect(i, tab) }
+                        .padding(top = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = tab.label,
+                        style = TextStyle(
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                            letterSpacing = 0.2.sp
+                        ),
+                        color = labelColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(SUBTAB_LINE_GAP))
+                    // 未选中不给指示条，但保留 2dp 透明占位，避免选中切换时行高跳动
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .clip(RoundedCornerShape(WotaShape.level2))
+                            .background(if (active) WotaColor.brand else Color.Transparent)
+                    )
+                }
             }
         }
+        // 页签条底线：1vp 白 10%，左右各缩进 32dp
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 32.dp)
+                .height(WotaStroke.hairline)
+                .background(Color.White.copy(alpha = 0.10f))
+        )
     }
 }
 
@@ -706,28 +955,96 @@ private fun SelectionBar(
     onPurge: () -> Unit,
     onClear: () -> Unit
 ) {
+    // 画布 01 多选条：1536×60、r20、#1A1A1A 玻璃条 + brand 45% 1vp 边；动作由图标改文字操作。
+    // r20 不在官方圆角阶梯，按规格默认值 [GallerySelectionCorner] 落地并登记冲突（§6-5）。
+    // 窄屏时动作组在剩余宽内横向滚动，计数始终可见（画布 1600 宽时右对齐不滚动）。
     Row(
         Modifier
             .fillMaxWidth()
-            .background(WotaSurface)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .height(60.dp)
+            .wotaGlass(
+                tier = WotaGlass.regular,
+                shape = RoundedCornerShape(GallerySelectionCorner),
+                tint = WotaColor.surface,
+                borderColor = WotaColor.brand,
+                borderAlpha = 0.45f,
+            )
+            .padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            stringResource(R.string.gallery_selected_count, count),
-            style = MaterialTheme.typography.labelMedium,
-            color = WotaTextDim,
-            modifier = Modifier.weight(1f)
+            text = stringResource(R.string.gallery_selected_count, count),
+            style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
+            color = WotaColor.textHi,
+            maxLines = 1
         )
-        IconButton(onClick = onShare) { Icon(Icons.Outlined.Share, contentDescription = stringResource(R.string.gallery_menu_share)) }
-        IconButton(onClick = onLike) { Icon(Icons.Outlined.Favorite, contentDescription = stringResource(R.string.gallery_menu_like)) }
-        if (trashedOnly) {
-            IconButton(onClick = onRestore) { Icon(Icons.Outlined.Restore, contentDescription = stringResource(R.string.gallery_menu_restore)) }
-        } else {
-            IconButton(onClick = onTrash) { Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.gallery_menu_trash)) }
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight(),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            Row(
+                Modifier
+                    .fillMaxHeight()
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(26.dp)
+            ) {
+                GallerySelectionAction(
+                    label = stringResource(R.string.gallery_menu_share),
+                    onClick = onShare
+                )
+                GallerySelectionAction(
+                    label = stringResource(R.string.gallery_select_like),
+                    onClick = onLike
+                )
+                if (trashedOnly) {
+                    GallerySelectionAction(
+                        label = stringResource(R.string.gallery_menu_restore),
+                        onClick = onRestore
+                    )
+                } else {
+                    GallerySelectionAction(
+                        label = stringResource(R.string.gallery_menu_trash),
+                        onClick = onTrash
+                    )
+                }
+                GallerySelectionAction(
+                    label = stringResource(R.string.gallery_select_delete),
+                    color = WotaColor.rec,
+                    fontWeight = FontWeight.Bold,
+                    onClick = onPurge
+                )
+                GallerySelectionAction(
+                    label = stringResource(R.string.gallery_select_clear),
+                    color = GalleryInkMid,
+                    onClick = onClear
+                )
+            }
         }
-        IconButton(onClick = onPurge) { Icon(Icons.Outlined.DeleteForever, contentDescription = stringResource(R.string.gallery_menu_purge), tint = WotaRec) }
-        TextButton(onClick = onClear) { Text(stringResource(R.string.gallery_select_clear)) }
+    }
+}
+
+@Composable
+private fun GallerySelectionAction(
+    label: String,
+    onClick: () -> Unit,
+    color: Color = WotaColor.textHi,
+    fontWeight: FontWeight = FontWeight.Normal
+) {
+    Box(
+        Modifier
+            .fillMaxHeight()
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = TextStyle(fontSize = 11.sp, lineHeight = 15.sp, fontWeight = fontWeight),
+            color = color,
+            maxLines = 1
+        )
     }
 }
 
@@ -779,9 +1096,9 @@ private fun TimelineList(
             item(key = "d_${g.dayKey}") {
                 Text(
                     g.label,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = WotaTextDim,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    style = TextStyle(fontSize = 11.sp, lineHeight = 15.sp),
+                    color = WotaColor.textMid,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 )
             }
             items(g.clips, key = { rowKeyOf(it) }) { clip ->
@@ -810,7 +1127,7 @@ private fun TimelineList(
                             clip.uri,
                             Modifier
                                 .size(width = 78.dp, height = 58.dp)
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(WotaShape.level3))
                         )
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
@@ -819,7 +1136,8 @@ private fun TimelineList(
                                 entry?.title ?: clip.name,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodyMedium
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = WotaColor.textHi
                             )
                             Text(
                                 text = if (isSeries) {
@@ -830,7 +1148,7 @@ private fun TimelineList(
                                     "${formatDuration(clip.durationMs)} · ${formatSize(clip.sizeBytes)}"
                                 },
                                 style = MonoStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
-                                color = WotaTextDim
+                                color = WotaColor.textMid
                             )
                             TagPills(entry?.rep?.tags ?: clip.tags)
                         }
@@ -841,26 +1159,22 @@ private fun TimelineList(
                                     if (open) R.string.gallery_desc_collapse_series
                                     else R.string.gallery_desc_expand_series
                                 ),
-                                tint = WotaTextDim,
+                                tint = WotaColor.textMid,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
                         if (entry?.rep?.liked == true) {
                             Icon(
-                                Icons.Outlined.Favorite,
+                                Icons.Filled.Favorite,
                                 contentDescription = stringResource(R.string.gallery_desc_liked),
                                 tint = WotaRec,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
-                        IconButton(onClick = { onMenu(entry?.rep ?: clip) }) {
-                            Icon(
-                                Icons.Outlined.Tune,
-                                contentDescription = stringResource(R.string.gallery_desc_menu),
-                                tint = WotaTextDim,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        GalleryRowMenuIcon(
+                            description = stringResource(R.string.gallery_desc_menu),
+                            onClick = { onMenu(entry?.rep ?: clip) }
+                        )
                     }
                     // 展开：子段内联缩进列出（网格不能套网格，故只有时间线走内联展开）
                     if (open && entry != null) {
@@ -885,27 +1199,56 @@ private fun TimelinePartRow(part: VideoClip, onOpen: (VideoClip) -> Unit) {
         Text(
             stringResource(R.string.gallery_part_prefix, part.partIndex ?: 0),
             style = MonoStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
-            color = WotaTextDim
+            color = WotaColor.textMid
         )
         Spacer(Modifier.width(10.dp))
-        VideoThumbnail(part.uri, Modifier.size(width = 52.dp, height = 38.dp).clip(RoundedCornerShape(4.dp)))
+        VideoThumbnail(part.uri, Modifier.size(width = 52.dp, height = 38.dp).clip(RoundedCornerShape(WotaShape.level2)))
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(part.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            Text(
+                part.name,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall,
+                color = WotaColor.textHi
+            )
             Text(
                 "${formatDuration(part.durationMs)} · ${formatSize(part.sizeBytes)}",
                 style = MonoStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
-                color = WotaTextDim
+                color = WotaColor.textMid
             )
         }
         if (part.liked) {
             Icon(
-                Icons.Outlined.Favorite,
+                Icons.Filled.Favorite,
                 contentDescription = stringResource(R.string.gallery_desc_liked),
                 tint = WotaRec,
                 modifier = Modifier.size(16.dp)
             )
         }
+    }
+}
+
+/**
+ * 列表行/子段行的更多菜单钮：复用 P0 玻璃圆钮 [WotaIconButton]，外层再撑 48dp 命中区
+ * （原私有 `ToolIcon` 的 r6 实底已移除，tmp/p1-gallery-spec.md §4）。
+ */
+@Composable
+private fun GalleryRowMenuIcon(description: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(WotaHit.min)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        WotaIconButton(
+            image = Icons.Outlined.Tune,
+            description = description,
+            onClick = onClick,
+            size = 38.dp,
+            glyph = 18.dp
+        )
     }
 }
 
@@ -950,22 +1293,27 @@ private fun ClipGrid(
         columns = GridCells.Fixed(columns),
         state = gridState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        // 画布 01：左右 32、首行距页签线 26、卡距 16、行距 28、底部 24
+        contentPadding = PaddingValues(start = 32.dp, end = 32.dp, top = 26.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(28.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         items(reps, key = { rowKeyOf(it) }) { clip ->
             val entry = entryByRep[rowKeyOf(clip)]
             val sid = entry?.seriesId
             // seriesCount 是带自定义 getter 的属性，Kotlin 不会对它 smart cast ⇒ 提到局部 val
             val count = entry?.seriesCount
+            val isGroup = entry != null && count != null
             ClipCard(
                 clip = clip,
+                title = entry?.title ?: clip.name,
                 selected = rowKeyOf(clip) in selectedKeys,
                 // 角标与时间线同一套令牌与文案（strings_gallery.xml 的 gallery_series_count）
-                subtitle = if (entry != null && count != null) {
-                    stringResource(R.string.gallery_series_count, count) + " · " + formatDuration(entry.totalDurationMs)
+                seriesBadge = if (isGroup) {
+                    stringResource(R.string.gallery_series_count, count!!)
                 } else null,
+                durationText = formatDuration(if (isGroup) entry!!.totalDurationMs else clip.durationMs),
+                metaText = galleryMetaText(clip),
                 onClick = {
                     if (selectedKeys.isNotEmpty()) onToggleSelect(clip)
                     // 组卡点开列子段（网格里没有内联展开的余地）；单片卡照旧去播放
@@ -978,62 +1326,174 @@ private fun ClipGrid(
     }
 }
 
+/**
+ * 画布 01 卡下元信息：`1080×1920 · 25.4 MB`（9sp Mono #A6A6A6）。
+ * 画布上的 `25p` 来自 `VideoClip` 没有的 fps 字段（tmp/p1-gallery-spec.md §6-7）：
+ * 本轮不为显示 fps 改数据层，宽高缺失（0）时回落为仅文件大小。
+ */
+private fun galleryMetaText(clip: VideoClip): String =
+    if (clip.width > 0 && clip.height > 0) {
+        "${clip.width}×${clip.height} · ${formatSize(clip.sizeBytes)}"
+    } else {
+        formatSize(clip.sizeBytes)
+    }
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ClipCard(
     clip: VideoClip,
+    title: String,
     selected: Boolean,
+    seriesBadge: String?,
+    durationText: String,
+    metaText: String,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    onMenu: () -> Unit,
-    subtitle: String? = null
+    onMenu: () -> Unit
 ) {
-    // 描边层**常驻**（透明占位，保住"挂/卸 border 会改测量路径"那条原诉求），
-    // 颜色即时切换（#81 第 1 条：禁动画颜色）——只去掉渐变，层不动。
-    // 圆角走件位档 24dp（WotaShape.card = ohos_id_corner_radius_card，Top 8 #2 的本文件落点）
-    val borderColor = if (selected) WotaAccent else Color.Transparent
-    Box(
+    // 画布 01 卡片：缩略图本体 16:9 r16（WotaShape.level6）、底 #262626；选中 2dp brand 边 /
+    // 未选 1dp 白 10% 边常驻绘制层、即时切换（#81 第 1 条：禁颜色动画）。标题/meta 移到卡外下方。
+    val cardShape = RoundedCornerShape(WotaShape.level6)
+    val borderWidth = if (selected) 2.dp else 1.dp
+    val borderColor = if (selected) WotaColor.brand else Color.White.copy(alpha = 0.10f)
+    val menuDesc = stringResource(R.string.gallery_desc_menu)
+    Column(
         Modifier
-            .clip(RoundedCornerShape(WotaShape.card))
-            .background(WotaSurface)
-            .border(2.dp, borderColor, RoundedCornerShape(WotaShape.card))
+            .fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
-        Column {
-            // 16:9 比 4:3 矮一档，同屏能多看一行；缩略图仍是 Crop，不会因为比例变化露出黑边
-            VideoThumbnail(clip.uri, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
-            Column(Modifier.padding(8.dp)) {
-                Text(clip.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(cardShape)
+                .background(WotaColor.layer)
+                .border(borderWidth, borderColor, cardShape)
+        ) {
+            VideoThumbnail(clip.uri, Modifier.fillMaxSize())
+            // 底部遮罩条：46dp、#000000@28%、1vp 白 20% 描边（被卡片圆角裁剪）
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(46.dp)
+                    .background(Color.Black.copy(alpha = 0.28f))
+                    .border(WotaStroke.hairline, Color.White.copy(alpha = 0.20f))
+            )
+            // 时长角标：48×18 r6、#000000@65%、9sp Mono 白；右下 right 8 / bottom 12
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 8.dp, bottom = 12.dp)
+                    .size(width = 48.dp, height = 18.dp)
+                    .clip(RoundedCornerShape(WotaShape.level3))
+                    .background(Color.Black.copy(alpha = 0.65f)),
+                contentAlignment = Alignment.Center
+            ) {
                 Text(
-                    // 组卡走「共N段 · 总时长」角标；单片卡仍是今天那行时长，两者共用这一个 Text
-                    subtitle ?: formatDuration(clip.durationMs),
-                    style = MonoStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
-                    color = WotaTextDim
+                    text = durationText,
+                    style = MonoStyle.copy(fontSize = 9.sp, lineHeight = 11.sp),
+                    color = WotaColor.textHi,
+                    maxLines = 1
                 )
-                TagPills(clip.tags)
+            }
+            // 选中角标：22dp brand 圆 + 12sp 白勾，位于缩略图左上 inset 11dp
+            if (selected) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 11.dp, top = 11.dp)
+                        .size(22.dp)
+                        .background(WotaColor.brand, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "✓",
+                        style = TextStyle(fontSize = 12.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold),
+                        color = WotaColor.textHi
+                    )
+                }
+            }
+            // 系列段数徽标：64×20 r6、#000000@60%、9sp 白；选中卡右移到 start 44 避开选中圆
+            if (seriesBadge != null) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = if (selected) 44.dp else 8.dp, top = 8.dp)
+                        .size(width = 64.dp, height = 20.dp)
+                        .clip(RoundedCornerShape(WotaShape.level3))
+                        .background(Color.Black.copy(alpha = 0.60f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = seriesBadge,
+                        style = TextStyle(fontSize = 9.sp, lineHeight = 12.sp),
+                        color = WotaColor.textHi,
+                        maxLines = 1
+                    )
+                }
+            }
+            // 收藏心形：只读指示（不点击）；已收藏实心红心 / 未收藏灰心，不再加白圆底。
+            Icon(
+                imageVector = if (clip.liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                contentDescription = stringResource(
+                    if (clip.liked) R.string.gallery_desc_liked else R.string.gallery_desc_unliked
+                ),
+                tint = if (clip.liked) WotaColor.rec else GalleryInkMid,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 49.dp, top = 10.dp)
+                    .size(13.dp)
+            )
+            // 回收站指示（只读）：保留旧信息，不占画布角标位
+            if (clip.isTrashed) {
+                Icon(
+                    imageVector = Icons.Outlined.Restore,
+                    contentDescription = stringResource(R.string.gallery_desc_trashed),
+                    tint = WotaColor.textHi,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(end = 68.dp, top = 10.dp)
+                        .size(13.dp)
+                )
+            }
+            // 更多菜单：裸 ⋯ 14sp 灰、透明 48dp 热区（不再用白圆底），仍触发 onMenu
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .size(WotaHit.min)
+                    .clip(CircleShape)
+                    .clickable(onClick = onMenu)
+                    .semantics { contentDescription = menuDesc },
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Text(
+                    text = "⋯",
+                    style = TextStyle(fontSize = 14.sp, lineHeight = 16.sp),
+                    color = GalleryInkMid,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
             }
         }
-        Row(
-            Modifier.align(Alignment.TopEnd).padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // 角标一律自带白描边底衬：纯 tint 图标压在亮画面上会整个看不见（真机截图核对）
-            if (clip.liked) WotaOutlineIcon(
-                Icons.Outlined.Favorite,
-                stringResource(R.string.gallery_desc_liked),
-                size = 22.dp,
-                glyph = 13.dp,
-                ink = WotaRec
-            )
-            if (clip.isTrashed) WotaOutlineIcon(
-                Icons.Outlined.Restore,
-                stringResource(R.string.gallery_desc_trashed),
-                size = 22.dp,
-                glyph = 13.dp
-            )
-            WotaOutlineIcon(Icons.Outlined.Tune, stringResource(R.string.gallery_desc_menu), onClick = onMenu)
-        }
+        // 卡下标题：距卡底 8dp，11sp 白、单行省略、与卡片左对齐
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = title,
+            style = TextStyle(fontSize = 11.sp, lineHeight = 15.sp),
+            color = WotaColor.textHi,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        // 卡下 meta：9sp Mono #A6A6A6
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = metaText,
+            style = MonoStyle.copy(fontSize = 9.sp, lineHeight = 12.sp),
+            color = GalleryInkMid,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        TagPills(clip.tags)
     }
 }
 
@@ -1079,12 +1539,12 @@ private fun SeriesSheet(
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Outlined.Tune, null, tint = WotaTextDim, modifier = Modifier.size(18.dp))
+                Icon(Icons.Outlined.Tune, null, tint = WotaColor.textMid, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(
                     stringResource(R.string.gallery_group_ops, count),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = WotaText,
+                    color = WotaColor.textHi,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -1106,7 +1566,7 @@ private fun SeriesPartRow(part: VideoClip, onOpen: () -> Unit, onMenu: () -> Uni
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        VideoThumbnail(part.uri, Modifier.size(width = 52.dp, height = 38.dp).clip(RoundedCornerShape(4.dp)))
+        VideoThumbnail(part.uri, Modifier.size(width = 52.dp, height = 38.dp).clip(RoundedCornerShape(WotaShape.level2)))
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -1114,23 +1574,26 @@ private fun SeriesPartRow(part: VideoClip, onOpen: () -> Unit, onMenu: () -> Uni
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium,
-                color = WotaText
+                color = WotaColor.textHi
             )
             Text(
                 "${formatDuration(part.durationMs)} · ${formatSize(part.sizeBytes)}",
                 style = MonoStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
-                color = WotaTextDim
+                color = WotaColor.textMid
             )
         }
         if (part.liked) {
             Icon(
-                Icons.Outlined.Favorite,
+                Icons.Filled.Favorite,
                 contentDescription = stringResource(R.string.gallery_desc_liked),
                 tint = WotaRec,
                 modifier = Modifier.size(16.dp)
             )
         }
-        ToolIcon(Icons.Outlined.Tune, stringResource(R.string.gallery_desc_menu), onMenu)
+        GalleryRowMenuIcon(
+            description = stringResource(R.string.gallery_desc_menu),
+            onClick = onMenu
+        )
     }
 }
 
@@ -1185,26 +1648,19 @@ private fun CardMenu(targets: List<VideoClip>, ops: MediaOps, onDismiss: () -> U
     if (tagDialog) MediaTagDialog(clip = clip, ops = ops, onDismiss = { tagDialog = false })
     if (renameDialog) RenameDialog(clip = clip, ops = ops, onDismiss = { renameDialog = false })
     if (purgeDialog) {
-        AlertDialog(
-            onDismissRequest = { purgeDialog = false },
-            // 整组删除时确认框必须报**条数**：沿用单片那句「彻底删除该视频？」会把 3 个文件
-            // 的删除藏在一个片子的说法后面（复用多选条已有的 gallery_purge_title_many）
-            title = {
-                Text(
-                    if (targets.size > 1) stringResource(R.string.gallery_purge_title_many, targets.size)
-                    else stringResource(R.string.gallery_purge_title)
-                )
-            },
-            text = { Text(stringResource(R.string.gallery_purge_body)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    purgeDialog = false
-                    onDismiss()
-                    ops.deleteForever(targets, pop = onDismiss, refresh = { repo.invalidate() })
-                }) { Text(stringResource(R.string.ok), color = WotaRec) }
-            },
-            dismissButton = { TextButton(onClick = { purgeDialog = false }) { Text(stringResource(R.string.cancel)) } },
-            containerColor = WotaSurface
+        // 整组删除时确认框必须报**条数**：沿用单片那句「彻底删除该视频？」会把 3 个文件
+        // 的删除藏在一个片子的说法后面（复用多选条已有的 gallery_purge_title_many）
+        PurgeDialog(
+            title = if (targets.size > 1) stringResource(R.string.gallery_purge_title_many, targets.size)
+            else stringResource(R.string.gallery_purge_title),
+            fileName = if (targets.size == 1) clip.name else null,
+            fileSize = if (targets.size == 1) formatSize(clip.sizeBytes) else null,
+            onDismiss = { purgeDialog = false },
+            onConfirm = {
+                purgeDialog = false
+                onDismiss()
+                ops.deleteForever(targets, pop = onDismiss, refresh = { repo.invalidate() })
+            }
         )
     }
 }
@@ -1222,6 +1678,272 @@ private fun RenameDialog(clip: VideoClip, ops: MediaOps, onDismiss: () -> Unit) 
     )
 }
 
+// region 相册弹窗壳与二级弹窗（画布 07/08/09/10）
+
+/**
+ * 相册玻璃弹窗壳：`Dialog` 全屏 + `WotaColor.scrim` 遮罩（点击关闭，遮罩不上玻璃）+ 居中 360dp 宽
+ * [GlassSurface]（glassRegular / 32dp sheet / #1A1A1A tint）。不用 `WotaPillPopup`（锚点胶囊）或
+ * M3 `AlertDialog`（24dp 内边距、实底、无玻璃）；`PopupCompactGuardTest` 只统计 `WotaPillPopup`，
+ * 本壳不影响其调用点计数。
+ */
+@Composable
+private fun GalleryGlassDialog(
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val scrimInteraction = remember { MutableInteractionSource() }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(WotaColor.scrim)
+                .clickable(
+                    interactionSource = scrimInteraction,
+                    indication = null,
+                    onClick = onDismiss
+                )
+                .imePadding()
+                .padding(horizontal = 24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            GlassSurface(
+                modifier = Modifier
+                    .width(GalleryDialogWidth)
+                    // 吃掉落在弹窗主体上的点击，避免穿透遮罩误关
+                    .pointerInput(Unit) { detectTapGestures(onTap = {}, onLongPress = {}) },
+                tier = WotaGlass.regular,
+                corner = WotaShape.sheet,
+                tint = WotaColor.surface
+            ) {
+                Column(Modifier.fillMaxWidth(), content = content)
+            }
+        }
+    }
+}
+
+/** 弹窗标题行（画布 07/08/09/10）：15sp Bold 白 + 右侧 9sp 角标 + ×（48dp 热区）+ 1vp 白 12% 分隔线 */
+@Composable
+private fun GalleryDialogHeader(title: String, badge: String?, onClose: () -> Unit) {
+    val closeDesc = stringResource(R.string.cancel)
+    Box(Modifier.fillMaxWidth().height(44.dp)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .padding(horizontal = Popups.paper.padding),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                style = TextStyle(
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.2.sp
+                ),
+                color = WotaColor.textHi,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (!badge.isNullOrEmpty()) {
+                Text(
+                    text = badge,
+                    style = TextStyle(fontSize = 9.sp, lineHeight = 12.sp),
+                    color = GalleryInkMid,
+                    maxLines = 1
+                )
+            }
+            // 给右侧 × 留 20dp 视觉位（× 的 48dp 命中区独立叠在右上角，不改变 20dp 内边距）
+            Spacer(Modifier.width(20.dp))
+        }
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = (-6).dp, y = (-2).dp)
+                .size(WotaHit.min)
+                .clip(CircleShape)
+                .clickable(onClick = onClose)
+                .semantics { contentDescription = closeDesc },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "×",
+                style = TextStyle(fontSize = 15.sp, lineHeight = 18.sp),
+                color = WotaColor.textMid
+            )
+        }
+    }
+    GalleryDialogDivider(alpha = 0.12f)
+}
+
+/** 弹窗内分隔线（左右缩进 20dp，长度 320dp）：alpha 按画布取 0.12 或 0.06 */
+@Composable
+private fun GalleryDialogDivider(alpha: Float) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Popups.paper.padding)
+            .height(WotaStroke.hairline)
+            .background(Color.White.copy(alpha = alpha))
+    )
+}
+
+/**
+ * 弹窗底部按钮行：左「取消」玻璃次按钮 / 右「确定」强调色实心主按钮，各 84×30 r16（外层 48dp 热区）。
+ * 确定文字按 §0.3 用白字 Bold（画布为深字，冲突默认见 tmp/p1-gallery-spec.md §6-4）。
+ */
+@Composable
+private fun GalleryDialogActions(
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+    confirmEnabled: Boolean = true,
+    confirmColor: Color = WotaColor.brand
+) {
+    val buttonShape = RoundedCornerShape(WotaShape.button)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .padding(horizontal = Popups.paper.padding),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .width(84.dp)
+                .height(48.dp)
+                .clip(buttonShape)
+                .clickable(onClick = onCancel),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                Modifier
+                    .size(width = 84.dp, height = 30.dp)
+                    .wotaGlass(
+                        tier = WotaGlass.thin,
+                        shape = buttonShape,
+                        tint = Color.White,
+                        tintAlpha = 0.06f,
+                        borderColor = Color.White,
+                        borderAlpha = 0.16f,
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = stringResource(R.string.cancel),
+                    style = TextStyle(fontSize = 10.sp, lineHeight = 14.sp),
+                    color = WotaColor.textHi
+                )
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Box(
+            Modifier
+                .width(84.dp)
+                .height(48.dp)
+                .clip(buttonShape)
+                .clickable(enabled = confirmEnabled, onClick = onConfirm),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                Modifier
+                    .size(width = 84.dp, height = 30.dp)
+                    .clip(buttonShape)
+                    .background(
+                        if (confirmEnabled) confirmColor else confirmColor.copy(alpha = 0.45f),
+                        buttonShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = stringResource(R.string.ok),
+                    style = TextStyle(fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold),
+                    color = WotaColor.textHi.copy(alpha = if (confirmEnabled) 1f else 0.6f)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 彻底删除确认（画布 09/10）：卡片菜单 [CardMenu] 与多选批量删共用同一枚。
+ * 文案真源：标题 `gallery_purge_title` / `gallery_purge_title_many`，正文 `gallery_purge_body` 单句原文
+ * （不按画布拆句/倒序），按钮 `ok`/`cancel`。确定按钮默认画布 brand 实心白字；若要危险红，
+ * 只把 [confirmColor] 默认值或调用处改成 `WotaColor.warning`（tmp/p1-gallery-spec.md §6-4）。
+ */
+@Composable
+private fun PurgeDialog(
+    title: String,
+    fileName: String?,
+    fileSize: String?,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+    confirmEnabled: Boolean = true,
+    confirmColor: Color = WotaColor.brand
+) {
+    GalleryGlassDialog(onDismiss = onDismiss) {
+        GalleryDialogHeader(
+            title = title,
+            badge = stringResource(R.string.gallery_purge_badge),
+            onClose = onDismiss
+        )
+        // 文件信息行：仅单片展示（左文件名截断 / 右大小 9sp Mono）；批量时整行隐藏（§6-8）
+        if (fileName != null) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+                    .padding(horizontal = Popups.paper.padding),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = fileName,
+                    style = TextStyle(fontSize = 11.sp, lineHeight = 15.sp),
+                    color = WotaColor.textHi,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (fileSize != null) {
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = fileSize,
+                        style = MonoStyle.copy(fontSize = 9.sp, lineHeight = 12.sp),
+                        color = GalleryInkMid,
+                        maxLines = 1
+                    )
+                }
+            }
+            GalleryDialogDivider(alpha = 0.06f)
+        }
+        Text(
+            text = stringResource(R.string.gallery_purge_body),
+            style = TextStyle(fontSize = 11.sp, lineHeight = 16.sp),
+            color = WotaColor.textHi,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = Popups.paper.padding,
+                    end = Popups.paper.padding,
+                    top = 10.dp
+                )
+        )
+        Spacer(Modifier.height(16.dp))
+        GalleryDialogDivider(alpha = 0.12f)
+        GalleryDialogActions(
+            onCancel = onDismiss,
+            onConfirm = onConfirm,
+            confirmEnabled = confirmEnabled,
+            confirmColor = confirmColor
+        )
+    }
+}
+
+// endregion
+
 /** tag 增删（无数量限制 —— 需求 29 行） */
 @Composable
 fun MediaTagDialog(clip: VideoClip, ops: MediaOps, onDismiss: () -> Unit) {
@@ -1230,41 +1952,135 @@ fun MediaTagDialog(clip: VideoClip, ops: MediaOps, onDismiss: () -> Unit) {
     val tagRows by remember(repo, clip.id) { repo.db().tagDao().observeRowsOf(clip.id) }.collectState(null)
     val tags = tagRows?.let { tagsForRow(it, pathKeys) } ?: clip.tags
     var input by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.gallery_tag_title)) },
-        text = {
-            Column {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = input,
-                        onValueChange = { input = it },
-                        singleLine = true,
-                        placeholder = { Text(stringResource(R.string.gallery_tag_hint), style = MaterialTheme.typography.labelSmall) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(onClick = { ops.addTag(clip, input); input = "" }) {
-                        Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.gallery_tag_add), tint = WotaAccent)
+    val custom = tags.filter { TagSpace.isCustom(it) }
+    val submit = {
+        ops.addTag(clip, input)
+        input = ""
+    }
+    val removeDesc = stringResource(R.string.gallery_tag_remove)
+    GalleryGlassDialog(onDismiss = onDismiss) {
+        GalleryDialogHeader(
+            title = stringResource(R.string.gallery_tag_title),
+            badge = stringResource(R.string.gallery_tag_count, custom.size),
+            onClose = onDismiss
+        )
+        // 输入行（画布 07/08）：无边框单行 11sp 白、光标 brand；IME Done / 硬件回车提交
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(46.dp)
+                .padding(horizontal = Popups.paper.padding),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BasicTextField(
+                value = input,
+                onValueChange = { input = it },
+                modifier = Modifier
+                    .weight(1f)
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown && event.key == Key.Enter) {
+                            submit()
+                            true
+                        } else {
+                            false
+                        }
+                    },
+                textStyle = TextStyle(fontSize = 11.sp, lineHeight = 16.sp, color = WotaColor.textHi),
+                singleLine = true,
+                cursorBrush = SolidColor(WotaColor.brand),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                decorationBox = { innerTextField ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (input.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.gallery_tag_input_hint),
+                                style = TextStyle(fontSize = 11.sp, lineHeight = 16.sp),
+                                color = GalleryInkMid,
+                                maxLines = 1
+                            )
+                        }
+                        innerTextField()
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                val custom = tags.filter { TagSpace.isCustom(it) }
-                if (custom.isEmpty()) {
-                    Text(stringResource(R.string.gallery_tag_none), style = MaterialTheme.typography.labelSmall, color = WotaTextDim)
+            )
+        }
+        // 标签列表：每行 38dp（含顶部 1vp 白 6% 分隔线），过长内部滚动，底部按钮固定
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = GalleryTagRowHeight * GALLERY_TAG_MAX_ROWS.toFloat())
+                .verticalScroll(rememberScrollState())
+        ) {
+            if (custom.isEmpty()) {
+                GalleryDialogDivider(alpha = 0.06f)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(GalleryTagRowContentHeight)
+                        .padding(horizontal = Popups.paper.padding),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Text(
+                        text = stringResource(R.string.gallery_tag_none),
+                        style = TextStyle(fontSize = 9.sp, lineHeight = 12.sp),
+                        color = WotaColor.textMid,
+                        maxLines = 1
+                    )
                 }
+            } else {
                 custom.forEach { tag ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(tag, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { ops.removeTag(clip, tag) }) {
-                            Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.gallery_tag_remove), modifier = Modifier.size(16.dp))
+                    GalleryDialogDivider(alpha = 0.06f)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(GalleryTagRowContentHeight)
+                            .padding(horizontal = Popups.paper.padding),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = tag,
+                            style = TextStyle(fontSize = 11.sp, lineHeight = 15.sp),
+                            color = WotaColor.textHi,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        // 行尾 ×：9sp textMid；按规格行右端 48dp 宽热区
+                        Box(
+                            Modifier
+                                .width(WotaHit.min)
+                                .fillMaxHeight()
+                                .clickable { ops.removeTag(clip, tag) }
+                                .semantics { contentDescription = removeDesc },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "×",
+                                style = TextStyle(fontSize = 9.sp, lineHeight = 12.sp),
+                                color = WotaColor.textMid
+                            )
                         }
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ok)) } },
-        containerColor = WotaSurface
-    )
+        }
+        // 提示行：列表下方 19dp，9sp #A6A6A6
+        Spacer(Modifier.height(7.dp))
+        Text(
+            text = stringResource(R.string.gallery_tag_hint),
+            style = TextStyle(fontSize = 9.sp, lineHeight = 12.sp),
+            color = GalleryInkMid,
+            modifier = Modifier.padding(horizontal = Popups.paper.padding)
+        )
+        Spacer(Modifier.height(18.dp))
+        GalleryDialogDivider(alpha = 0.12f)
+        // 增删即时生效：确定/取消都只是关闭（沿用原 confirmButton = onDismiss 语义）
+        GalleryDialogActions(
+            onCancel = onDismiss,
+            onConfirm = onDismiss
+        )
+    }
 }
 
 // endregion
@@ -1447,22 +2263,41 @@ fun ClipPickerDialog(title: String, onPick: (VideoClip) -> Unit, onDismiss: () -
 
 // region 通用组件
 
-/** tag 药丸：最多显示 max 个 + 计数（自定义 tag 本身无数量上限） */
+/** tag 药丸：最多显示 max 个 + 计数（自定义 tag 本身无数量上限）。画布换肤：glassThin 胶囊 + 9sp textMid。 */
 @Composable
 fun TagPills(tags: Set<String>, max: Int = 2) {
     val custom = tags.filter { TagSpace.isCustom(it) }
     if (custom.isEmpty()) return
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 2.dp)) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(top = 4.dp)
+    ) {
         custom.take(max).forEach { tag ->
             Box(
                 Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(WotaSurfaceAlt)
-                    .padding(horizontal = 6.dp, vertical = 1.dp)
-            ) { Text(tag, style = MaterialTheme.typography.labelSmall, color = WotaTextDim, maxLines = 1) }
+                    .wotaGlass(
+                        tier = WotaGlass.thin,
+                        shape = WotaShape.pill,
+                        tint = WotaColor.surface,
+                        borderAlpha = 0.12f,
+                    )
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = tag,
+                    style = TextStyle(fontSize = 9.sp, lineHeight = 12.sp),
+                    color = WotaColor.textMid,
+                    maxLines = 1
+                )
+            }
         }
         if (custom.size > max) {
-            Text("+${custom.size - max}", style = MaterialTheme.typography.labelSmall, color = WotaTextDim)
+            Text(
+                text = "+${custom.size - max}",
+                style = TextStyle(fontSize = 9.sp, lineHeight = 12.sp),
+                color = WotaColor.textMid
+            )
         }
     }
 }
@@ -1540,25 +2375,131 @@ internal fun galleryEmptyState(
 }
 
 /**
- * 空槽位：三个列表形态（时间线 / 网格 / 全屏滑动）共用的唯一出口。
+ * 空槽位：三个列表形态（时间线 / 网格 / 全屏滑动）共用的唯一出口（画布 17 四态）。
  * "闸门期不显示『这里还没有视频』"这条只在**这一处**成立，改漏一个形态不会静默分叉。
+ * 守卫要求本节体内保留三个 `gallery_media_*` 文案引用，且 LOADING 不得落到旧 `EmptyHint`。
  */
 @Composable
 private fun EmptySlot(state: GalleryEmptyState, emptyTextRes: Int) {
+    val repo = rememberMediaRepo()
     when (state) {
         GalleryEmptyState.LOADING -> RefreshHint()
         GalleryEmptyState.REFRESHING -> RefreshHint()
-        GalleryEmptyState.EMPTY -> EmptyHint(stringResource(emptyTextRes))
-        GalleryEmptyState.LIMITED -> EmptyHint(stringResource(R.string.gallery_media_access_limited))
-        GalleryEmptyState.PERMISSION -> EmptyHint(stringResource(R.string.gallery_media_permission))
-        GalleryEmptyState.FAILURE -> EmptyHint(stringResource(R.string.gallery_media_query_failed))
+        GalleryEmptyState.EMPTY -> GalleryStatusMessage(
+            glyph = "—",
+            ringColor = GalleryInkMid.copy(alpha = 0.5f),
+            glyphColor = GalleryInkMid,
+            message = stringResource(emptyTextRes),
+            subtitle = stringResource(
+                if (emptyTextRes == R.string.gallery_trash_empty) R.string.gallery_trash_empty_sub
+                else R.string.gallery_empty_sub
+            )
+        )
+        // 画布 17 权限受限：电量空态复用同款橙描边横幅 + 「去系统设置」出口（规格 §6-10）
+        GalleryEmptyState.LIMITED -> Box(
+            Modifier
+                .fillMaxSize()
+                .padding(top = 24.dp),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            GalleryAccessBanner(text = stringResource(R.string.gallery_media_access_limited))
+        }
+        GalleryEmptyState.PERMISSION -> Box(
+            Modifier
+                .fillMaxSize()
+                .padding(top = 24.dp),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            GalleryAccessBanner(text = stringResource(R.string.gallery_media_permission))
+        }
+        GalleryEmptyState.FAILURE -> GalleryStatusMessage(
+            glyph = "!",
+            ringColor = WotaColor.warning.copy(alpha = 0.5f),
+            glyphColor = WotaColor.warning,
+            message = stringResource(R.string.gallery_media_query_failed),
+            subtitle = null,
+            onRetry = { repo.invalidate() }
+        )
         GalleryEmptyState.LIST -> Unit
     }
 }
 
 /**
- * 权限受限但列表仍有内容时的窄横幅（Y26）：NONE/PARTIAL 下自录视频依然可见，
- * 空态文案落不到屏上，这条把「其余视频为什么不见了」说清楚。
+ * 画布 17 空态 / 回收站空 / 读取失败共用版式：
+ * 52dp 圆环（2dp 描边）+ 16sp 粗体图标字 + 11sp 白主文案 + 9sp #A6A6A6 副文案；
+ * 失败态主文案下 5dp 接 80×24 r12 重试按钮（外层 48dp 命中区，点击 `repo.invalidate()`）。
+ */
+@Composable
+private fun GalleryStatusMessage(
+    glyph: String,
+    ringColor: Color,
+    glyphColor: Color,
+    message: String,
+    subtitle: String?,
+    onRetry: (() -> Unit)? = null
+) {
+    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier
+                    .size(52.dp)
+                    .border(2.dp, ringColor, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = glyph,
+                    style = TextStyle(fontSize = 16.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold),
+                    color = glyphColor
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = message,
+                style = TextStyle(fontSize = 11.sp, lineHeight = 15.sp),
+                color = WotaColor.textHi,
+                textAlign = TextAlign.Center
+            )
+            if (subtitle != null) {
+                Spacer(Modifier.height(9.dp))
+                Text(
+                    text = subtitle,
+                    style = TextStyle(fontSize = 9.sp, lineHeight = 12.sp),
+                    color = GalleryInkMid,
+                    textAlign = TextAlign.Center
+                )
+            }
+            if (onRetry != null) {
+                Spacer(Modifier.height(5.dp))
+                Box(
+                    Modifier
+                        .width(80.dp)
+                        .height(WotaHit.min)
+                        .clip(RoundedCornerShape(WotaShape.level5))
+                        .clickable(onClick = onRetry),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        Modifier
+                            .size(width = 80.dp, height = 24.dp)
+                            .clip(RoundedCornerShape(WotaShape.level5))
+                            .background(WotaColor.warning.copy(alpha = 0.92f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(R.string.retry),
+                            style = TextStyle(fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold),
+                            color = WotaColor.textHi
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 权限受限但列表仍有内容时的窄横幅（Y26，画布 17 第 4 格）：NONE/PARTIAL 下自录视频依然可见，
+ * 空态文案落不到屏上，这条把「其余视频为什么不见了」说清楚，并给出「去系统设置」出口。
  */
 @Composable
 private fun MediaAccessBanner(state: MediaAccessState) {
@@ -1566,34 +2507,70 @@ private fun MediaAccessBanner(state: MediaAccessState) {
         if (state == MediaAccessState.NONE) R.string.gallery_media_permission
         else R.string.gallery_media_access_limited
     )
-    Box(
-        Modifier
+    GalleryAccessBanner(text = text, modifier = Modifier.padding(vertical = 8.dp))
+}
+
+/**
+ * 权限受限横幅（画布 17）：r14、#1A1A1A 玻璃底 + alert 50% 描边、8dp 橙点 + 10sp 白文案；
+ * 下方 16dp 接「去系统设置」10sp Bold alert 文字动作（外层 48dp 命中区，调用 `openAppSettings()`）。
+ * r14 不在官方圆角阶梯，按画布真值 [GalleryBannerCorner] 落地并登记（§6-5）。
+ */
+@Composable
+private fun GalleryAccessBanner(text: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    Column(
+        modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 2.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(WotaSurfaceAlt)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 24.dp)
     ) {
-        Text(text, style = MaterialTheme.typography.bodySmall, color = WotaTextDim)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 44.dp)
+                .wotaGlass(
+                    tier = WotaGlass.regular,
+                    shape = RoundedCornerShape(GalleryBannerCorner),
+                    tint = WotaColor.surface,
+                    borderColor = WotaColor.alert,
+                    borderAlpha = 0.50f,
+                )
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(8.dp).background(WotaColor.alert, CircleShape))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = text,
+                style = TextStyle(fontSize = 10.sp, lineHeight = 14.sp),
+                color = WotaColor.textHi,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        Box(
+            Modifier
+                .heightIn(min = WotaHit.min)
+                .widthIn(min = WotaHit.min)
+                .clip(RoundedCornerShape(WotaShape.level4))
+                .clickable { context.openAppSettings() },
+            contentAlignment = Alignment.TopStart
+        ) {
+            Text(
+                text = stringResource(R.string.gallery_banner_settings),
+                style = TextStyle(fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold),
+                color = WotaColor.alert
+            )
+        }
     }
 }
 
 /**
- * 「刷新中」提示：一只转圈，**不写字**。
- * 文案要进 `strings_gallery.xml`，而本轮的改动清单里没有它——转圈本身就是"等一下"的世界语，
- * 比空等一块空白更不容易读成"视频没了"（要与空态文案区分时再补 string，届时只改这一处）。
+ * 「刷新中」提示：一只转圈，**不写字**（画布 01 未另画，保留既有语义：转圈 = 等一下）。
  */
 @Composable
 private fun RefreshHint() {
-    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(color = WotaAccent, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
-    }
-}
-
-@Composable
-private fun EmptyHint(text: String) {
-    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = WotaTextDim)
+    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(color = WotaColor.brand, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
     }
 }
 

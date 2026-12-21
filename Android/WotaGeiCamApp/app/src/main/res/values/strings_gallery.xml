@@ -87,4 +87,19 @@
     <string name="gallery_part_prefix">第 %1$d 段</string>
     <!-- 网格组卡的子段弹层（#5 第 2 轮返修·乙）：顶部那行动作的作用范围是整组 -->
     <string name="gallery_group_ops">整组操作（全部 %1$d 段）</string>
+
+    <!-- 2026-12-21 P1 内置相册（画布 01/17/07/08/09/10）：只增不改既有 name/value -->
+    <!-- 画布 17 空态 / 回收站空副文案 -->
+    <string name="gallery_empty_sub">拍摄后会自动出现在这里</string>
+    <string name="gallery_trash_empty_sub">删除的视频会先进入这里</string>
+    <!-- 画布 17 权限受限横幅的出口动作 -->
+    <string name="gallery_banner_settings">去系统设置</string>
+    <!-- 画布 07/08 分类标签：右上计数与输入占位 -->
+    <string name="gallery_tag_count">%1$d 个</string>
+    <string name="gallery_tag_input_hint">输入新标签…</string>
+    <!-- 画布 09/10 彻底删除：标题右侧角标 -->
+    <string name="gallery_purge_badge">不可恢复</string>
+    <!-- 画布 01 多选条文字操作：收藏 / 删除（避免复用「收藏 / 取消收藏」长文案） -->
+    <string name="gallery_select_like">收藏</string>
+    <string name="gallery_select_delete">删除</string>
 </resources>
