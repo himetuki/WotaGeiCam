@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -1037,6 +1039,7 @@ fun HudEntryItem(
  * SIZE：主值 15sp 白 + 次标（`25p · 16:9`）11sp #A6A6A6 同行；STORAGE：11sp #A6A6A6（不足时 rec）。
  * 点击区仍按段各自锚定（SIZE → onSizeClick / STORAGE → onFreeClick）。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TopSegment(
     label: String,
@@ -1052,12 +1055,15 @@ private fun TopSegment(
         hudScaledTextStyle(11f, 14f, FontWeight.Normal)
     }
     val subStyle = hudScaledTextStyle(11f, 14f, FontWeight.Normal)
-    Row(
+    // 宽屏/横屏主值与副标同一行；360dp 竖屏顶栏宽不足时副标自然换到第二行，
+    // 不再把「25p · 4:3」压成省略号（FlowRow 无需新增固定宽度/改动锚点点击）。
+    FlowRow(
         modifier = modifier
             .clip(RoundedCornerShape(percent = 50))
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 1.dp),
-        verticalAlignment = Alignment.Bottom
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.Center
     ) {
         Text(
             text = label,
@@ -1067,7 +1073,6 @@ private fun TopSegment(
             overflow = TextOverflow.Ellipsis
         )
         if (!subLabel.isNullOrEmpty()) {
-            Spacer(Modifier.width(4.dp))
             Text(
                 text = subLabel,
                 style = subStyle,
