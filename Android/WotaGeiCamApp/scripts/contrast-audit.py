@@ -100,7 +100,9 @@ ACCENT_PAIRS = [
     ("onAccent", "accentSurface", 4.5, "chip 选中态小字走旧蓝这枚「承载小字的面」"),
     ("onAccent", "accentActive", 3.0, "Switch 激活轨上的白 thumb（P3-4 深色控件激活档，图形 3:1）"),
     ("accent", "bg", 3.0, "强调色作图标 tint / 描边（非文字 3:1 档）"),
-    ("accent", "hudScrim", 4.5, "强调色作小字文字色（如 HudLayer valueColor 13sp）"),
+    # 2026-12-21：HUD 手动读数小字已改 textHi（原 accent 4.33<4.5）；HudLayer 仅余音量 LED 图形用 accent，
+    # 按图形门槛 3.0 计；若再出现小字压 hudScrim 属违例（正文须走 textHi/textMid 或加深底）。
+    ("accent", "hudScrim", 3.0, "强调色作图形/描边（手动读数小字已改白；图形 3:1；小字仍违例）"),
     ("accent", "surface", 3.0, "强调色作大字文字色（SettingGroup 19sp Bold 标题）；小字残留 2026-10-02 已清零，再出现即违例"),
     ("accentDim", "bg", 3.0, "深色强调变体：吸附预览描边（非文字 3:1 档）"),
 ]

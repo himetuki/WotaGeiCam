@@ -1013,7 +1013,9 @@ fun HudEntryItem(
                 label = stringResource(item.labelRes),
                 value = lastValue.orEmpty(),
                 modifier = anchor,
-                valueColor = if (manual) WotaColor.accent else null,
+                // §0.4 / 对比度：accent #1F71FF 作 15sp 小字压 hudScrim 仅 4.33<4.5（contrast-audit FAIL）；
+                // 手动档高亮改用白字，保证 AA 正文对比度（图形/描边仍用 accent）。
+                valueColor = if (manual) WotaColor.textHi else null,
                 // 点按与长按同一动作：开就近弹窗（2026-10-17 需求，点按不再循环改值）
                 onClick = gatedClick(clicksAccepted) { ctx.onReadoutOpen(item) },
                 onLongClick = gatedClick(clicksAccepted) { ctx.onReadoutOpen(item) }

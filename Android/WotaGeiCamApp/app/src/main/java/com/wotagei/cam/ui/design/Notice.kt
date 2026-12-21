@@ -31,6 +31,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -71,7 +74,9 @@ fun WotaNotice(
     GlassSurface(
         modifier = modifier
             .heightIn(min = 40.dp)
-            .widthIn(max = 420.dp),
+            .widthIn(max = 420.dp)
+            // 画布 82 页脚：全状态可用读屏读出（Toast 进入时以 live region 播报）
+            .semantics { liveRegion = LiveRegionMode.Polite },
         tier = WotaGlass.regular,
         corner = WotaShape.level6,
         tint = WotaColor.surface,
@@ -222,7 +227,7 @@ fun WotaBanner(
         if (actionLabel != null && onAction != null) {
             Box(
                 Modifier
-                    .heightIn(min = 36.dp)
+                    .heightIn(min = 44.dp)
                     .clip(RoundedCornerShape(WotaShape.chip))
                     .clickable(onClick = onAction)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -322,7 +327,7 @@ fun WotaFullState(
         if (actionLabel != null && onAction != null) {
             Box(
                 Modifier
-                    .heightIn(min = 44.dp)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(WotaShape.level6))
                     .background(WotaColor.accent)
                     .clickable(onClick = onAction)
