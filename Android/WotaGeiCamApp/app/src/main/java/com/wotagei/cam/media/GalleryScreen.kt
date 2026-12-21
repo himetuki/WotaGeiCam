@@ -557,7 +557,11 @@ fun GalleryScreen(
                 if (picked.isNotEmpty()) barSnapshot = picked
                 AnimatedVisibility(
                     visible = picked.isNotEmpty(),
-                    modifier = Modifier.padding(start = 32.dp, end = 32.dp, bottom = 28.dp),
+                    modifier = Modifier.padding(
+                        start = if (galleryWidthDp < 520f) 16.dp else 32.dp,
+                        end = if (galleryWidthDp < 520f) 16.dp else 32.dp,
+                        bottom = if (galleryWidthDp < 520f) 16.dp else 28.dp
+                    ),
                     enter = fadeIn(motion.float) + slideInVertically(motion.offset) { it },
                     exit = fadeOut(motion.float) + slideOutVertically(motion.offset) { it }
                 ) {
@@ -1072,70 +1076,119 @@ private fun SelectionBar(
 ) {
     // 画布 01 多选条：1536×60、r20、#1A1A1A 玻璃条 + brand 45% 1vp 边；动作由图标改文字操作。
     // r20 不在官方圆角阶梯，按规格默认值 [GallerySelectionCorner] 落地并登记冲突（§6-5）。
-    // 窄屏时动作组在剩余宽内横向滚动，计数始终可见（画布 1600 宽时右对齐不滚动）。
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(60.dp)
-            .wotaGlass(
-                tier = WotaGlass.regular,
-                shape = RoundedCornerShape(GallerySelectionCorner),
-                tint = WotaColor.surface,
-                borderColor = WotaColor.brand,
-                borderAlpha = 0.45f,
+    // 宽屏保持单行（动作组横滚、计数常显）；<520dp 竖屏改两行：上行「已选 N 项 + 退出多选」，
+    // 下行 4 枚动作均分 48dp 高命中，彻底删除/退出多选不再被右缘裁掉。
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val narrow = maxWidth < 480.dp
+        val glassShape = RoundedCornerShape(GallerySelectionCorner)
+        val actions: @Composable () -> Unit = {
+            GallerySelectionAction(
+                label = stringResource(R.string.gallery_menu_share),
+                onClick = onShare
             )
-            .padding(horizontal = 20.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = stringResource(R.string.gallery_selected_count, count),
-            style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
-            color = WotaColor.textHi,
-            maxLines = 1
-        )
-        Box(
-            Modifier
-                .weight(1f)
-                .fillMaxHeight(),
-            contentAlignment = Alignment.CenterEnd
-        ) {
-            Row(
+            GallerySelectionAction(
+                label = stringResource(R.string.gallery_select_like),
+                onClick = onLike
+            )
+            if (trashedOnly) {
+                GallerySelectionAction(
+                    label = stringResource(R.string.gallery_menu_restore),
+                    onClick = onRestore
+                )
+            } else {
+                GallerySelectionAction(
+                    label = stringResource(R.string.gallery_menu_trash),
+                    onClick = onTrash
+                )
+            }
+            GallerySelectionAction(
+                label = stringResource(R.string.gallery_select_delete),
+                color = WotaColor.rec,
+                fontWeight = FontWeight.Bold,
+                onClick = onPurge
+            )
+        }
+        if (narrow) {
+            Column(
                 Modifier
-                    .fillMaxHeight()
-                    .horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(26.dp)
-            ) {
-                GallerySelectionAction(
-                    label = stringResource(R.string.gallery_menu_share),
-                    onClick = onShare
-                )
-                GallerySelectionAction(
-                    label = stringResource(R.string.gallery_select_like),
-                    onClick = onLike
-                )
-                if (trashedOnly) {
-                    GallerySelectionAction(
-                        label = stringResource(R.string.gallery_menu_restore),
-                        onClick = onRestore
+                    .fillMaxWidth()
+                    .height(100.dp)
+                    .wotaGlass(
+                        tier = WotaGlass.regular,
+                        shape = glassShape,
+                        tint = WotaColor.surface,
+                        borderColor = WotaColor.brand,
+                        borderAlpha = 0.45f,
                     )
-                } else {
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().height(44.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.gallery_selected_count, count),
+                        style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
+                        color = WotaColor.textHi,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
+                    )
                     GallerySelectionAction(
-                        label = stringResource(R.string.gallery_menu_trash),
-                        onClick = onTrash
+                        label = stringResource(R.string.gallery_select_clear),
+                        color = GalleryInkMid,
+                        onClick = onClear
                     )
                 }
-                GallerySelectionAction(
-                    label = stringResource(R.string.gallery_select_delete),
-                    color = WotaColor.rec,
-                    fontWeight = FontWeight.Bold,
-                    onClick = onPurge
+                Row(
+                    Modifier.fillMaxWidth().height(48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    actions()
+                }
+            }
+        } else {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(60.dp)
+                    .wotaGlass(
+                        tier = WotaGlass.regular,
+                        shape = glassShape,
+                        tint = WotaColor.surface,
+                        borderColor = WotaColor.brand,
+                        borderAlpha = 0.45f,
+                    )
+                    .padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.gallery_selected_count, count),
+                    style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
+                    color = WotaColor.textHi,
+                    maxLines = 1
                 )
-                GallerySelectionAction(
-                    label = stringResource(R.string.gallery_select_clear),
-                    color = GalleryInkMid,
-                    onClick = onClear
-                )
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    Row(
+                        Modifier
+                            .fillMaxHeight()
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(26.dp)
+                    ) {
+                        actions()
+                        GallerySelectionAction(
+                            label = stringResource(R.string.gallery_select_clear),
+                            color = GalleryInkMid,
+                            onClick = onClear
+                        )
+                    }
+                }
             }
         }
     }
