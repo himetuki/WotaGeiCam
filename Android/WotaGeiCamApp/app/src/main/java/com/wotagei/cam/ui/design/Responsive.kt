@@ -122,7 +122,7 @@ fun galleryGridMetrics(
     val thumbHeight = cardWidth * 9f / 16f
     val compact = safeWidth < 520f
     val corner = (cardWidth * 16f / 368f).coerceIn(if (compact) 10f else 8f, 16f)
-    val scrim = (thumbHeight * 0.32f).coerceIn(24f, 46f)
+    val scrim = (thumbHeight * 46f / 207f).coerceIn(24f, 46f)
     return GalleryGridMetrics(
         columns = columns,
         pageMarginDp = margin,

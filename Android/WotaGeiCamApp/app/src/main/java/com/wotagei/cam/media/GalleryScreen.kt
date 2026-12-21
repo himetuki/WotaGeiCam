@@ -818,9 +818,9 @@ private fun GalleryTopBar(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).padding(start = 12.dp)
                     )
-                    // 右组 6 枚胶囊：作用域双 chip + 列数 + 三模式文字 chip；窄屏在右半区横向滚动，标题省略。
+                    // 右组 6 枚胶囊：作用域双 chip + 列数 + 三模式文字 chip。
+                    // 标题吃剩余宽（weight），chips 取自身内容宽：800dp 横屏一屏放得下，更窄时才横滑。
                     Box(
-                        Modifier.weight(1f),
                         contentAlignment = Alignment.CenterEnd
                     ) {
                         Row(
