@@ -2135,8 +2135,9 @@ private fun PlayerPopupHeader(
     meta: String? = null
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // 画布 28–31/66/67/72–75：头部 44dp 带（与投放壳一致），× 命中槽 44×44。
         Row(
-            Modifier.fillMaxWidth().height(28.dp),
+            Modifier.fillMaxWidth().height(44.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
@@ -2158,7 +2159,7 @@ private fun PlayerPopupHeader(
             }
             Box(
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(44.dp)
                     .clip(CircleShape)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
