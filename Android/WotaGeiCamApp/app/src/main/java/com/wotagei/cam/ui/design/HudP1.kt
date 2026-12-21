@@ -80,6 +80,9 @@ data class HudRailSpec(
     }
 }
 
+/** 当前容器选用的轨道规格（短屏 Compact / 高屏 Standard）；未提供时回退 Standard。 */
+val LocalHudRailSpec = androidx.compose.runtime.compositionLocalOf { HudRailSpec.Standard }
+
 /**
  * 顶栏 4 钮（画布 05 §1.1）：32×32，图标 14，圆角画布 r10（token 取 [WotaShape.level5]=12），
  * 常态白 8% 底 + 白 18% 1vp 边，图标 #A6A6A6；按钮视觉间距 16（命中盒 48 时正好由 48−32=16 得到）。

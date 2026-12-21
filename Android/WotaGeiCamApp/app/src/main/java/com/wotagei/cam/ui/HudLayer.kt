@@ -137,6 +137,7 @@ import com.wotagei.cam.ui.design.HudFrostCard
 import com.wotagei.cam.ui.design.HudInkLevel
 import com.wotagei.cam.ui.design.HudP1Colors
 import com.wotagei.cam.ui.design.HudRailSpec
+import com.wotagei.cam.ui.design.LocalHudRailSpec
 import com.wotagei.cam.ui.design.HudReadoutText
 import com.wotagei.cam.ui.design.HudTopBar
 import com.wotagei.cam.ui.design.WotaChip
@@ -765,7 +766,7 @@ private fun TierChip(
             modifier = modifier,
             selected = selected,
             onLongClick = onLongClick,
-            spec = HudRailSpec.Standard,
+            spec = LocalHudRailSpec.current,
             enabled = onClick != null
         )
     } else if (tier == WotaChipTier.Dock) {
@@ -837,7 +838,7 @@ fun HudEntryItem(
                     onClick = ctx.onBtClick,
                     modifier = anchor.then(modifier),
                     selected = ctx.captureActive || ctx.btConnected,
-                    spec = HudRailSpec.Standard
+                    spec = LocalHudRailSpec.current
                 )
             } else {
                 AudioChip(
@@ -881,7 +882,7 @@ fun HudEntryItem(
                     onClick = ctx.onRefLineClick,
                     modifier = anchor.then(modifier),
                     selected = ctx.refLineOn,
-                    spec = HudRailSpec.Standard
+                    spec = LocalHudRailSpec.current
                 )
             } else {
                 WotaIconButton(
@@ -948,7 +949,7 @@ fun HudEntryItem(
                     onClick = ctx.onFlashClick,
                     modifier = anchor.then(modifier).alpha(if (ctx.flashUsable) 1f else 0.38f),
                     selected = ctx.flash != Flash.OFF,
-                    spec = HudRailSpec.Standard
+                    spec = LocalHudRailSpec.current
                 )
             } else {
                 WotaIconButton(
@@ -1684,7 +1685,10 @@ fun HudDockZone(
     val overlaysOn = LocalPreviewOverlaysOn.current
     // 画布 05 工具轨按节距排：Standard 63（40 圆 + 3 + 12 标签 + 8）；短屏自动切 Compact（50）。
     val railSpec = if (bandHeightDp >= 370) HudRailSpec.Standard else HudRailSpec.Compact
-    CompositionLocalProvider(LocalHudFrostParent provides hudFrostInherit) {
+    CompositionLocalProvider(
+        LocalHudRailSpec provides railSpec,
+        LocalHudFrostParent provides hudFrostInherit
+    ) {
         Box(modifier) {
             // 竖 Dock 旧底板已按画布 05 取消（轨道圆钮各自实底、不走霜）。这里保留 0 尺寸的霜注册/
             // 让位节点，维持既有 Frost 守卫扫描的锚点文本与“叠加层在画时照常注册 + hudScrim 兜底”口径；
@@ -1703,7 +1707,8 @@ fun HudDockZone(
                     .animateContentSize(motion.intSize)
                     .heightIn(max = bandHeightDp.dp)
                     .verticalScroll(rememberScrollState())
-                    .padding(vertical = WotaSpace.xs)
+                    // 短屏 Compact（6 件×48 + 5×2 = 298dp）不再加 8dp 上下内距，确保 304dp 带高内完整显示 6 项
+                    .padding(vertical = if (bandHeightDp >= 370) WotaSpace.xs else 0.dp)
                     .then(ctx.gridOf(zone)),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(railSpec.itemGap)

@@ -1590,8 +1590,19 @@ fun CameraScreen(
     )
     // 画布 05：左右轨 6 项顶端 y=264dp、底端 634dp（整屏 900dp 垂直居中，不避顶栏/读数）。
     // 仅在 ≥800dp 高的设计/平板屏启用；手机短屏（360dp 高）保留原避让账，避免轨道钻到顶栏/Dock 下。
-    val leftRailArea = if (p1TallScreen) leftArea.copy(topAvoidDp = 0, bottomAvoidDp = 0) else leftArea
-    val rightRailArea = if (p1TallScreen) rightArea.copy(topAvoidDp = 0, bottomAvoidDp = 0) else rightArea
+    val leftRailArea = if (p1TallScreen) {
+        leftArea.copy(topAvoidDp = 0, bottomAvoidDp = 0)
+    } else {
+        // 手机横屏：Compact 6 件（298dp）需要约 304dp 带高，不再为底栏额外让底部；
+        // 左右轨都在屏幕两侧，与居中的 Dock 横向不重叠。
+        leftArea.copy(bottomAvoidDp = 0)
+    }
+    val rightRailArea = if (p1TallScreen) {
+        rightArea.copy(topAvoidDp = 0, bottomAvoidDp = 0)
+    } else {
+        // 短屏读数块已左移让开右轨（见 HudReadoutZone end=56dp），右轨不再让读数那截高度
+        rightArea.copy(bottomAvoidDp = 0)
+    }
     // 顶栏胶囊组的宽度上限：抽取前它待在 `fillMaxWidth` 的顶栏 Row 里，右边被设置入口顶死，
     // 装不下时靠 Text 的 maxLines+Ellipsis 收；搬进独立可拖容器后没有那层约束了，120% 文本 + 窄窗
     // 会直接从右缘画出去。参考区从「窗口宽」换成「安全区实测宽」，与顶栏那行 Row 当年同一个基准，
@@ -2593,7 +2604,9 @@ fun CameraScreen(
                                 zoneBandHeight(HudZone.READOUT, readoutArea),
                                 // #80：读数块只预留**列数**（透明底板 ⇒ 不花观感钱），纵向那一轴是有意留的缺口，
                                 // 理由与两条出路都写在 GridAnchor 的文件头
-                                hudLayout.defaultGridOf(HudZone.READOUT, gridPlan)
+                                hudLayout.defaultGridOf(HudZone.READOUT, gridPlan),
+                                // 手机短屏：右缘让出右轨（8dp 边距 + 48dp 命中宽）⇒ 3×2 读数与右轨不重叠
+                                modifier = Modifier.padding(end = if (p1TallScreen) 0.dp else 56.dp)
                             )
                         }
                         // 这枚 Dock 的居中父区域 = 套了 safeDrawingPadding() 之后的**整宽安全区** ⇒ 快门中心就是
@@ -2712,9 +2725,10 @@ fun CameraScreen(
             // 整个顶栏左块（两行的最下缘）之下，否则「预览：原片」会压住存储读数行（WIKO 实测）。
             val rawSizeAnchor = pillAnchors[PillKey.SIZE]
             val storageAnchor = pillAnchors[PillKey.STORAGE]
+            val previewShiftPx = if (p1TallScreen) 0 else with(hudDensity) { 84.dp.roundToPx() }
             val sizeAnchor = rawSizeAnchor?.let { a ->
                 val bottom = maxOf(a.bottom, storageAnchor?.bottom ?: a.bottom)
-                IntRect(a.left, bottom, a.right, bottom)
+                IntRect(a.left + previewShiftPx, bottom, a.right + previewShiftPx, bottom)
             }
             if (sizeAnchor != null && sizeAnchor.width > 0) {
                 DisplayScaleReadout(displayScale, sizeAnchor)
