@@ -2158,11 +2158,32 @@ private fun NavRow(
     sub: String? = null,
     onClick: () -> Unit
 ) {
+    // 画布 96/104 导航行：按下整行挤压 0.94 → 弹簧回弹（motion.press；reduced pressScale=1
+    // 时恒不形变），› 右移 4dp 回弹；只动 graphicsLayer transform，不触发布局/颜色动画。
+    val motion = LocalMotion.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val motionEnabled = motion.pressScale < 1f
+    val rowSquash by animateFloatAsState(
+        targetValue = if (pressed && motionEnabled) 0.94f else 1f,
+        animationSpec = motion.press,
+        label = "navRowSquash"
+    )
+    val arrowShift by animateFloatAsState(
+        targetValue = if (pressed && motionEnabled) 1f else 0f,
+        animationSpec = motion.press,
+        label = "navRowArrow"
+    )
     Row(
         modifier
             .fillMaxWidth()
+            .graphicsLayer { scaleX = rowSquash; scaleY = rowSquash }
             .heightIn(min = WotaHit.min)
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            )
             .padding(vertical = WotaSpace.xs),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -2181,7 +2202,8 @@ private fun NavRow(
         Text(
             text = "›",
             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 16.sp),
-            color = WotaColor.textMid
+            color = WotaColor.textMid,
+            modifier = Modifier.graphicsLayer { translationX = arrowShift * 4.dp.toPx() }
         )
     }
 }
