@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -142,6 +143,8 @@ import com.wotagei.cam.ui.design.WotaHit
 import com.wotagei.cam.ui.design.WotaIconButton
 import com.wotagei.cam.ui.design.WotaMenuEntry
 import com.wotagei.cam.ui.design.WotaMenuPopup
+import com.wotagei.cam.ui.design.galleryGridMetrics
+import com.wotagei.cam.ui.design.nextGalleryColumnsWithin
 import com.wotagei.cam.ui.design.WotaNoticeData
 import com.wotagei.cam.ui.design.WotaNoticeStack
 import com.wotagei.cam.ui.design.WotaShape
@@ -282,21 +285,29 @@ fun GalleryScreen(
     // 列数是用户选择，必须跨进程活：以前是 remember(2)，看个视频退回来就重置了
     val prefs = remember(app) { WotaSettings.of(app) }
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val galleryDensity = LocalDensity.current
+    val galleryWidthDp = configuration.screenWidthDp.toFloat()
+    val galleryFontScale = galleryDensity.fontScale
     var scope by remember { mutableStateOf(MediaScope.WotaLibrary) }
     var mode by remember { mutableStateOf(ListMode.Grid) }
-    // 未显式设置过列数时按屏宽自适应（360dp→2 / 800dp→4 / 1600dp→4）；点过列数 chip 后写 pref 覆盖
+    // 未显式设置过列数时按屏宽自适应（360dp→2 / 800dp→4 / 1600dp→4）；点过列数 chip 后写 pref 覆盖。
+    // 即便已有显式偏好（如旧版 4 列），实际列数仍按可用宽与最小可读卡宽收窄（竖屏 360dp → 2 列）。
     var columnsExplicit by remember(prefs) { mutableStateOf(prefs.contains(WotaSettings.KEY_GALLERY_COLUMNS)) }
     var gridColumns by remember {
         mutableIntStateOf(
             if (columnsExplicit) WotaSettings.galleryColumns(prefs)
-            else com.wotagei.cam.ui.design.galleryAutoColumns(configuration.screenWidthDp.toFloat())
+            else com.wotagei.cam.ui.design.galleryAutoColumns(galleryWidthDp)
         )
     }
-    LaunchedEffect(configuration.screenWidthDp, columnsExplicit) {
+    LaunchedEffect(galleryWidthDp, columnsExplicit) {
         if (!columnsExplicit) {
-            gridColumns = com.wotagei.cam.ui.design.galleryAutoColumns(configuration.screenWidthDp.toFloat())
+            gridColumns = com.wotagei.cam.ui.design.galleryAutoColumns(galleryWidthDp)
         }
     }
+    val galleryMaxCols = com.wotagei.cam.ui.design.galleryMaxColumns(galleryWidthDp, galleryFontScale)
+    val effectiveGridColumns = com.wotagei.cam.ui.design.galleryEffectiveColumns(
+        gridColumns, galleryWidthDp, galleryFontScale
+    )
     var filter by remember { mutableStateOf<ClipFilter>(ClipFilter.All) }
     var tabIndex by remember { mutableIntStateOf(0) }
     var banner by remember { mutableStateOf<Int?>(null) }
@@ -438,7 +449,8 @@ fun GalleryScreen(
                 GalleryTopBar(
                     scope = scope,
                     mode = mode,
-                    gridColumns = gridColumns,
+                    gridColumns = effectiveGridColumns,
+                    maxColumns = galleryMaxCols,
                     onScope = { scope = it },
                     onMode = { mode = it },
                     onColumns = { n ->
@@ -512,7 +524,7 @@ fun GalleryScreen(
                         )
                         ListMode.Grid -> ClipGrid(
                             clips = clips,
-                            columns = gridColumns,
+                            columns = effectiveGridColumns,
                             isTrash = isTrash,
                             refreshing = listRefreshing,
                             access = accessState,
@@ -663,118 +675,161 @@ private fun GalleryTopBar(
     scope: MediaScope,
     mode: ListMode,
     gridColumns: Int,
+    maxColumns: Int,
     onScope: (MediaScope) -> Unit,
     onMode: (ListMode) -> Unit,
     onColumns: (Int) -> Unit,
     onBack: () -> Unit
 ) {
     val backDesc = stringResource(R.string.gallery_desc_back)
-    // 画布 01：黑底顶栏 72dp + 底部分隔线 1vp 白 12%（左右各缩进 32dp）；不另加玻璃底板。
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(72.dp)
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(72.dp)
-                .padding(start = 10.dp, end = 32.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // 返回「‹」26sp 裸箭头；视觉不画圆底，触控区撑到 48dp
-            Box(
-                Modifier
-                    .size(WotaHit.min)
-                    .clip(CircleShape)
-                    .clickable(onClick = onBack)
-                    .semantics { contentDescription = backDesc },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "‹",
-                    style = TextStyle(fontSize = 26.sp, lineHeight = 36.sp, fontWeight = FontWeight.Normal),
-                    color = WotaColor.textHi
-                )
-            }
-            Text(
-                text = stringResource(R.string.gallery_title),
-                style = TextStyle(
-                    fontSize = 18.sp,
-                    lineHeight = 25.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.3.sp
-                ),
-                color = WotaColor.textHi,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 12.dp)
-            )
-            // 右组 6 枚胶囊：作用域双 chip + 列数 + 三模式文字 chip；窄屏在右半区横向滚动，标题省略。
-            Box(
-                Modifier.weight(1f),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    GalleryNavChip(
-                        label = stringResource(R.string.gallery_scope_wota),
-                        role = GalleryChipRole.Scope,
-                        selected = scope == MediaScope.WotaLibrary,
-                        onClick = { onScope(MediaScope.WotaLibrary) }
-                    )
-                    Spacer(Modifier.width(16.dp))
-                    GalleryNavChip(
-                        label = stringResource(R.string.gallery_scope_album),
-                        role = GalleryChipRole.Scope,
-                        selected = scope == MediaScope.AllVideos,
-                        onClick = { onScope(MediaScope.AllVideos) }
-                    )
-                    Spacer(Modifier.width(28.dp))
-                    if (mode == ListMode.Grid) {
-                        GalleryNavChip(
-                            label = stringResource(R.string.gallery_cols_fmt, gridColumns),
-                            role = GalleryChipRole.Columns,
-                            selected = false,
-                            onClick = { onColumns(nextColumnTier(gridColumns)) }
-                        )
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    GalleryNavChip(
-                        label = stringResource(R.string.gallery_mode_timeline),
-                        role = GalleryChipRole.Mode,
-                        selected = mode == ListMode.Timeline,
-                        onClick = { onMode(ListMode.Timeline) }
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    GalleryNavChip(
-                        label = stringResource(R.string.gallery_mode_grid),
-                        role = GalleryChipRole.Mode,
-                        selected = mode == ListMode.Grid,
-                        onClick = { onMode(ListMode.Grid) }
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    GalleryNavChip(
-                        label = stringResource(R.string.gallery_mode_full),
-                        role = GalleryChipRole.Mode,
-                        selected = mode == ListMode.Fullscreen,
-                        onClick = { onMode(ListMode.Fullscreen) }
-                    )
-                }
-            }
-        }
+    val titleStyle = TextStyle(
+        fontSize = 18.sp,
+        lineHeight = 25.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.3.sp
+    )
+    val backButton: @Composable () -> Unit = {
+        // 返回「‹」26sp 裸箭头；视觉不画圆底，触控区撑到 48dp
         Box(
             Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(horizontal = 32.dp)
-                .height(WotaStroke.hairline)
-                .background(Color.White.copy(alpha = 0.12f))
+                .size(WotaHit.min)
+                .clip(CircleShape)
+                .clickable(onClick = onBack)
+                .semantics { contentDescription = backDesc },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "‹",
+                style = TextStyle(fontSize = 26.sp, lineHeight = 36.sp, fontWeight = FontWeight.Normal),
+                color = WotaColor.textHi
+            )
+        }
+    }
+    val chips: @Composable () -> Unit = {
+        GalleryNavChip(
+            label = stringResource(R.string.gallery_scope_wota),
+            role = GalleryChipRole.Scope,
+            selected = scope == MediaScope.WotaLibrary,
+            onClick = { onScope(MediaScope.WotaLibrary) }
         )
+        Spacer(Modifier.width(16.dp))
+        GalleryNavChip(
+            label = stringResource(R.string.gallery_scope_album),
+            role = GalleryChipRole.Scope,
+            selected = scope == MediaScope.AllVideos,
+            onClick = { onScope(MediaScope.AllVideos) }
+        )
+        Spacer(Modifier.width(if (mode == ListMode.Grid && maxColumns > 2) 28.dp else 20.dp))
+        // 竖屏只允许 2 列时不显示无效列数 chip（避免点了不变）；其余宽度在可用列数内循环
+        if (mode == ListMode.Grid && maxColumns > 2) {
+            GalleryNavChip(
+                label = stringResource(R.string.gallery_cols_fmt, gridColumns),
+                role = GalleryChipRole.Columns,
+                selected = false,
+                onClick = { onColumns(nextGalleryColumnsWithin(gridColumns, maxColumns)) }
+            )
+            Spacer(Modifier.width(8.dp))
+        }
+        GalleryNavChip(
+            label = stringResource(R.string.gallery_mode_timeline),
+            role = GalleryChipRole.Mode,
+            selected = mode == ListMode.Timeline,
+            onClick = { onMode(ListMode.Timeline) }
+        )
+        Spacer(Modifier.width(8.dp))
+        GalleryNavChip(
+            label = stringResource(R.string.gallery_mode_grid),
+            role = GalleryChipRole.Mode,
+            selected = mode == ListMode.Grid,
+            onClick = { onMode(ListMode.Grid) }
+        )
+        Spacer(Modifier.width(8.dp))
+        GalleryNavChip(
+            label = stringResource(R.string.gallery_mode_full),
+            role = GalleryChipRole.Mode,
+            selected = mode == ListMode.Fullscreen,
+            onClick = { onMode(ListMode.Fullscreen) }
+        )
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val narrow = maxWidth < 520.dp
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(if (narrow) 104.dp else 72.dp)
+        ) {
+            if (narrow) {
+                // 竖屏/窄屏：标题与 chips 分两行，chips 整行横滑，不再把「手机相册/列数/模式」挤成半截
+                Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .padding(start = 10.dp, end = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        backButton()
+                        Text(
+                            text = stringResource(R.string.gallery_title),
+                            style = titleStyle,
+                            color = WotaColor.textHi,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(start = 12.dp)
+                        )
+                    }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .horizontalScroll(rememberScrollState())
+                            .padding(start = 16.dp, end = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        chips()
+                    }
+                }
+            } else {
+                // 画布 01：黑底顶栏 72dp + 底部分隔线 1vp 白 12%（左右各缩进 32dp）；不另加玻璃底板。
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(72.dp)
+                        .padding(start = 10.dp, end = 32.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    backButton()
+                    Text(
+                        text = stringResource(R.string.gallery_title),
+                        style = titleStyle,
+                        color = WotaColor.textHi,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(start = 12.dp)
+                    )
+                    // 右组 6 枚胶囊：作用域双 chip + 列数 + 三模式文字 chip；窄屏在右半区横向滚动，标题省略。
+                    Box(
+                        Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterEnd
+                    ) {
+                        Row(
+                            Modifier.horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            chips()
+                        }
+                    }
+                }
+            }
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = if (narrow) 16.dp else 32.dp)
+                    .height(WotaStroke.hairline)
+                    .background(Color.White.copy(alpha = 0.12f))
+            )
+        }
     }
 }
 
@@ -1339,39 +1394,53 @@ private fun ClipGrid(
     val entryByRep = remember(entries) { entries.associateBy { rowKeyOf(it.clip) } }
     val reps = remember(clips, entries) { clips.filter { entryByRep.containsKey(rowKeyOf(it)) } }
 
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(columns),
-        state = gridState,
-        modifier = Modifier.fillMaxSize(),
-        // 画布 01：左右 32、首行距页签线 26、卡距 16、行距 28、底部 24
-        contentPadding = PaddingValues(start = 32.dp, end = 32.dp, top = 26.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(28.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        items(reps, key = { rowKeyOf(it) }) { clip ->
-            val entry = entryByRep[rowKeyOf(clip)]
-            val sid = entry?.seriesId
-            // seriesCount 是带自定义 getter 的属性，Kotlin 不会对它 smart cast ⇒ 提到局部 val
-            val count = entry?.seriesCount
-            val isGroup = entry != null && count != null
-            ClipCard(
-                clip = clip,
-                title = entry?.title ?: clip.name,
-                selected = rowKeyOf(clip) in selectedKeys,
-                // 角标与时间线同一套令牌与文案（strings_gallery.xml 的 gallery_series_count）
-                seriesBadge = if (isGroup) {
-                    stringResource(R.string.gallery_series_count, count!!)
-                } else null,
-                durationText = formatDuration(if (isGroup) entry!!.totalDurationMs else clip.durationMs),
-                metaText = galleryMetaText(clip),
-                onClick = {
-                    if (selectedKeys.isNotEmpty()) onToggleSelect(clip)
-                    // 组卡点开列子段（网格里没有内联展开的余地）；单片卡照旧去播放
-                    else if (sid != null) onOpenSeries(sid) else onOpen(clip)
-                },
-                onLongClick = { onToggleSelect(clip) },
-                onMenu = { onMenu(clip) }
-            )
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val fontScale = LocalDensity.current.fontScale
+        val metrics = galleryGridMetrics(maxWidth.value, columns, fontScale)
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(metrics.columns),
+            state = gridState,
+            modifier = Modifier.fillMaxSize(),
+            // 宽屏按画布 01：左右 32、首行 26、卡距 16、行距 28、底 24；
+            // 竖屏窄宽按 metrics 收紧页边 16 / 卡距 12 / 行距 20，保证 2 列卡片清晰可读
+            contentPadding = PaddingValues(
+                start = metrics.pageMarginDp.dp,
+                end = metrics.endMarginDp.dp,
+                top = metrics.topPadDp.dp,
+                bottom = metrics.bottomPadDp.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(metrics.rowGapDp.dp),
+            horizontalArrangement = Arrangement.spacedBy(metrics.columnGapDp.dp)
+        ) {
+            items(reps, key = { rowKeyOf(it) }) { clip ->
+                val entry = entryByRep[rowKeyOf(clip)]
+                val sid = entry?.seriesId
+                // seriesCount 是带自定义 getter 的属性，Kotlin 不会对它 smart cast ⇒ 提到局部 val
+                val count = entry?.seriesCount
+                val isGroup = entry != null && count != null
+                ClipCard(
+                    clip = clip,
+                    title = entry?.title ?: clip.name,
+                    selected = rowKeyOf(clip) in selectedKeys,
+                    // 角标与时间线同一套令牌与文案（strings_gallery.xml 的 gallery_series_count）
+                    seriesBadge = if (isGroup) {
+                        stringResource(R.string.gallery_series_count, count!!)
+                    } else null,
+                    durationText = formatDuration(if (isGroup) entry!!.totalDurationMs else clip.durationMs),
+                    metaText = galleryMetaText(clip),
+                    cornerDp = metrics.cornerDp.dp,
+                    compact = metrics.compact,
+                    scrimHeightDp = metrics.scrimHeightDp.dp,
+                    titleMaxLines = if (metrics.compact) 2 else 1,
+                    onClick = {
+                        if (selectedKeys.isNotEmpty()) onToggleSelect(clip)
+                        // 组卡点开列子段（网格里没有内联展开的余地）；单片卡照旧去播放
+                        else if (sid != null) onOpenSeries(sid) else onOpen(clip)
+                    },
+                    onLongClick = { onToggleSelect(clip) },
+                    onMenu = { onMenu(clip) }
+                )
+            }
         }
     }
 }
@@ -1397,13 +1466,17 @@ private fun ClipCard(
     seriesBadge: String?,
     durationText: String,
     metaText: String,
+    cornerDp: Dp = 16.dp,
+    compact: Boolean = false,
+    scrimHeightDp: Dp = 46.dp,
+    titleMaxLines: Int = 1,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onMenu: () -> Unit
 ) {
-    // 画布 01 卡片：缩略图本体 16:9 r16（WotaShape.level6）、底 #262626；选中 2dp brand 边 /
-    // 未选 1dp 白 10% 边常驻绘制层、即时切换（#81 第 1 条：禁颜色动画）。标题/meta 移到卡外下方。
-    val cardShape = RoundedCornerShape(WotaShape.level6)
+    // 画布 01 卡片：缩略图本体 16:9（宽屏 r16；窄屏按卡宽等比收窄避免小卡变成胶囊）；
+    // 底 #262626；选中 2dp brand 边 / 未选 1dp 白 10% 边常驻绘制层、即时切换（#81 第 1 条：禁颜色动画）。
+    val cardShape = RoundedCornerShape(cornerDp)
     val borderWidth = if (selected) 2.dp else 1.dp
     val borderColor = if (selected) WotaColor.brand else Color.White.copy(alpha = 0.10f)
     val menuDesc = stringResource(R.string.gallery_desc_menu)
@@ -1426,7 +1499,7 @@ private fun ClipCard(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(46.dp)
+                    .height(scrimHeightDp)
                     .background(Color.Black.copy(alpha = 0.28f))
                     .border(WotaStroke.hairline, Color.White.copy(alpha = 0.20f))
             )
@@ -1434,7 +1507,7 @@ private fun ClipCard(
             Box(
                 Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 8.dp, bottom = 12.dp)
+                    .padding(end = if (compact) 6.dp else 8.dp, bottom = if (compact) 5.dp else 12.dp)
                     .size(width = 48.dp, height = 18.dp)
                     .clip(RoundedCornerShape(WotaShape.level3))
                     .background(Color.Black.copy(alpha = 0.65f)),
@@ -1531,7 +1604,7 @@ private fun ClipCard(
             text = title,
             style = TextStyle(fontSize = 11.sp, lineHeight = 15.sp),
             color = WotaColor.textHi,
-            maxLines = 1,
+            maxLines = titleMaxLines,
             overflow = TextOverflow.Ellipsis
         )
         // 卡下 meta：9sp Mono #A6A6A6
