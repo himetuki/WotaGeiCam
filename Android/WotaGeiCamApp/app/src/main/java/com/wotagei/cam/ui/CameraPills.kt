@@ -1907,6 +1907,8 @@ private fun LensPill(
     onPickLens: (LensSlot) -> Unit
 ) {
     val app = LocalContext.current.applicationContext
+    // 镜头数量与可用项必须沿用运行时设备能力：每次打开重新 enumerateLenses（见 readLensCandidates）；
+    // Pixso 56/57 的镜头行数/焦距只作视觉参考，不写死数量，不按 LensType 枚举造行。
     var items by remember { mutableStateOf<List<LensCandidate>>(emptyList()) }
     LaunchedEffect(app) { items = withContext(Dispatchers.IO) { readLensCandidates(app) } }
     val using = stringResource(R.string.cam_lens_using)
