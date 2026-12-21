@@ -77,11 +77,63 @@ data class HudRailSpec(
             pitch = 50.dp,
             labelLineHeight = 10.sp,
         )
+
+        /**
+         * 紧凑手机横屏（可用带高约 300dp）：30dp 圆钮 / 14dp 图标 / 7sp 标签 / 43dp 节距，
+         * 6 项总高 6×(30+1+9)+5×4=260dp，在带内上下留出呼吸区而非塞满。
+         */
+        val Mini = HudRailSpec(
+            button = 30.dp,
+            icon = 14.dp,
+            label = 7.sp,
+            dotGap = 1.dp,
+            itemGap = 4.dp,
+            edgeInset = 16.dp,
+            pitch = 43.dp,
+            labelLineHeight = 9.sp,
+        )
+    }
+}
+
+/**
+ * 按实际可用宽高动态计算 Dock 视觉比例（相对画布 05 的 334×88dp）：
+ * - 高度基准：屏高/900，下限 0.62（保证 56dp 左右的操作高度与星环可辨），上限 1；
+ * - 宽度基准：横屏不超过可用宽 42%，竖屏不超过 76%（334 基准），避免长屏/窄屏撑满；
+ * - 两者取小后钳在 0.58..1：手机横屏 800×360 → 0.62（约 207×55dp），设计基准 1600×900 → 1（334×88dp）。
+ * 不改变 WotaDock.metrics 常量，只影响短屏渲染期的等比几何；字体/命中区在组件内补偿保持可读可点。
+ */
+fun dockScaleFor(widthDp: Float, heightDp: Float): Float {
+    if (widthDp <= 0f || heightDp <= 0f) return 1f
+    val landscape = widthDp >= heightDp
+    val byHeight = (heightDp / 900f).coerceIn(0.62f, 1f)
+    val maxWidth = widthDp * if (landscape) 0.42f else 0.76f
+    val byWidth = maxWidth / 334f
+    return minOf(byHeight, byWidth).coerceIn(0.58f, 1f)
+}
+
+/**
+ * 按可用带高和条目数动态选轨道规格：优先 Standard，其次 Compact，最后 Mini；
+ * 只有内容总高 ≤ 带高 86% 才采用该档，保证轨道上下留出自然空隙，不靠滚动或贴边塞满。
+ */
+fun railSpecFor(bandHeightDp: Int, itemCount: Int): HudRailSpec {
+    if (itemCount <= 0) return HudRailSpec.Standard
+    fun fits(spec: HudRailSpec): Boolean {
+        val itemH = spec.button.value + spec.dotGap.value + spec.labelLineHeight.value
+        val total = itemCount * itemH + (itemCount - 1) * spec.itemGap.value
+        return total <= bandHeightDp * 0.86f
+    }
+    return when {
+        fits(HudRailSpec.Standard) -> HudRailSpec.Standard
+        fits(HudRailSpec.Compact) -> HudRailSpec.Compact
+        else -> HudRailSpec.Mini
     }
 }
 
 /** 当前容器选用的轨道规格（短屏 Compact / 高屏 Standard）；未提供时回退 Standard。 */
 val LocalHudRailSpec = androidx.compose.runtime.compositionLocalOf { HudRailSpec.Standard }
+
+/** 当前屏幕的读数规格（短屏紧凑 8/12sp / 高屏画布 9/15sp）；未提供时回退画布默认。 */
+val LocalHudReadoutSpec = androidx.compose.runtime.compositionLocalOf { HudReadoutSpec() }
 
 /**
  * 顶栏 4 钮（画布 05 §1.1）：32×32，图标 14，圆角画布 r10（token 取 [WotaShape.level5]=12），

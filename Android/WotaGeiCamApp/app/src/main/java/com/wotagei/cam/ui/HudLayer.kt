@@ -137,7 +137,11 @@ import com.wotagei.cam.ui.design.HudFrostCard
 import com.wotagei.cam.ui.design.HudInkLevel
 import com.wotagei.cam.ui.design.HudP1Colors
 import com.wotagei.cam.ui.design.HudRailSpec
+import com.wotagei.cam.ui.design.HudReadoutSpec
+import com.wotagei.cam.ui.design.dockScaleFor
+import com.wotagei.cam.ui.design.railSpecFor
 import com.wotagei.cam.ui.design.LocalHudRailSpec
+import com.wotagei.cam.ui.design.LocalHudReadoutSpec
 import com.wotagei.cam.ui.design.HudReadoutText
 import com.wotagei.cam.ui.design.HudTopBar
 import com.wotagei.cam.ui.design.WotaChip
@@ -1018,6 +1022,8 @@ fun HudEntryItem(
                 // §0.4 / 对比度：accent #1F71FF 作 15sp 小字压 hudScrim 仅 4.33<4.5（contrast-audit FAIL）；
                 // 手动档高亮改用白字，保证 AA 正文对比度（图形/描边仍用 accent）。
                 valueColor = if (manual) WotaColor.textHi else null,
+                // 短屏按 LocalHudReadoutSpec 压到 8/12sp；高屏维持画布 9/15sp
+                spec = LocalHudReadoutSpec.current,
                 // 点按与长按同一动作：开就近弹窗（2026-10-17 需求，点按不再循环改值）
                 onClick = gatedClick(clicksAccepted) { ctx.onReadoutOpen(item) },
                 onLongClick = gatedClick(clicksAccepted) { ctx.onReadoutOpen(item) }
@@ -1683,8 +1689,8 @@ fun HudDockZone(
     val frostSlot = rememberFrostSlot(HudFrost.intent)
     val frostCovered = HudFrost.isCovered(frostSlot)
     val overlaysOn = LocalPreviewOverlaysOn.current
-    // 画布 05 工具轨按节距排：Standard 63（40 圆 + 3 + 12 标签 + 8）；短屏自动切 Compact（50）。
-    val railSpec = if (bandHeightDp >= 370) HudRailSpec.Standard else HudRailSpec.Compact
+    // 画布 05 工具轨按节距排：按实际带高与条目数动态选 Standard(63)/Compact(50)/Mini(43)。
+    val railSpec = railSpecFor(bandHeightDp, items.size)
     CompositionLocalProvider(
         LocalHudRailSpec provides railSpec,
         LocalHudFrostParent provides hudFrostInherit
@@ -1707,8 +1713,8 @@ fun HudDockZone(
                     .animateContentSize(motion.intSize)
                     .heightIn(max = bandHeightDp.dp)
                     .verticalScroll(rememberScrollState())
-                    // 短屏 Compact（6 件×48 + 5×2 = 298dp）不再加 8dp 上下内距，确保 304dp 带高内完整显示 6 项
-                    .padding(vertical = if (bandHeightDp >= 370) WotaSpace.xs else 0.dp)
+                    // 短屏 Mini/Compact 不再加 8dp 上下内距，让按 86% 规则算出的留白真实可见
+                    .padding(vertical = if (railSpec == HudRailSpec.Standard) WotaSpace.xs else 0.dp)
                     .then(ctx.gridOf(zone)),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(railSpec.itemGap)
@@ -1781,9 +1787,19 @@ fun HudReadoutZone(
     // 画布 05 §1.4 精确列位：列左缘 x=1212/1351/1490（1600 宽基准）→ 列距 139、内容格宽 53；
     // 右缘容器 8dp + 块内边距 6dp 后 53×3 + 86×2 = 331dp，起点恰落 1212dp。
     val wide = LocalConfiguration.current.screenHeightDp >= 800
-    val cellWidth = if (wide) 53.dp else 48.dp
+    val cellWidth = if (wide) 53.dp else 46.dp
     val colGap = if (wide) 86.dp else 6.dp
-    val rowGap = if (wide) 12.dp else 4.dp
+    val rowGap = if (wide) 12.dp else 8.dp
+    val readoutSpec = if (wide) HudReadoutSpec() else HudReadoutSpec(
+        label = 8.sp,
+        labelLineHeight = 10.sp,
+        value = 12.sp,
+        valueLineHeight = 16.sp,
+        labelToValueGap = 2.dp,
+        rowGap = 8.dp,
+        rowPitch = 36.dp,
+    )
+    CompositionLocalProvider(LocalHudReadoutSpec provides readoutSpec) {
     Column(
         modifier
             .heightIn(max = bandHeightDp.dp)
@@ -1832,6 +1848,7 @@ fun HudReadoutZone(
                     .padding(horizontal = 8.dp, vertical = 2.dp)
             )
         }
+    }
     }
 }
 
@@ -2140,11 +2157,14 @@ fun HudBottomZone(
     drag: HudDockDrag?,
     modifier: Modifier = Modifier
 ) {
-    val density = LocalDensity.current
+    val baseDensity = LocalDensity.current
+    val cfg = LocalConfiguration.current
+    val dockScale = dockScaleFor(cfg.screenWidthDp.toFloat(), cfg.screenHeightDp.toFloat())
+    val density = if (dockScale >= 0.999f) baseDensity else androidx.compose.ui.unit.Density(baseDensity.density * dockScale, baseDensity.fontScale)
     val metrics = WotaDock.metrics
     val dockShape = RoundedCornerShape(metrics.corner)
     val slotShape = RoundedCornerShape(metrics.sideSlotCorner)
-    val cornerPx = with(density) { metrics.corner.toPx() }
+    val cornerPx = with(baseDensity) { (metrics.corner * dockScale).toPx() }
     val scene = remember { MergeScene() }
     // 2026-12-21 P4：恢复 LiquidMerge 运行期接线（旧版在重写 Dock 时丢失）——录制/拖拽吸收态驱动
     // plan/progress；两颗侧槽随进度飞向星环并长出连通颈，吸收期摘掉点击链。新 Dock 底板保持画布 05 的
@@ -2169,8 +2189,10 @@ fun HudBottomZone(
     val dragY = rememberUpdatedState(drag?.onDragY)
     val drop = rememberUpdatedState(drag?.onDrop)
     val lensEntry = HudEntry.of(CamPill.LENS)
-    val slotMainStyle = hudScaledTextStyle(10f, 12f, FontWeight.Medium)
-    val slotSubStyle = hudScaledTextStyle(7f, 9f, FontWeight.Normal)
+    // 缩放后补偿字号：物理字号保持画布 10sp/7sp，槽宽紧凑时仍完整显示「长焦/27mm」
+    val slotMainStyle = hudScaledTextStyle(10f / dockScale, 12f / dockScale, FontWeight.Medium)
+    val slotSubStyle = hudScaledTextStyle(7f / dockScale, 9f / dockScale, FontWeight.Normal)
+    CompositionLocalProvider(LocalDensity provides density) {
     Box(
         modifier
             .size(metrics.width, metrics.height)
@@ -2292,7 +2314,9 @@ fun HudBottomZone(
             modifier = Modifier
                 .align(Alignment.Center)
                 .zIndex(RecordZIndex)
-                .mergeAnchor(scene, MergeScene.RECORD)
+                .mergeAnchor(scene, MergeScene.RECORD),
+            // 视觉随 Dock 等比缩小，但物理命中仍保持 50dp（短屏触控不缩水）
+            hitSize = WotaHit.recordTouch / dockScale
         )
         if (ctx.busy) {
             // 忙态（PREPARE/STOPPING/startQueued）沿用旧录制键的转圈提示；不拦截点击
@@ -2357,6 +2381,7 @@ fun HudBottomZone(
                 }
             }
         }
+    }
     }
 }
 /** 录制键：外圈常驻，内部圆点（待机）↔ 方角块（停止），中间态用转圈 */
