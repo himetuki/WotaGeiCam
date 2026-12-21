@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -767,7 +768,7 @@ private fun SettingsBody(
  * 无动画档由 staggerDelayMs 归 0 且走 120ms 线性；reduced 直接终态（初始即 1）。
  */
 @Composable
-private fun StaggerEntry(index: Int, content: @Composable () -> Unit) {
+private fun StaggerEntry(index: Int, content: @Composable ColumnScope.() -> Unit) {
     val motion = LocalMotion.current
     val noMotion = motion.pressScale >= 1f
     val progress = remember { Animatable(if (noMotion) 1f else 0f) }
@@ -778,14 +779,17 @@ private fun StaggerEntry(index: Int, content: @Composable () -> Unit) {
             progress.animateTo(1f, motion.staggerIn)
         }
     }
-    Box(
-        Modifier.graphicsLayer {
-            alpha = progress.value.coerceIn(0f, 1f)
-            translationY = (1f - progress.value) * 4.dp.toPx()
-        }
-    ) {
-        content()
-    }
+    // 必须用 Column 保留块内「分组标题 / Card / Note」的纵向顺序（Box 会把它们叠在同一位置）；
+    // fillMaxWidth 保持与直接挂在 SettingsBody Column 下相同的宽度约束。
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                alpha = progress.value.coerceIn(0f, 1f)
+                translationY = (1f - progress.value) * 4.dp.toPx()
+            },
+        content = content
+    )
 }
 
 /** 区块枚举 → 具名 composable 的派发口：[SettingsBody] 只认 [SettingsBlock]，具体挂载点收在这里 */
