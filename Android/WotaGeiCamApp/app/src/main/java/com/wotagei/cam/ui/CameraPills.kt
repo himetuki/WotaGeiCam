@@ -1596,20 +1596,28 @@ private fun GlowPill(
         // 常驻口径：进成片（与监看面板的"只上屏"相反，两处各说各的，不许含糊）
         Note(R.string.cam_glow_note)
 
-        // ---- 开关（离散完成点，当场落盘）
-        PillChoices(
-            options = listOf(
-                PillOption(0, stringResource(R.string.cam_glow_off)),
-                PillOption(1, stringResource(R.string.cam_glow_on))
-            ),
-            selected = if (glow.enabled) 1 else 0,
-            columns = 2,
-            onPick = { opt ->
-                write(glow.copy(enabled = opt.value == 1))
-                onPersist()
-            },
-            enabled = editable
+        // ---- 开关（离散完成点，当场落盘）；画布 68/69：关/开两列等宽
+        val glowToggle = listOf(
+            PillOption(0, stringResource(R.string.cam_glow_off)),
+            PillOption(1, stringResource(R.string.cam_glow_on))
         )
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            glowToggle.forEach { opt ->
+                WideChoiceButton(
+                    label = opt.label,
+                    selected = opt.value == if (glow.enabled) 1 else 0,
+                    enabled = editable,
+                    onClick = {
+                        write(glow.copy(enabled = opt.value == 1))
+                        onPersist()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
 
         // ---- 七条滑杆（阈值/软边/宽度/增益/叠加/频率/混合）
         // 24 §1.6 的定版：**不新增 SliderKey**（那是持久化契约，加一个就要在设置页长一行）——
@@ -1673,19 +1681,28 @@ private fun GlowPill(
 
         // 颜色模式（2026-10-29 用户口径）：关闭 = 亮部发**像素自身颜色**；开启 = **仅色盘颜色**。
         // 色盘只在开启时参与（关闭时写不写色都不影响画面），双击色盘 = 归零（白）/ 点圆心同理。
-        PillChoices(
-            options = listOf(
-                PillOption(0, stringResource(R.string.cam_glow_color_pixel)),
-                PillOption(1, stringResource(R.string.cam_glow_color_wheel))
-            ),
-            selected = if (glow.colorOnly) 1 else 0,
-            columns = 2,
-            onPick = { opt ->
-                write(glow.copy(colorOnly = opt.value == 1))
-                onPersist()
-            },
-            enabled = editable
+        // 画布 68/69：两种颜色模式两列等宽。
+        val colorModeOptions = listOf(
+            PillOption(0, stringResource(R.string.cam_glow_color_pixel)),
+            PillOption(1, stringResource(R.string.cam_glow_color_wheel))
         )
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            colorModeOptions.forEach { opt ->
+                WideChoiceButton(
+                    label = opt.label,
+                    selected = opt.value == if (glow.colorOnly) 1 else 0,
+                    enabled = editable,
+                    onClick = {
+                        write(glow.copy(colorOnly = opt.value == 1))
+                        onPersist()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
         // 2026-10-28 用户口径（第二步）：删掉预设后**开放色盘自选单色**。
         // 2026-10-29：色盘 + 上面那枚模式开关配合；双击色盘归零（白）。
         WotaColorWheel(current = glow.color, editable = editable) {
@@ -1873,76 +1890,125 @@ private fun EchoPill(
         // 常驻口径：进成片（与监看面板的"只上屏"相反；与 Glow/TONE 同一套说明纪律）
         Note(R.string.cam_echo_note)
 
-        // ---- 开关（离散完成点，当场落盘）
-        PillChoices(
-            options = listOf(
-                PillOption(0, stringResource(R.string.cam_glow_off)),
-                PillOption(1, stringResource(R.string.cam_glow_on))
-            ),
-            selected = if (echo.enabled) 1 else 0,
-            columns = 2,
-            onPick = { opt ->
-                write(echo.copy(enabled = opt.value == 1))
-                onPersist()
-            },
-            enabled = editable
+        // ---- 开关（离散完成点，当场落盘）；画布 70/71：关/开两列等宽
+        val echoToggle = listOf(
+            PillOption(0, stringResource(R.string.cam_glow_off)),
+            PillOption(1, stringResource(R.string.cam_glow_on))
         )
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            echoToggle.forEach { opt ->
+                WideChoiceButton(
+                    label = opt.label,
+                    selected = opt.value == if (echo.enabled) 1 else 0,
+                    enabled = editable,
+                    onClick = {
+                        write(echo.copy(enabled = opt.value == 1))
+                        onPersist()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
 
         // ---- 合成模式（R2 §四.2 双模式；措辞沿用 B 站脚本勾选框原文）
-        Note(R.string.cam_echo_mode_title)
-        PillChoices(
-            options = listOf(
-                PillOption(0, stringResource(R.string.cam_echo_mode_keep)),
-                PillOption(1, stringResource(R.string.cam_echo_mode_trail))
-            ),
-            selected = if (trail) 1 else 0,
-            columns = 2,
-            onPick = { opt ->
-                write(
-                    echo.copy(
-                        mode = if (opt.value == 1) com.wotagei.cam.core.EchoMode.TRAIL
-                        else com.wotagei.cam.core.EchoMode.KEEP_BRIGHTNESS
-                    )
-                )
-                onPersist()
-            },
-            enabled = editable
+        Text(
+            text = stringResource(R.string.cam_echo_mode_title),
+            style = WotaType.label,
+            color = WotaColor.textMid,
+            maxLines = 1
         )
+        val echoModeOptions = listOf(
+            PillOption(0, stringResource(R.string.cam_echo_mode_keep)),
+            PillOption(1, stringResource(R.string.cam_echo_mode_trail))
+        )
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            echoModeOptions.forEach { opt ->
+                WideChoiceButton(
+                    label = opt.label,
+                    selected = opt.value == if (trail) 1 else 0,
+                    enabled = editable,
+                    onClick = {
+                        write(
+                            echo.copy(
+                                mode = if (opt.value == 1) com.wotagei.cam.core.EchoMode.TRAIL
+                                else com.wotagei.cam.core.EchoMode.KEEP_BRIGHTNESS
+                            )
+                        )
+                        onPersist()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
         Note(R.string.cam_echo_mode_hint)
 
         // ---- 光弧倍数（2..10 预设；倍数→衰减换算在 core.echoDecayOf，面板只管档位）
-        PillChoices(
-            options = listOf(2, 3, 4, 6, 8, com.wotagei.cam.core.ECHO_MULTIPLIER_MAX).map {
-                PillOption(it, "${it}×")
-            },
-            selected = echo.multiplier,
-            columns = 3,
-            onPick = { opt ->
-                write(echo.copy(multiplier = opt.value))
-                onPersist()
-            },
-            enabled = editable
-        )
+        // 画布 70/71：6 档 3 列等宽
+        val multiplierOptions = listOf(2, 3, 4, 6, 8, com.wotagei.cam.core.ECHO_MULTIPLIER_MAX).map {
+            PillOption(it, "${it}×")
+        }
+        multiplierOptions.chunked(3).forEach { rowOptions ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                rowOptions.forEach { opt ->
+                    WideChoiceButton(
+                        label = opt.label,
+                        selected = opt.value == echo.multiplier,
+                        enabled = editable,
+                        onClick = {
+                            write(echo.copy(multiplier = opt.value))
+                            onPersist()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                repeat(3 - rowOptions.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
         Note(R.string.cam_echo_multiplier_hint)
 
         // ---- 拖尾颜色补丁（plan/35，2026-11-09）：加/减/择/除 四模式，只在提亮拖尾档参与
         //（U1：保持亮度档完全不参与；灰显口径与同段阈值/强度滑杆一致）
-        PillChoices(
-            options = listOf(
-                com.wotagei.cam.core.EchoTrailColorMode.OFF to R.string.cam_echo_tcm_off,
-                com.wotagei.cam.core.EchoTrailColorMode.ADD to R.string.cam_echo_tcm_add,
-                com.wotagei.cam.core.EchoTrailColorMode.SUBTRACT to R.string.cam_echo_tcm_sub,
-                com.wotagei.cam.core.EchoTrailColorMode.ONLY to R.string.cam_echo_tcm_only,
-                com.wotagei.cam.core.EchoTrailColorMode.EXCEPT to R.string.cam_echo_tcm_except
-            ).map { PillOption(it.first.ordinal, stringResource(it.second)) },
-            selected = echo.trailColorMode.ordinal,
-            columns = 3,
-            onPick = { opt ->
-                write(echo.copy(trailColorMode = com.wotagei.cam.core.EchoTrailColorMode.values()[opt.value]))
-                onPersist()
-            },
-            enabled = editable && trail
-        )
+        // 画布 70/71：5 档 3 列等宽（末行两枚占左两列）
+        val trailColorOptions = listOf(
+            com.wotagei.cam.core.EchoTrailColorMode.OFF to R.string.cam_echo_tcm_off,
+            com.wotagei.cam.core.EchoTrailColorMode.ADD to R.string.cam_echo_tcm_add,
+            com.wotagei.cam.core.EchoTrailColorMode.SUBTRACT to R.string.cam_echo_tcm_sub,
+            com.wotagei.cam.core.EchoTrailColorMode.ONLY to R.string.cam_echo_tcm_only,
+            com.wotagei.cam.core.EchoTrailColorMode.EXCEPT to R.string.cam_echo_tcm_except
+        ).map { PillOption(it.first.ordinal, stringResource(it.second)) }
+        trailColorOptions.chunked(3).forEach { rowOptions ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                rowOptions.forEach { opt ->
+                    WideChoiceButton(
+                        label = opt.label,
+                        selected = opt.value == echo.trailColorMode.ordinal,
+                        enabled = editable && trail,
+                        onClick = {
+                            write(
+                                echo.copy(
+                                    trailColorMode = com.wotagei.cam.core.EchoTrailColorMode.values()[opt.value]
+                                )
+                            )
+                            onPersist()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                repeat(3 - rowOptions.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
         // 色盘拾色只写 trailColor（择/除的拖尾携带像素自身色，不加染，E5）；双击 = 回归默认
         //（E2/U6：模式回 OFF + 色回白——不落「减色+白」这类危险组合，也不动用户其他参数）
         WotaColorWheel(
