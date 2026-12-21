@@ -84,7 +84,7 @@
 
     <!-- 取景器内的参数读数 -->
     <string name="cam_hud_shutter">快门</string>
-    <string name="cam_hud_iso">感光度</string>
+    <string name="cam_hud_iso">ISO</string>
     <string name="cam_hud_wb">白平衡</string>
     <string name="cam_hud_zoom">变焦</string>
     <string name="cam_hud_ev">EV</string>

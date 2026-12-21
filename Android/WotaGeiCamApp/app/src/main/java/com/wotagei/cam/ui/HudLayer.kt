@@ -101,6 +101,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -242,8 +243,8 @@ internal val TopBarSpace = 44.dp
  */
 internal val HudEdgePad = WotaSpace.s
 
-/** 顶栏胶囊组定稿的上内边距（改前是 TopBar 那行的 `padding(top = 4.dp)`） */
-internal val TopTopPad = 4.dp
+/** 顶栏胶囊组定稿的上内边距（画布 05 §1.1：顶栏 4 钮 y=20，命中盒 38 → 上内边距 16 使可视顶缘≈20dp） */
+internal val TopTopPad = 16.dp
 
 /** 顶栏胶囊组内部的条目间隔（改前是 TopBar 那行的 `spacedBy(6.dp)`） */
 internal val TopRowGap = 6.dp
@@ -1765,33 +1766,50 @@ fun HudReadoutZone(
     defaultCells: Map<HudEntry, GridCell>,
     modifier: Modifier = Modifier
 ) {
-    // P1-B（画布 05 §1.4）：读数 6 项含「码率」，码率回到 READOUT 网格（不再被底栏伴随条独占）；
-    // 编辑页的 visibleEntries 由 editorVisibleEntries 决定（仍不含码率），这里不再额外过滤。
+    // P1 画布 05 §1.4（1600×900dp 参考板）：右下 6 项读数 = 3 列 × 2 行裸文字
+    // （SHUTTER/ISO/EV 与 WB/BITRATE/FPS），列位对齐 x=1212/1351/1490、行距 51。
+    // 输入顺序由调用方给（默认 profile 的 6 项固定序，或用户自定义布局的可见序）。
+    // 短屏（手机横屏 360dp 高）自动缩成 48dp 列宽 + 6dp 列距，避免压住底栏 Dock。
     val gridItems = items
     if (gridItems.isEmpty() && !ctx.aeLocked) return
     val motion = LocalMotion.current
-    // #75：读数块的行距档是 [HudRowGapDp]（与竖 Dock 的 WotaSpace.xs 不同一档），所以格距按容器现算。
-    // 这一档 100% 时 (18+12+6)×2 = 72px，与 #74 那版"实测最高那颗 60px + 行距 12px"逐字同值——
-    // 读数块里每颗都是胶囊、没有异型件，所以这一批它的观感一条没变（看门狗用例钉着这一条）
-    val rowPitchPx = hudGridRowPitchPx(HudZone.READOUT, LocalDensity.current)
+    // 画布 05 §1.4 精确列位：列左缘 x=1212/1351/1490（1600 宽基准）→ 列距 139、内容格宽 53；
+    // 右缘容器 8dp + 块内边距 6dp 后 53×3 + 86×2 = 331dp，起点恰落 1212dp。
+    val wide = LocalConfiguration.current.screenHeightDp >= 800
+    val cellWidth = if (wide) 53.dp else 48.dp
+    val colGap = if (wide) 86.dp else 6.dp
+    val rowGap = if (wide) 12.dp else 4.dp
     Column(
         modifier
             .heightIn(max = bandHeightDp.dp)
             .verticalScroll(rememberScrollState())
             .padding(HudBlockPadDp.dp),
         horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(HudRowGapDp.dp)
+        verticalArrangement = Arrangement.spacedBy(rowGap)
     ) {
         if (gridItems.isNotEmpty()) {
-            // 读数胶囊恒走全局档（`hudPerRowFor` 的 90dp 估宽按它量），同样只经 [chipTierFor] 一处
-            HudEntryGrid(gridItems, HudZone.READOUT, rowPitchPx, ctx.entryHeights, defaultCells, ctx.gridOf(HudZone.READOUT)) { entry ->
-                HudEntryItem(
-                    entry, ctx,
-                    Modifier.ghostWhileDragged(ctx.hiddenEntry == entry),
-                    chipTierFor(HudZone.READOUT),
-                    // 读数块在 Dock 之外（#70 A 硬约束），永远不参与吸收，所以闸门恒开
-                    clicksAccepted = true
-                )
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(rowGap)
+            ) {
+                gridItems.chunked(3).forEach { rowItems ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(colGap),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        rowItems.forEach { entry ->
+                            Box(Modifier.width(cellWidth)) {
+                                HudEntryItem(
+                                    entry.entry, ctx,
+                                    Modifier.ghostWhileDragged(ctx.hiddenEntry == entry.entry),
+                                    chipTierFor(HudZone.READOUT),
+                                    // 读数块在 Dock 之外（#70 A 硬约束），永远不参与吸收，所以闸门恒开
+                                    clicksAccepted = true
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
         // 长按对焦锁 AE 时这颗提示凭空出现，是最容易被当成「画面闪了一下」的硬切

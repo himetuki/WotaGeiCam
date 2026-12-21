@@ -4,9 +4,14 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,18 +22,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.wotagei.cam.R
 import com.wotagei.cam.camera.LevelSensor
 import com.wotagei.cam.ui.anim.LocalMotion
+import com.wotagei.cam.ui.design.WotaColor
 import com.wotagei.cam.ui.design.WotaGlass
 import com.wotagei.cam.ui.design.WotaShape
 import com.wotagei.cam.ui.design.wotaGlass
@@ -98,80 +107,130 @@ fun ArtificialHorizon(roll: Float, pitch: Float, modifier: Modifier = Modifier) 
 }
 
 /**
- * 姿态仪卡片，两种显示模式（用户 2026-10-01 指令，点击整卡切换）：
- * - 气泡模式（默认）：圆形人工地平仪 + 「已回正/偏斜中」状态行，即 2026-09-28 六项第 2 条的画法，逐字未动；
- * - 数值模式：不画地平仪圆，改两行等宽数字「俯仰 +12.3°」「倾角 -1.6°」（标签 + 带符号一位小数），
- *   状态行保留在数字下方——用户砍的是数字不是状态行，它仍是"传感器在不在工作"的唯一信号。
- *
- * 数值是会话态（[numeric]）：点击切换、不持久化，退出页面重置回气泡模式。
- * roll/pitch 本身就是度数，定义域由 `LevelMath` 保证：roll 经 foldToHalfCircle 折回 -90..90，
- * pitch 是 atan2(-sz, planar≥0) 天然落在 -90..90，所以原样显示、不夹取不截断。
- *
- * 宽度教训（git 1920335 删掉的旧 AttitudeReadout）：当年在右栏 54dp 固定宽里被裁
- * （「横滚 -1.6°」超宽）。本实现不再踩：Dock 是包内容宽，数值行不写死宽度、行文案最宽
- * 也就「俯仰 +90.0°」约 68dp（labelSmall 等宽，见 [AngleRow]）；两模式宽度不同引发的
- * 底板横移交给 Dock 的 animateContentSize 平滑（10-01 布局批）。
+ * 姿态仪卡片，两种显示模式（画布 05 §1.3 / 15 / 90，点击整卡切换，会话态不持久化）：
+ * - 图示态（默认）：64×64 玻璃卡（画布 05：r16 / `#1a1a1a@0.42` + 白 14% 边），内绘外圈 50、内圈 30、
+ *   十字线 50、回正圈 24、气泡 10（`#1f71ff@0.95`）；不再附「偏斜中/已回正」文字，状态由回正圈/数值色表达。
+ * - 数值态：61×83（画布 90：内容 61×83 r16），两行「水平 / 俯仰」8sp 标签 + 13sp 等宽值（`%+.1f°`），
+ *   超过 15° 时数值转 warn 色；不显示第三行状态文字。
  *
  * [enabled] 为 false 时整块不组合，与 #54 的 `CamPill.LEVEL` 一起决定显隐。
- *
- * [card] 决定是否自绘那层底板（S3-4）：单独摆在画面上要有一层底才可读，默认 true 保持旧行为；
- * 放进左右竖 Dock 时由 Dock 的底板统一承托，传 false，否则两层 hudScrim 叠成"卡中卡"。
+ * [card] 决定是否自绘玻璃底板（S3-4）：单独摆在画面上传 true；放进左右竖 Dock 时由调用方传 false，
+ * 避免在 Dock 底板内再叠第二层玻璃。
  */
 @Composable
 fun AttitudeCard(roll: Float, pitch: Float, enabled: Boolean, card: Boolean = true) {
     if (!enabled) return
     val level = kotlin.math.abs(roll) <= LevelSensor.LEVEL_TOLERANCE_DEG &&
         kotlin.math.abs(pitch) <= LevelSensor.LEVEL_TOLERANCE_DEG
-    // 会话态：点击整卡在气泡/数值两种模式间切换，不持久化，退出页面即重置
+    // 会话态：点击整卡在图示/数值两种形态间切换，不持久化，退出页面即重置
     var numeric by remember { mutableStateOf(false) }
-    Column(
+    val shape = RoundedCornerShape(WotaShape.level6)
+    val surfaceModifier = if (card) {
+        Modifier.wotaGlass(
+            tier = WotaGlass.regular,
+            shape = shape,
+        )
+    } else {
         Modifier
-            // 画布 05/15：卡片按液态玻璃 glassRegular（0.42/32vp）+ 16vp 圆角 + 1vp 高光/描边；
-            // 放进 Dock 时传 card=false（由 Dock 底板承托），不在独立场景叠两层玻璃。
-            .then(
-                if (card) {
-                    Modifier.wotaGlass(
-                        tier = WotaGlass.regular,
-                        shape = RoundedCornerShape(WotaShape.level6),
-                    )
-                } else {
-                    Modifier
-                }
-            )
-            // 宽度一律包内容：气泡 54dp ↔ 数值约 76dp，切换时 Dock 底板的横移由
-            // HudDockZone 的 animateContentSize（10-01 布局批）平滑化。这里不设 min 守卫——
-            // 两种模式的自然宽度都大于 46dp，写了也是永不生效的假断言（审查 P3）
+    }
+    val sizeModifier = if (numeric) {
+        Modifier.width(61.dp).height(83.dp)
+    } else {
+        Modifier.size(64.dp)
+    }
+    Box(
+        modifier = surfaceModifier
+            .then(sizeModifier)
+            .clip(shape)
             .clickable(
                 onClickLabel = stringResource(R.string.level_mode_toggle),
                 role = Role.Button
-            ) { numeric = !numeric }
-            .padding(horizontal = 4.dp, vertical = 5.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) { numeric = !numeric },
+        contentAlignment = if (numeric) Alignment.CenterStart else Alignment.Center
     ) {
         if (numeric) {
-            // 画布 15/90：数值态固定「水平 / 俯仰」两行（roll 在前）
-            AngleRow(R.string.level_tag_roll, roll)
-            AngleRow(R.string.level_tag_pitch, pitch)
+            Column(
+                Modifier.padding(start = 12.dp, top = 7.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.level_tag_roll),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 10.sp),
+                    color = WotaColor.textMid,
+                    maxLines = 1
+                )
+                Text(
+                    text = stringResource(R.string.level_angle_value, roll),
+                    style = MonoStyle.copy(fontSize = 13.sp, lineHeight = 16.sp),
+                    color = if (kotlin.math.abs(roll) > 15f) WotaColor.warn else WotaColor.textHi,
+                    maxLines = 1
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.level_tag_pitch),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 10.sp),
+                    color = WotaColor.textMid,
+                    maxLines = 1
+                )
+                Text(
+                    text = stringResource(R.string.level_angle_value, pitch),
+                    style = MonoStyle.copy(fontSize = 13.sp, lineHeight = 16.sp),
+                    color = if (kotlin.math.abs(pitch) > 15f) WotaColor.warn else WotaColor.textHi,
+                    maxLines = 1
+                )
+            }
         } else {
-            ArtificialHorizon(roll, pitch)
+            HorizonBadge(roll, pitch, level)
         }
-        Text(
-            text = stringResource(if (level) R.string.level_state_level else R.string.level_state_tilt),
-            style = MaterialTheme.typography.labelSmall,
-            color = if (level) WotaAccent else WotaWarn,
-            maxLines = 1
-        )
     }
 }
 
-/** 数值模式的一行：`俯仰 +12.3°`，等宽字体 + textHi 色，行宽包内容不写死（1920335 裁宽教训） */
+/** 画布 05 §1.3 图示态：在 64×64 卡内按 50/30/24/10 几何绘制（坐标按画布 1:1）。 */
 @Composable
-private fun AngleRow(labelRes: Int, deg: Float) {
-    Text(
-        text = stringResource(labelRes) + " " + stringResource(R.string.level_angle_value, deg),
-        style = MonoStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
-        color = WotaText,
-        maxLines = 1
-    )
+private fun HorizonBadge(roll: Float, pitch: Float, level: Boolean) {
+    Canvas(Modifier.fillMaxSize()) {
+        val unit = size.minDimension / 64f
+        val c = Offset(size.width / 2f, size.height / 2f)
+        val hair = 1.dp.toPx()
+        drawCircle(
+            color = WotaColor.textHi.copy(alpha = 0.16f),
+            radius = 25f * unit,
+            center = c,
+            style = Stroke(width = hair)
+        )
+        drawCircle(
+            color = WotaColor.textHi.copy(alpha = 0.10f),
+            radius = 15f * unit,
+            center = c,
+            style = Stroke(width = hair)
+        )
+        drawLine(
+            color = WotaColor.textHi.copy(alpha = 0.12f),
+            start = Offset(c.x - 25f * unit, c.y),
+            end = Offset(c.x + 25f * unit, c.y),
+            strokeWidth = hair
+        )
+        drawLine(
+            color = WotaColor.textHi.copy(alpha = 0.12f),
+            start = Offset(c.x, c.y - 25f * unit),
+            end = Offset(c.x, c.y + 25f * unit),
+            strokeWidth = hair
+        )
+        // 回正圈：回正时 confirm 50%，否则低亮白；只作状态色，不加文字行
+        drawCircle(
+            color = if (level) WotaColor.confirm.copy(alpha = 0.55f)
+            else WotaColor.textHi.copy(alpha = 0.12f),
+            radius = 12f * unit,
+            center = c,
+            style = Stroke(width = hair)
+        )
+        // 气泡：横滚/俯仰映射到内圈半径（±10dp），超量程钳边
+        val dx = (roll / ROLL_FULL_SCALE_DEG).coerceIn(-1f, 1f) * 10f * unit
+        val dy = (-pitch / PITCH_FULL_SCALE_DEG).coerceIn(-1f, 1f) * 10f * unit
+        drawCircle(
+            color = WotaColor.accent.copy(alpha = 0.95f),
+            radius = 5f * unit,
+            center = Offset(c.x + dx, c.y + dy)
+        )
+    }
 }

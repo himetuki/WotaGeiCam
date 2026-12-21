@@ -1486,6 +1486,11 @@ fun CameraScreen(
     // 留一格空洞（marble 反馈：点亮「对焦」后录制页那格空着），且用户对着洞无从知道为什么；
     // 改为留在 visibleEntries 里，由 HudEntryItem 按 ctx 两枚布尔画半透明禁用态、点击给解释。
     // 少认一条仍是假开关：四条判据的现居处 = HudEntryItem 的 alpha + hudCtx 的 onClick 分流。
+    // P1 画布 05（1600×900dp 参考板）：默认布局/默认显隐 profile 下，轨与读数按 05 呈现；
+    // 用户自定义过布局/显隐位时回到原表语义（不篡改 hud_layout 持久化数据）。
+    val p1LegacyPillProfile = hiddenPills == CamPill.hiddenOf(CamPill.DEFAULT_MASK)
+    val p1DefaultLayout = hudLayout == HudLayoutTable.default()
+    val p1TallScreen = safeH >= 800
     val visibleEntries: Set<HudEntry> = buildSet {
         CamPill.ALL.filter { it !in hiddenPills }.filter { p ->
             when (p) {
@@ -1494,6 +1499,13 @@ fun CameraScreen(
                 else -> advancedOn || p !in advancedPills
             }
         }.forEach { add(HudEntry.of(it)) }
+        // 旧默认掩码把 TONE/ECHO 默认关（历史决定）；画布 05 左轨 6 项含色调/残影。
+        // 仅在「布局仍是默认 + 显隐仍是旧默认」的 profile 把这两颗纳入录制页呈现，
+        // 不改 CamPill.DEFAULT_MASK/存储掩码；用户自定义过显隐后按原掩码执行。
+        if (p1DefaultLayout && p1LegacyPillProfile) {
+            add(HudEntry.of(CamPill.TONE))
+            add(HudEntry.of(CamPill.ECHO))
+        }
         // P1-B（画布 05 §1.4）：读数 6 项含码率 —— 码率回到 READOUT 网格（与其它读数一样走裸文字 +
         // 就近面板锚点），不再由底栏伴生 chip 独占。
         hudItems.forEach { add(HudEntry.of(it)) }
@@ -1575,6 +1587,10 @@ fun CameraScreen(
             readoutHeightDp = 0,
         )
     )
+    // 画布 05：左右轨 6 项顶端 y=264dp、底端 634dp（整屏 900dp 垂直居中，不避顶栏/读数）。
+    // 仅在 ≥800dp 高的设计/平板屏启用；手机短屏（360dp 高）保留原避让账，避免轨道钻到顶栏/Dock 下。
+    val leftRailArea = if (p1TallScreen) leftArea.copy(topAvoidDp = 0, bottomAvoidDp = 0) else leftArea
+    val rightRailArea = if (p1TallScreen) rightArea.copy(topAvoidDp = 0, bottomAvoidDp = 0) else rightArea
     // 顶栏胶囊组的宽度上限：抽取前它待在 `fillMaxWidth` 的顶栏 Row 里，右边被设置入口顶死，
     // 装不下时靠 Text 的 maxLines+Ellipsis 收；搬进独立可拖容器后没有那层约束了，120% 文本 + 窄窗
     // 会直接从右缘画出去。参考区从「窗口宽」换成「安全区实测宽」，与顶栏那行 Row 当年同一个基准，
@@ -2035,10 +2051,41 @@ fun CameraScreen(
         val rightRailAll = hudLayout.gridItems(HudZone.RIGHT, gridPlan)
         val levelFromRightRail = levelDockEntry in visibleEntries &&
             rightRailAll.any { it.entry == levelDockEntry }
-        val rightRailItems = if (levelFromRightRail) {
+        // 画布 05 右轨顺序：对焦/变焦/闪光灯/参考线/监看/音频（音量表仅录制中且音频启用时追加）。
+        // 默认布局下按画布重排/重分组；自定义布局仍按用户摆放结果渲染。
+        val rightRailItems = if (p1DefaultLayout) {
+            val p1RightOrder = listOf(
+                CamPill.FOCUS, CamPill.ZOOM, CamPill.FLASH,
+                CamPill.REFLINE, CamPill.MONITOR, CamPill.BT
+            ).map { HudEntry.of(it) }
+            val volume = HudEntry.of(CamPill.VOLUME)
+            (p1RightOrder + listOf(volume))
+                .filter { it in visibleEntries }
+                .map { HudGridItem(it, GridCell.DEFAULT) }
+        } else if (levelFromRightRail) {
             rightRailAll.filterNot { it.entry == levelDockEntry }
         } else {
             rightRailAll
+        }
+        // 画布 05 左轨顺序：降噪/防抖/残影/色调/光晕/曲线（默认布局时生效）。
+        val p1LeftRailEntries = if (p1DefaultLayout) {
+            listOf(
+                CamPill.DENOISE, CamPill.STAB, CamPill.ECHO,
+                CamPill.TONE, CamPill.GLOW, CamPill.CURVE
+            ).map { HudEntry.of(it) }.filter { it in visibleEntries }
+        } else {
+            null
+        }
+        // 画布 05 §1.4：右下读数固定 3×2 六项（快门/ISO/EV，白平衡/码率/帧率）。
+        // 旧默认 hud_items=15（4 项）时按画布补上 EV/WB 显示；任一自定义掩码则按原掩码/布局。
+        val p1ReadoutProfile = p1DefaultLayout && hudMask == HudItem.DEFAULT_MASK
+        val readoutDisplayItems = if (p1ReadoutProfile) {
+            listOf(
+                HudItem.SHUTTER, HudItem.ISO, HudItem.EV,
+                HudItem.WB, HudItem.BITRATE, HudItem.FPS
+            ).map { HudGridItem(HudEntry.of(it), GridCell.DEFAULT) }
+        } else {
+            hudLayout.gridItems(HudZone.READOUT, gridPlan)
         }
         // 分屏（用户第 3 项）：把**完整录制页**（预览 + HUD 五容器 + 各覆盖层）压到左半屏。
         // **只做 graphicsLayer 变换，布局参数一个都没动** ⇒ 已调好的参数/参考线/用户摆过的位置
@@ -2371,7 +2418,11 @@ fun CameraScreen(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(top = topBarH.dp + 10.dp, end = 16.dp)
+                                // 画布 05：俯仰仪 y≈65dp（顶栏下方）、右上角内缩；短屏则左让右轨宽度防重叠。
+                                .padding(
+                                    top = topBarH.dp + 10.dp,
+                                    end = if (p1TallScreen) 16.dp else 72.dp
+                                )
                         ) {
                             AttitudeCard(
                                 roll = roll,
@@ -2405,14 +2456,16 @@ fun CameraScreen(
                     // 凭证，跟着四周一起收掉就等于把录制指示藏了，所以这里与 [HudTopChrome] 同进同出。
                     // 宽度上限补回抽取前那条 fillMaxWidth Row 给的硬约束（见 topBarMaxWidthDp）：胶囊组一旦
                     // 脱离那行 Row 就没有布局兜底了，字宽估算是纯算术，估算偏了只会从右缘溢出去。
+                    // 画布 05 §1.1：顶栏左读数左缘 32dp、字号/行高与 05 表一致；nativeTopMinDp=26 让
+                    // 读数文本顶落到 y≈30dp（按钮组仍走 TopTopPad=16 → 可视顶≈20dp）。
                     HudZoneBox(
                         zone = HudZone.TOP,
                         placement = placementOf(HudZone.TOP),
                         area = baseArea,
-                        modifier = Modifier.widthIn(max = topBarMaxWidthDp),
-                        // 录制页顶栏本来就贴顶（原生对齐只让一枚 TopTopPad）⇒ 0 = 与改前逐字同值；
-                        // 这条下限只有编辑页那条操作栏需要（#79，见 chromeBandBottomDp）
-                        nativeTopMinDp = 0,
+                        modifier = Modifier
+                            .widthIn(max = topBarMaxWidthDp)
+                            .padding(start = 24.dp),
+                        nativeTopMinDp = 26,
                         onCardRect = { putCardRect(HudZone.TOP, it) }
                     ) {
                         HudTopZone(hudLayout.visibleOrderOf(HudZone.TOP, visibleEntries), hudCtx)
@@ -2452,24 +2505,29 @@ fun CameraScreen(
                         zone = HudZone.LEFT,
                         placement = placementOf(HudZone.LEFT),
                         // 10-01 第 5 项：左 Dock 也读自己的 area（只避真横向重叠的邻居，见 leftArea）
-                        area = leftArea,
+                        area = leftRailArea,
+                        modifier = if (p1TallScreen) Modifier.padding(start = 12.dp) else Modifier,
                         shiftXPx = { -dockSlide.value * ((zoneRects[HudZone.LEFT] ?: IntRect.Zero).right.coerceAtLeast(0) + hudEdgePadPx) },
                         nativeTopMinDp = 0,   // 只有 TOP 的原生对齐读它（#69：无默认值必传）
                         onCardRect = { putCardRect(HudZone.LEFT, it) }
                     ) {
-                        // P1-B：画布 05 左轨含「降噪/残影」；二者默认表仍归 BOTTOM（不动 defaultOrderOf/
-                        // 持久化表），录制页底栏不再画伴随 chip，于是把仍归属 BOTTOM 的它们接进左轨渲染，
-                        // 入口（DENOISE/ECHO 面板）不丢；若用户已把它们挪去别的栏位则按原归属渲染。
-                        val p1LeftExtra = buildList {
-                            if (echoEntry in visibleEntries && hudLayout.sourceZoneOf(echoEntry) == HudZone.BOTTOM) add(echoEntry)
-                            if (denoiseEntry in visibleEntries && hudLayout.sourceZoneOf(denoiseEntry) == HudZone.BOTTOM) add(denoiseEntry)
+                        // 画布 05 左轨顺序（降噪/防抖/残影/色调/光晕/曲线）在默认布局下走 p1LeftRailEntries；
+                        // 自定义布局保留旧路径（底栏 ECHO/DENOISE 仍归属 BOTTOM 时追加进左轨）。
+                        val leftItems = if (p1LeftRailEntries != null) {
+                            p1LeftRailEntries.map { HudGridItem(it, GridCell.DEFAULT) }
+                        } else {
+                            val p1LeftExtra = buildList {
+                                if (echoEntry in visibleEntries && hudLayout.sourceZoneOf(echoEntry) == HudZone.BOTTOM) add(echoEntry)
+                                if (denoiseEntry in visibleEntries && hudLayout.sourceZoneOf(denoiseEntry) == HudZone.BOTTOM) add(denoiseEntry)
+                            }
+                            hudLayout.gridItems(HudZone.LEFT, gridPlan) +
+                                p1LeftExtra.map { HudGridItem(it, GridCell.DEFAULT) }
                         }
                         HudDockZone(
                             HudZone.LEFT,
-                            hudLayout.gridItems(HudZone.LEFT, gridPlan) +
-                                p1LeftExtra.map { HudGridItem(it, GridCell.DEFAULT) },
+                            leftItems,
                             hudCtx,
-                            zoneBandHeight(HudZone.LEFT, leftArea),
+                            zoneBandHeight(HudZone.LEFT, leftRailArea),
                             // #80：默认表格子 = 格长与预留档数的唯一来源（不看谁摆到哪一格），所以拖一颗不动别颗
                             hudLayout.defaultGridOf(HudZone.LEFT, gridPlan),
                             frostVisible = !docksOut
@@ -2482,22 +2540,23 @@ fun CameraScreen(
                     HudZoneBox(
                         zone = HudZone.RIGHT,
                         placement = placementOf(HudZone.RIGHT),
-                        area = rightArea,
+                        area = rightRailArea,
                         shiftXPx = { dockSlide.value * ((hudRootView.width - (zoneRects[HudZone.RIGHT] ?: IntRect.Zero).left.coerceAtLeast(0)) + hudEdgePadPx) },
                         nativeTopMinDp = 0,   // 同上：非顶栏容器不读这条下限
                         // 站位线浮层的右侧保留区：槽的**左缘**（含卡片内边距，比卡片左缘更保守）。
                         // 用实测而不是手算——右 Dock 的宽度随 HUD 条目变化，写死就会在换设备后又压上去。
-                        modifier = Modifier.onGloballyPositioned {
-                            val r = it.boundsInWindow()
-                            if (rightDockSlotRect != r) rightDockSlotRect = r
-                        },
+                        modifier = (if (p1TallScreen) Modifier.padding(end = 12.dp) else Modifier)
+                            .onGloballyPositioned {
+                                val r = it.boundsInWindow()
+                                if (rightDockSlotRect != r) rightDockSlotRect = r
+                            },
                         onCardRect = { putCardRect(HudZone.RIGHT, it) }
                     ) {
                         HudDockZone(
                             HudZone.RIGHT,
-                            rightRailItems,   // LEVEL 已抽为右上独立仪表（若仍在默认 RIGHT 栏位）
+                            rightRailItems,   // 画布 05 顺序（默认布局）或 LEVEL 剔除后的用户布局
                             hudCtx,
-                            zoneBandHeight(HudZone.RIGHT, rightArea),
+                            zoneBandHeight(HudZone.RIGHT, rightRailArea),
                             hudLayout.defaultGridOf(HudZone.RIGHT, gridPlan),   // #80 锚定与预留的唯一来源
                             frostVisible = !docksOut
                         )
@@ -2521,7 +2580,7 @@ fun CameraScreen(
                             onCardRect = { putCardRect(HudZone.READOUT, it) }
                         ) {
                             HudReadoutZone(
-                                hudLayout.gridItems(HudZone.READOUT, gridPlan),
+                                readoutDisplayItems,
                                 hudCtx,
                                 zoneBandHeight(HudZone.READOUT, readoutArea),
                                 // #80：读数块只预留**列数**（透明底板 ⇒ 不花观感钱），纵向那一轴是有意留的缺口，
@@ -2641,8 +2700,15 @@ fun CameraScreen(
         // 锚点用 SIZE 胶囊布局期回报的窗口矩形（与 pillAnchorReport 同一坐标系），不改 HUD 布局/不占格；
         // DIRECT 无独立预览分辨率参数、分屏态锚点不随 graphicsLayer 变换回报，两态都不显示。
         if (renderMode == RenderMode.GPU && !splitOn) {
-            val sizeAnchor = pillAnchors[PillKey.SIZE]
-            if (sizeAnchor != null && sizeAnchor.width > 0 && sizeAnchor.height > 0) {
+            // 画布 05 §1.1：顶栏左块为「SIZE 行 + STORAGE 行」两行；预览档读数必须挂在
+            // 整个顶栏左块（两行的最下缘）之下，否则「预览：原片」会压住存储读数行（WIKO 实测）。
+            val rawSizeAnchor = pillAnchors[PillKey.SIZE]
+            val storageAnchor = pillAnchors[PillKey.STORAGE]
+            val sizeAnchor = rawSizeAnchor?.let { a ->
+                val bottom = maxOf(a.bottom, storageAnchor?.bottom ?: a.bottom)
+                IntRect(a.left, bottom, a.right, bottom)
+            }
+            if (sizeAnchor != null && sizeAnchor.width > 0) {
                 DisplayScaleReadout(displayScale, sizeAnchor)
                 // 等号档实测读数行（方案 31）：与上面那行同锚点，钉在「预览：<档位>」正下方一行；
                 // 手动曝光且实际下发值在场才显示（组件内部判定）
