@@ -451,6 +451,9 @@ fun CameraScreen(
     // 用户两次点名落点问题（先"别漂画面中间"，再"别压右 Dock"），所以这里不写任何手算常量。
     var markerAnchorRect by remember { mutableStateOf<Rect?>(null) }
     var rightDockSlotRect by remember { mutableStateOf<Rect?>(null) }
+    // 右上独立水平俯仰仪实测矩形：marker 两个浮层（控件/选色）的右缘还必须避让它，
+    // 否则滑杆「间距」与仪表叠字（.22 实拍）。测量不到时退回只用右轨保留区。
+    var attitudeCardRect by remember { mutableStateOf<Rect?>(null) }
     // ---- 站位提示（方案 32 M3）：AI 自主站位判定（不绑站位线），预览态专属，
     //      录制开始自动关闭（§5.1）、切前置关闭（D13）。Controller 是页面级单例。
     val stance = remember(app) { StanceFeature.get(app) }
@@ -2252,10 +2255,16 @@ fun CameraScreen(
                             fallback = 320.dp
                         )
                     }
-                    val markerPopupMaxWidth = remember(markerAnchorRect, rightDockSlotRect, hudDensity) {
+                    val markerRightKeepOutPx = remember(rightDockSlotRect, attitudeCardRect) {
+                        listOfNotNull(
+                            rightDockSlotRect?.left,
+                            attitudeCardRect?.left
+                        ).minOrNull()?.roundToInt()
+                    }
+                    val markerPopupMaxWidth = remember(markerAnchorRect, rightDockSlotRect, attitudeCardRect, hudDensity) {
                         popupContentMaxWidthOf(
                             anchor = markerAnchorRect,
-                            rightKeepOutPx = rightDockSlotRect?.left?.roundToInt(),
+                            rightKeepOutPx = markerRightKeepOutPx,
                             density = hudDensity,
                             fallback = 220.dp
                         )
@@ -2288,7 +2297,7 @@ fun CameraScreen(
                         Popup(
                             popupPositionProvider = MarkerPopupPosition(
                                 anchor = markerAnchorRect,
-                                rightKeepOutPx = rightDockSlotRect?.left?.roundToInt(),
+                                rightKeepOutPx = markerRightKeepOutPx,
                                 gapPx = with(hudDensity) { WotaSpace.xs.roundToPx() },
                                 marginPx = with(hudDensity) { HudEdgePad.roundToPx() }
                             ),
@@ -2482,7 +2491,7 @@ fun CameraScreen(
                         Popup(
                             popupPositionProvider = MarkerPopupPosition(
                                 anchor = markerAnchorRect,
-                                rightKeepOutPx = rightDockSlotRect?.left?.roundToInt(),
+                                rightKeepOutPx = markerRightKeepOutPx,
                                 gapPx = with(hudDensity) { WotaSpace.xs.roundToPx() },
                                 marginPx = with(hudDensity) { HudEdgePad.roundToPx() }
                             ),
@@ -2589,6 +2598,11 @@ fun CameraScreen(
                                     top = topBarH.dp + 10.dp,
                                     end = if (p1TallScreen) 16.dp else 72.dp
                                 )
+                                // 实测矩形喂给 marker 浮层右缘保留区（min(俯仰仪左缘, 右轨左缘)）。
+                                .onGloballyPositioned {
+                                    val r = it.boundsInWindow()
+                                    if (r != attitudeCardRect) attitudeCardRect = r
+                                }
                         ) {
                             AttitudeCard(
                                 roll = roll,

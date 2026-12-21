@@ -107,8 +107,15 @@ class MarkerWiringGuardTest {
             flat.contains("rightDockSlotRect = r")
         )
         assertTrue(
-            "两个浮层都要把保留区左缘喂给定位器",
-            KotlinSourceScan.occurrences(flat, "rightKeepOutPx = rightDockSlotRect?.left?.roundToInt()").size >= 2
+            "两个浮层都要把保留区左缘喂给定位器（marker 控件/选色由统一 markerRightKeepOutPx 提供）",
+            KotlinSourceScan.occurrences(flat, "rightKeepOutPx = rightDockSlotRect?.left?.roundToInt()").size >= 1 &&
+                KotlinSourceScan.occurrences(flat, "rightKeepOutPx = markerRightKeepOutPx").size >= 2
+        )
+        assertTrue(
+            "marker 保留区必须同时避让右轨与实测俯仰仪（取左缘较小值）",
+            flat.contains("attitudeCardRect?.left") &&
+                flat.contains("rightDockSlotRect?.left") &&
+                flat.contains("minOrNull()?.roundToInt()")
         )
         // 定位器内部走纯算术出口（JVM 单测在 PopupPlacementTest）
         assertTrue(
