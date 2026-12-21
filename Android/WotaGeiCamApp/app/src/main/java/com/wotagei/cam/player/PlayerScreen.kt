@@ -110,6 +110,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color as ComposeColor
@@ -1469,6 +1470,9 @@ private fun SideDock(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxHeight()
+            // 折叠时面板平移到安全区外：必须先裁剪到 Dock 自身宽度，否则面板残片会画进
+            // 右侧/左侧 padding+导航栏内区（800×360dp 实测约 50dp 图标/标签残影）。
+            .clipToBounds()
             .graphicsLayer { translationX = slide.value.x.toFloat() },
         contentAlignment = Alignment.Center
     ) {
