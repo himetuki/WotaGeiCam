@@ -1305,7 +1305,7 @@ private fun BitratePill(anchor: IntRect, params: WotaParams, editable: Boolean, 
     WotaPillPopup(
         anchor, onClose,
         title = stringResource(R.string.cam_p_bitrate),
-        valueText = bitrateText(bitrate),
+        valueText = "${bitrate / 1_000_000} Mbps",
         maxWidth = 380.dp,
         contentPadding = 20.dp,
         verticalPadding = 20.dp
