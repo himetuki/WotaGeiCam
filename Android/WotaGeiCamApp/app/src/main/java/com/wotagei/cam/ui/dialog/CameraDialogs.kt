@@ -65,8 +65,11 @@ import com.wotagei.cam.ui.design.SheetCenterBreakpoint
 import com.wotagei.cam.ui.design.SheetInnerPadding
 import com.wotagei.cam.ui.design.SheetMaxWidth
 import com.wotagei.cam.ui.design.SheetMinHeight
+import com.wotagei.cam.ui.design.WotaColor
+import com.wotagei.cam.ui.design.WotaGlass
 import com.wotagei.cam.ui.design.WotaShape
 import com.wotagei.cam.ui.design.sheetMaxHeight
+import com.wotagei.cam.ui.design.wotaGlass
 import com.wotagei.cam.ui.theme.AcrylicScrim
 import com.wotagei.cam.ui.theme.TextScaleLayer
 import com.wotagei.cam.ui.theme.WotaDivider
@@ -282,12 +285,14 @@ internal fun BottomPanel(
                         // =324 封顶、min=320 生效）；装不下（横屏 360dp 高窗口扣顶栏兜底后
                         // sheetMaxH ≈278dp）时 min 让位于「不超出屏幕」，按可用高给满——
                         // 这是**有意的退化**不是缺陷，此时面板高 = max = 278dp，如实记录
+                        // 2026-12-21 液态玻璃：半模态壳统一 glassThick（0.58/40vp）+ 圆角 32（sheet）
+                        // + 1vp 顶高光白30% / 描边白20%，不再用 AcrylicScrim 实底；内边距 20（SheetInnerPadding）。
                         .heightIn(min = minOf(SheetMinHeight, sheetMaxH), max = sheetMaxH)
-                        // WotaShape.dialog 是 Dp 件位值（24dp）不是 Shape，clip 要 Shape 就地包。
-                        // 口径备注：官方底贴屏面板只圆**上缘** 24dp，这里仍是全形状四角皆圆（本轮改动最小）；
-                        // 待令牌层出"仅上缘"半径档后一行切换
-                        .clip(RoundedCornerShape(WotaShape.dialog))
-                        .background(AcrylicScrim)
+                        .wotaGlass(
+                            tier = WotaGlass.thick,
+                            shape = RoundedCornerShape(WotaShape.dialog),
+                            tint = WotaColor.surface,
+                        )
                         .safeDrawingPadding()
                         .padding(SheetInnerPadding)
                 ) {

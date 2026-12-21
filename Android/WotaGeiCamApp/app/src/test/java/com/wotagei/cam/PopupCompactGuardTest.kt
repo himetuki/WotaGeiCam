@@ -17,8 +17,7 @@ import org.junit.Test
  * 1. **玻璃壳统一**（2026-12-21 v2.3 全界面改造，取代旧「0.97→0.88 透明化」裁决）：
  *    弹窗壳底一律走 `GlassSurface` + `WotaGlass.regular`，圆角 32（`WotaShape.sheet`）/
  *    菜单 24（`WotaShape.menu`），不再在调用点散写 `surface.copy(alpha=…)` 或阴影；
- *    落点是 `WotaPillPopup`（PillPopup.kt）与 `WotaMenuPopup`（Widgets.kt）两处共用面；
- *    RGB 曲线弹窗（CurvePopup）**本轮仍豁免**（独立容器，待 P2 弹窗批次迁移）。
+ *    落点是 `WotaPillPopup`（PillPopup.kt）、`WotaMenuPopup`（Widgets.kt）与 `CurvePopup`（P1 已迁）。
  * 2. **紧凑化**：weight 行一律 `fill = false`、行不 fillMaxWidth、定宽常量废除——
  *    「两三字符按钮拉成二十字符长」的根因就是 fill 撑满弹窗最大宽（400dp）。
  * 3. **右 Dock 弹窗贴右 + 锚点冻结**：`rightEdgeAnchorOf` 合成锚点的**行为桥**
@@ -57,9 +56,10 @@ class PopupCompactGuardTest {
                 widgets.contains("corner = WotaShape.menu")
         )
         assertTrue("Widgets.kt 菜单壳不许再散写 0.88 旧底", !widgets.contains("alpha = 0.88f"))
-        // 豁免清单：CurvePopup 独立容器本轮保持 0.97，待 P2 弹窗批次再迁移
-        assertTrue("CurvePopup 本轮仍保持自带 0.97（豁免）", curve.contains("alpha = 0.97f"))
-        assertTrue("CurvePopup 不在本轮玻璃壳迁移范围", !curve.contains("0.88f"))
+        // 2026-12-21 起 CurvePopup 也已迁到统一玻璃壳（不再保留 0.97 实底豁免）
+        assertTrue("CurvePopup 必须迁到 wotaGlass 玻璃壳", curve.contains("wotaGlass("))
+        assertTrue("CurvePopup 不许再留 0.97 实底", !curve.contains("0.97f"))
+        assertTrue("CurvePopup 不许再留 0.88 实底", !curve.contains("0.88f"))
     }
 
     // --------------------------------------------------------------- 2. 紧凑化

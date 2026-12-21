@@ -73,7 +73,9 @@ import com.wotagei.cam.ui.HudEdgePad
 import com.wotagei.cam.ui.WotaSettings
 import com.wotagei.cam.ui.anim.LocalMotion
 import com.wotagei.cam.ui.design.WotaColor
+import com.wotagei.cam.ui.design.WotaGlass
 import com.wotagei.cam.ui.design.WotaShape
+import com.wotagei.cam.ui.design.wotaGlass
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.cos
@@ -232,9 +234,13 @@ fun CurvePopup(
                     Box(
                         Modifier
                             .onSizeChanged { panelPx = it }
-                            .clip(RoundedCornerShape(WotaShape.menu))
-                            .background(WotaColor.surface.copy(alpha = 0.97f))
-                            .border(1.dp, WotaColor.acrylicBorder, RoundedCornerShape(WotaShape.menu))
+                            // 2026-12-21 液态玻璃：曲线面板壳改 glassRegular + 32 圆角（sheet）+ 1vp 高光/描边，
+                            // 取代旧的 0.97 实底 + 24 圆角；手势/缩放/直方图逻辑不变。
+                            .wotaGlass(
+                                tier = WotaGlass.regular,
+                                shape = RoundedCornerShape(WotaShape.sheet),
+                                tint = WotaColor.surface,
+                            )
                             // 面板本体是吞噬层：落在内边距/缝隙上的按压不外溢给关闭捕获层
                             // （子级钮/画布在 Main pass 先消费，这里只兜没人认领的）
                             .pointerInput(Unit) {
