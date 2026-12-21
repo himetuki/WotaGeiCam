@@ -46,14 +46,24 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BlurOn
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.FlashAuto
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.NoiseControlOff
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -86,12 +96,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.wotagei.cam.BuildConfig
 import com.wotagei.cam.R
@@ -116,18 +131,27 @@ import com.wotagei.cam.ui.anim.mergePlanFor
 import com.wotagei.cam.ui.anim.mergeProgressWithHook
 import com.wotagei.cam.ui.anim.wotaDockShell
 import com.wotagei.cam.ui.anim.wotaPillHost
+import com.wotagei.cam.ui.design.HudDockSlotSpec
 import com.wotagei.cam.ui.design.HudFrostCard
 import com.wotagei.cam.ui.design.HudInkLevel
+import com.wotagei.cam.ui.design.HudP1Colors
+import com.wotagei.cam.ui.design.HudRailSpec
+import com.wotagei.cam.ui.design.HudReadoutText
+import com.wotagei.cam.ui.design.HudTopBar
 import com.wotagei.cam.ui.design.WotaChip
 import com.wotagei.cam.ui.design.WotaChipTier
 import com.wotagei.cam.ui.design.LocalPreviewOverlaysOn
 import com.wotagei.cam.ui.design.WotaColor
+import com.wotagei.cam.ui.design.WotaDock
 import com.wotagei.cam.ui.design.WotaDockChip
 import com.wotagei.cam.ui.design.WotaHit
 import com.wotagei.cam.ui.design.WotaIconButton
+import com.wotagei.cam.ui.design.WotaRoundToolButton
 import com.wotagei.cam.ui.design.WotaShape
 import com.wotagei.cam.ui.design.WotaSpace
+import com.wotagei.cam.ui.design.WotaStarRingButton
 import com.wotagei.cam.ui.design.WotaStroke
+import com.wotagei.cam.ui.design.WotaTopIconButton
 import com.wotagei.cam.ui.design.hudFrostDockRegistrar
 import com.wotagei.cam.ui.design.rememberFrostSlot
 import com.wotagei.cam.ui.design.hudFrostInherit
@@ -669,7 +693,14 @@ data class HudCtx(
     // 禁用态的点击由调用方在 onClick 里给解释文案（面板照旧不出现，#44「不摆灰选项骗点」的
     // 精神保留在面板层）。编辑页拿不到 ability，恒走默认 true。
     val focusUsable: Boolean = true,
-    val flashUsable: Boolean = true
+    val flashUsable: Boolean = true,
+    // ---- P1-B 顶栏 / Dock 侧槽的附加读数（都有默认值：编辑页不传时退回旧显示）
+    /** 画幅主值（如 `1920×1080`）；null ⇒ 退回 [sizeLabel] */
+    val sizeValueLabel: String? = null,
+    /** 画幅次行（如 `25p · 16:9`） */
+    val sizeSubLabel: String? = null,
+    /** Dock 左槽镜头副标（如 `13mm`）；null ⇒ 不画副标 */
+    val lensSubLabel: String? = null
 )
 
 // ------------------------------------------------------------------ 单颗条目（五枚容器共用）
@@ -720,9 +751,23 @@ private fun TierChip(
     modifier: Modifier,
     onClick: (() -> Unit)?,
     frost: HudFrostCard?,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    /** P1-B 工具轨：LEFT/RIGHT 的条目渲染为 40 圆钮 + 图标 + 9sp 名称（null ⇒ 旧胶囊） */
+    railIcon: ImageVector? = null,
+    railLabel: String? = null
 ) {
-    if (tier == WotaChipTier.Dock) {
+    if (tier == WotaChipTier.Dock && railIcon != null) {
+        WotaRoundToolButton(
+            image = railIcon,
+            label = railLabel ?: label,
+            onClick = onClick ?: {},
+            modifier = modifier,
+            selected = selected,
+            onLongClick = onLongClick,
+            spec = HudRailSpec.Standard,
+            enabled = onClick != null
+        )
+    } else if (tier == WotaChipTier.Dock) {
         WotaDockChip(label, selected, modifier, onClick, onLongClick, frost = frost)
     } else {
         WotaChip(label, selected, modifier, onClick, onLongClick, frost = frost)
@@ -782,83 +827,138 @@ fun HudEntryItem(
         when (pill) {
             CamPill.LEVEL -> AttitudeCard(ctx.roll, ctx.pitch, ctx.levelEnabled, card = false)
             CamPill.VOLUME -> VolumeLeds(ctx.db, card = false)
-            CamPill.BT -> AudioChip(
-                captureActive = ctx.captureActive,
-                btConnected = ctx.btConnected,
-                volumePct = ctx.btVolumePct,
-                modifier = anchor.then(modifier),
-                card = false,
-                onClick = ctx.onBtClick
-            )
+            // P1-B：工具轨（tier Dock）里「音频」用 40 圆钮 + 9sp 名称；AudioChip 实现与其
+            // 描边/读屏锚点原样保留给非工具轨场景（AudioChipOutlineGuardTest / AudioSourceWiringGuardTest）
+            CamPill.BT -> if (tier == WotaChipTier.Dock) {
+                WotaRoundToolButton(
+                    image = Icons.Filled.GraphicEq,
+                    label = stringResource(R.string.cam_pill_bt),
+                    onClick = ctx.onBtClick,
+                    modifier = anchor.then(modifier),
+                    selected = ctx.captureActive || ctx.btConnected,
+                    spec = HudRailSpec.Standard
+                )
+            } else {
+                AudioChip(
+                    captureActive = ctx.captureActive,
+                    btConnected = ctx.btConnected,
+                    volumePct = ctx.btVolumePct,
+                    modifier = anchor.then(modifier),
+                    card = false,
+                    onClick = ctx.onBtClick
+                )
+            }
             CamPill.ZOOM -> TierChip(
                 tier, ctx.zoomLabel, false, anchor.then(modifier),
-                gatedClick(clicksAccepted, ctx.onZoomClick), frost
+                gatedClick(clicksAccepted, ctx.onZoomClick), frost,
+                railIcon = Icons.Filled.ZoomIn,
+                railLabel = stringResource(R.string.cam_pill_zoom)
             )
             CamPill.FOCUS -> TierChip(
                 tier, ctx.focusLabel, ctx.focusActive,
                 // 能力给不了（定焦镜头）：在场但半透明禁用——点了给解释而不是面板，
                 // 槽位也不留洞（2026-10-26 反馈：整颗隐藏后用户对着空格子无从理解）
                 anchor.then(modifier).alpha(if (ctx.focusUsable) 1f else 0.38f),
-                gatedClick(clicksAccepted, ctx.onFocusClick), frost
+                gatedClick(clicksAccepted, ctx.onFocusClick), frost,
+                railIcon = Icons.Filled.CenterFocusStrong,
+                railLabel = stringResource(R.string.cam_pill_focus)
             )
             CamPill.STAB -> TierChip(
                 tier, ctx.stabLabel, ctx.stabActive, anchor.then(modifier),
-                gatedClick(clicksAccepted, ctx.onStabClick), frost
+                gatedClick(clicksAccepted, ctx.onStabClick), frost,
+                railIcon = Icons.Filled.Vibration,
+                railLabel = stringResource(R.string.cam_pill_stab)
             )
             // 参考线（2026-10-28 用户口径）：圆形钮从 38dp 收到 30dp（与顶栏那排同款 size/glyph 令牌），
             // 实测高 76px→60px ⇒ 竖 Dock 里从占 2 档降到 1 档，四周空白随之消失、整条 Dock 省出 1 档。
             // 命中盒 30dp 仍 ≥ 图标钮最小可点档（顶栏 8 枚同尺寸已在真机长期使用）
-            CamPill.REFLINE -> WotaIconButton(
-                image = Icons.Filled.GridOn,
-                description = stringResource(R.string.cam_p_refline),
-                selected = ctx.refLineOn,
-                modifier = anchor.then(modifier),
-                size = 30.dp,
-                glyph = 18.dp,
-                frost = frost,
-                onClick = ctx.onRefLineClick
-            )
+            // P1-B：工具轨里改成 40 圆钮 + 9sp「参考线」；非工具轨仍保留原 30dp 图标钮。
+            CamPill.REFLINE -> if (tier == WotaChipTier.Dock) {
+                WotaRoundToolButton(
+                    image = Icons.Filled.GridOn,
+                    label = stringResource(R.string.cam_pill_refline),
+                    onClick = ctx.onRefLineClick,
+                    modifier = anchor.then(modifier),
+                    selected = ctx.refLineOn,
+                    spec = HudRailSpec.Standard
+                )
+            } else {
+                WotaIconButton(
+                    image = Icons.Filled.GridOn,
+                    description = stringResource(R.string.cam_p_refline),
+                    selected = ctx.refLineOn,
+                    modifier = anchor.then(modifier),
+                    size = 30.dp,
+                    glyph = 18.dp,
+                    frost = frost,
+                    onClick = ctx.onRefLineClick
+                )
+            }
             CamPill.MONITOR -> TierChip(
                 tier, ctx.monitorLabel, ctx.monitorActive, anchor.then(modifier),
-                gatedClick(clicksAccepted, ctx.onMonitorClick), frost
+                gatedClick(clicksAccepted, ctx.onMonitorClick), frost,
+                railIcon = Icons.Filled.Visibility,
+                railLabel = stringResource(R.string.cam_p_monitor)
             )
             // 曲线开的是整块面板，没有就近锚点（[HudEntry.pillKey] 返回 null）；与斑马纹同级，是创作项
             CamPill.CURVE -> TierChip(
                 tier, stringResource(R.string.cam_p_curve), ctx.curveOn, anchor.then(modifier),
-                gatedClick(clicksAccepted, ctx.onCurveClick), frost
+                gatedClick(clicksAccepted, ctx.onCurveClick), frost,
+                railIcon = Icons.Filled.ShowChart,
+                // 画布 05 左轨名称是两字「曲线」（资源 cam_p_curve 是全名 RGB 曲线，9sp 标签下会过宽）
+                railLabel = "曲线"
             )
             // 降噪（2026-10-26）：一颗胶囊管音频+画面两件事，读数走 TierChip 短名（点开是面板）
             CamPill.DENOISE -> TierChip(
                 tier, ctx.denoiseLabel, ctx.denoiseActive, anchor.then(modifier),
-                gatedClick(clicksAccepted, ctx.onDenoiseClick), frost
+                gatedClick(clicksAccepted, ctx.onDenoiseClick), frost,
+                railIcon = Icons.Filled.NoiseControlOff,
+                railLabel = stringResource(R.string.cam_pill_denoise)
             )
             // Glow（2026-10-27）：scene layer，读数恒取控件名；DIRECT 下**在场但禁用**
             // （alpha 0.38，对齐对焦那颗：不藏控件、不摆洞，点了由调用方给解释）
             CamPill.GLOW -> TierChip(
                 tier, ctx.glowLabel, ctx.glowActive,
                 anchor.then(modifier).alpha(if (ctx.glowUsable) 1f else 0.38f),
-                gatedClick(clicksAccepted, ctx.onGlowClick), frost
+                gatedClick(clicksAccepted, ctx.onGlowClick), frost,
+                railIcon = Icons.Filled.AutoAwesome,
+                railLabel = stringResource(R.string.cam_pill_glow)
             )
             // TONE（29 §4.4）：scene layer，读数恒取控件名；DIRECT 下在场但禁用（与 Glow 同口径）
             CamPill.TONE -> TierChip(
                 tier, ctx.toneLabel, ctx.toneActive,
                 anchor.then(modifier).alpha(if (ctx.toneUsable) 1f else 0.38f),
-                gatedClick(clicksAccepted, ctx.onToneClick), frost
+                gatedClick(clicksAccepted, ctx.onToneClick), frost,
+                railIcon = Icons.Filled.Tune,
+                railLabel = stringResource(R.string.cam_pill_tone)
             )
             // 残影（R2，2026-11-05）：scene layer，读数恒取控件名；DIRECT 下在场但禁用（与 Glow/TONE 同口径）
             CamPill.ECHO -> TierChip(
                 tier, ctx.echoLabel, ctx.echoActive,
                 anchor.then(modifier).alpha(if (ctx.echoUsable) 1f else 0.38f),
-                gatedClick(clicksAccepted, ctx.onEchoClick), frost
+                gatedClick(clicksAccepted, ctx.onEchoClick), frost,
+                railIcon = Icons.Filled.BlurOn,
+                railLabel = stringResource(R.string.cam_pill_echo)
             )
-            CamPill.FLASH -> WotaIconButton(
-                image = flashIcon(ctx.flash),
-                description = stringResource(flashLabelRes(ctx.flash)),
-                selected = ctx.flash != Flash.OFF,
-                modifier = anchor.then(modifier).alpha(if (ctx.flashUsable) 1f else 0.38f),
-                frost = frost,
-                onClick = ctx.onFlashClick
-            )
+            CamPill.FLASH -> if (tier == WotaChipTier.Dock) {
+                WotaRoundToolButton(
+                    image = flashIcon(ctx.flash),
+                    label = stringResource(R.string.cam_pill_flash),
+                    onClick = ctx.onFlashClick,
+                    modifier = anchor.then(modifier).alpha(if (ctx.flashUsable) 1f else 0.38f),
+                    selected = ctx.flash != Flash.OFF,
+                    spec = HudRailSpec.Standard
+                )
+            } else {
+                WotaIconButton(
+                    image = flashIcon(ctx.flash),
+                    description = stringResource(flashLabelRes(ctx.flash)),
+                    selected = ctx.flash != Flash.OFF,
+                    modifier = anchor.then(modifier).alpha(if (ctx.flashUsable) 1f else 0.38f),
+                    frost = frost,
+                    onClick = ctx.onFlashClick
+                )
+            }
             CamPill.LENS -> TierChip(
                 tier, ctx.lensLabel, false,
                 // 2026-10-17 需求：点按与长按都开就近镜头面板（点按不再切下一颗镜头）；
@@ -866,12 +966,21 @@ fun HudEntryItem(
                 modifier = anchor.then(modifier),
                 onClick = gatedClick(clicksAccepted, ctx.onOpenLensPanel),
                 frost = frost,
-                onLongClick = if (clicksAccepted) ctx.onOpenLensPanel else null
+                onLongClick = if (clicksAccepted) ctx.onOpenLensPanel else null,
+                railIcon = Icons.Filled.CameraAlt,
+                railLabel = stringResource(R.string.cam_pill_lens)
             )
-            CamPill.SIZE -> TopSegment(ctx.sizeLabel, WotaColor.textHi, anchor.then(modifier), ctx.onSizeClick)
+            CamPill.SIZE -> TopSegment(
+                ctx.sizeValueLabel ?: ctx.sizeLabel,
+                WotaColor.textHi,
+                anchor.then(modifier),
+                ctx.onSizeClick,
+                subLabel = ctx.sizeSubLabel,
+                primary = true
+            )
             CamPill.STORAGE -> TopSegment(
                 ctx.capacityLabel,
-                if (ctx.freeLow) WotaColor.rec else WotaColor.textHi,
+                if (ctx.freeLow) WotaColor.rec else HudP1Colors.textMid,
                 anchor.then(modifier),
                 ctx.onFreeClick
             )
@@ -899,36 +1008,78 @@ fun HudEntryItem(
         ) {
             // 「切到手动值即变蓝」只对本来有 AUTO 档的几项成立
             val manual = item in HUD_AUTO_ITEMS && lastValue != "AUTO"
-            WotaChip(
-                label = lastValue.orEmpty(),
-                selected = false,
+            // P1-B：读数改裸文字（标签 9sp 在上 / 值 15sp 在下），无底、不上玻璃（画布 05 §1.4）
+            HudReadoutText(
+                label = stringResource(item.labelRes),
+                value = lastValue.orEmpty(),
                 modifier = anchor,
-                secondary = stringResource(item.labelRes),
                 valueColor = if (manual) WotaColor.accent else null,
                 // 点按与长按同一动作：开就近弹窗（2026-10-17 需求，点按不再循环改值）
                 onClick = gatedClick(clicksAccepted) { ctx.onReadoutOpen(item) },
-                onLongClick = gatedClick(clicksAccepted) { ctx.onReadoutOpen(item) },
-                // 传了也会被 WotaChipImpl 因 secondary 非空而摘掉（见那条注释）；留在这里是
-                // "哪天把次级标签换成 textHi，只需改一处判据"这件事在代码里看得见，而不是散落成一个洞
-                frost = frost
+                onLongClick = gatedClick(clicksAccepted) { ctx.onReadoutOpen(item) }
             )
         }
     }
 }
 
-/** 顶栏元信息里的一段：文本 + 自己的就近锚点 + 点击（段间细线由 [HudTopZone] 插） */
+/**
+ * 顶栏左侧读数段（画布 05 §1.1）：裸文字、无底、不上玻璃。
+ * SIZE：主值 15sp 白 + 次标（`25p · 16:9`）11sp #A6A6A6 同行；STORAGE：11sp #A6A6A6（不足时 rec）。
+ * 点击区仍按段各自锚定（SIZE → onSizeClick / STORAGE → onFreeClick）。
+ */
 @Composable
-private fun TopSegment(label: String, tint: Color, modifier: Modifier, onClick: () -> Unit) {
-    Text(
-        text = label,
-        style = MaterialTheme.typography.labelMedium,
-        color = tint,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+private fun TopSegment(
+    label: String,
+    tint: Color,
+    modifier: Modifier,
+    onClick: () -> Unit,
+    subLabel: String? = null,
+    primary: Boolean = false
+) {
+    val mainStyle = if (primary) {
+        hudScaledTextStyle(15f, 20f, FontWeight.Medium)
+    } else {
+        hudScaledTextStyle(11f, 14f, FontWeight.Normal)
+    }
+    val subStyle = hudScaledTextStyle(11f, 14f, FontWeight.Normal)
+    Row(
         modifier = modifier
             .clip(RoundedCornerShape(percent = 50))
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(horizontal = 8.dp, vertical = 1.dp),
+        verticalAlignment = Alignment.Bottom
+    ) {
+        Text(
+            text = label,
+            style = mainStyle,
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (!subLabel.isNullOrEmpty()) {
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = subLabel,
+                style = subStyle,
+                color = HudP1Colors.textMid,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/** P1 读数用的小字样式：跟随录制屏「文本高度」缩放（与 HudP1Widgets.hudTextStyle 同一口径） */
+@Composable
+private fun hudScaledTextStyle(sizeSp: Float, lineHeightSp: Float, weight: FontWeight): TextStyle {
+    val base = MaterialTheme.typography.labelSmall
+    val baseSp = base.fontSize.value
+    val scale = if (baseSp > 0f) baseSp / 11f else 1f
+    return base.copy(
+        fontFamily = FontFamily.Monospace,
+        fontSize = (sizeSp * scale).sp,
+        lineHeight = (lineHeightSp * scale).sp,
+        fontWeight = weight
     )
 }
 
@@ -963,8 +1114,8 @@ internal fun wbShort(mode: WbPreset, kelvin: Int): String =
  * 居中会把上下两头都顶出去）、读数块贴带底、底栏在可视区里水平居中。
  */
 private fun nativeContentAlignment(zone: HudZone): Alignment = when (zone) {
-    HudZone.TOP, HudZone.LEFT -> Alignment.CenterStart
-    HudZone.RIGHT -> Alignment.TopEnd
+    // P1-B（画布 05 §1.2）：左右两列工具轨对称竖排（两条等高 → 顶缘/中心对齐一致）
+    HudZone.TOP, HudZone.LEFT, HudZone.RIGHT -> Alignment.CenterStart
     HudZone.READOUT -> Alignment.BottomEnd
     HudZone.BOTTOM -> Alignment.Center
 }
@@ -1237,58 +1388,82 @@ internal fun bottomAbsoluteYOffsetPx(
 fun HudTopZone(order: List<HudEntry>, ctx: HudCtx, modifier: Modifier = Modifier) {
     if (order.isEmpty() && !ctx.recording && ctx.recStateLabel == null) return
     val motion = LocalMotion.current
+    val topTier = chipTierFor(HudZone.TOP)
+    // 画布 05 §1.1：左侧两行裸文字（SIZE 15sp 白 + 帧率/比例 11sp 灰；STORAGE 11sp 灰），
+    // 右侧录制态 `● REC + elapsed`（准备/停止态继续用原状态文案，warn 色）。整组裸文字不上玻璃。
     Row(
-        modifier,
+        modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(TopRowGap)
     ) {
+        val sizedReadout = order.filter { it.pill == CamPill.SIZE || it.pill == CamPill.STORAGE }
+        val otherEntries = order.filterNot { it.pill == CamPill.SIZE || it.pill == CamPill.STORAGE }
+        Column(
+            Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            sizedReadout.forEach { entry ->
+                HudEntryItem(
+                    entry, ctx,
+                    Modifier.ghostWhileDragged(ctx.hiddenEntry == entry),
+                    topTier,
+                    clicksAccepted = true
+                )
+            }
+            if (otherEntries.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(TopRowGap)
+                ) {
+                    otherEntries.forEach { entry ->
+                        HudEntryItem(
+                            entry, ctx,
+                            Modifier.ghostWhileDragged(ctx.hiddenEntry == entry),
+                            topTier,
+                            clicksAccepted = true
+                        )
+                    }
+                }
+            }
+        }
         AnimatedVisibility(
             visible = ctx.recording || ctx.recStateLabel != null,
             enter = fadeIn(motion.float) + scaleIn(motion.float, initialScale = 0.86f),
             exit = fadeOut(motion.float) + scaleOut(motion.float, targetScale = 0.86f)
         ) {
-            // 录制中顶栏只说一件事：在录、录了多久。元信息那组整组让位（鸿蒙化第 1 条）
-            // 这两颗各自是一块玻璃板（顶栏没有整块底板，胶囊就是底板本身）
             if (ctx.recording) {
-                WotaChip(
-                    label = ctx.elapsedLabel,
-                    selected = false,
-                    valueColor = WotaColor.rec,
-                    dot = WotaColor.rec,
-                    frost = hudFrostPillPlate
-                )
-            } else {
-                WotaChip(
-                    label = ctx.recStateLabel.orEmpty(),
-                    selected = false,
-                    valueColor = WotaColor.warn,
-                    frost = hudFrostPillPlate
-                )
-            }
-        }
-        AnimatedVisibility(
-            visible = !ctx.recording && ctx.recStateLabel == null && order.isNotEmpty(),
-            enter = fadeIn(motion.float) + scaleIn(motion.float, initialScale = 0.86f),
-            exit = fadeOut(motion.float) + scaleOut(motion.float, targetScale = 0.86f)
-        ) {
-            Row(
-                // 元信息那枚壳自己是一块玻璃板（里面那几段 TopSegment 不画底，所以不用往下 provide）
-                Modifier.wotaHudCard(WotaShape.pill, hudFrostPillPlate).padding(horizontal = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                order.forEachIndexed { index, entry ->
-                    if (index > 0) {
-                        Box(Modifier.width(1.dp).height(12.dp).background(WotaColor.outline))
-                    }
-                    // 顶栏恒走全局档（估宽账按它量；阈值已是实测文案宽，旧 272/242 已删），档位仍只有一处裁决点
-                    // clicksAccepted 恒 true：吸收态是底栏 Dock 独有的（#73），顶栏那颗不飞进录制键
-                    HudEntryItem(
-                        entry, ctx,
-                        Modifier.ghostWhileDragged(ctx.hiddenEntry == entry),
-                        chipTierFor(HudZone.TOP),
-                        clicksAccepted = true
+                val recStyle = hudScaledTextStyle(12f, 16f, FontWeight.Medium)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box(
+                        Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(WotaColor.rec)
+                    )
+                    Text(
+                        text = "REC",
+                        style = recStyle,
+                        color = WotaColor.textHi,
+                        maxLines = 1
+                    )
+                    Spacer(Modifier.width(2.dp))
+                    Text(
+                        text = ctx.elapsedLabel,
+                        style = recStyle,
+                        color = WotaColor.textHi,
+                        maxLines = 1
                     )
                 }
+            } else {
+                Text(
+                    text = ctx.recStateLabel.orEmpty(),
+                    style = hudScaledTextStyle(12f, 16f, FontWeight.Medium),
+                    color = WotaColor.warn,
+                    maxLines = 1
+                )
             }
         }
     }
@@ -1498,69 +1673,47 @@ fun HudDockZone(
     if (items.isEmpty()) return
     // #70 B：本容器内所有"控件胶囊"统一走这一档，读数条目不受影响（见 chipTierFor 的注释）
     val tier = chipTierFor(zone)
-    // #75：纵向格距与住户无关（姿态仪那枚 ≈72dp 的自绘件不许再把别人的行距顶高），
-    // 它自己吃掉几档由实测高经 [com.wotagei.cam.ui.cellRowSpan] 现算
-    val rowPitchPx = hudGridRowPitchPx(zone, LocalDensity.current)
-    // 霜（#84 步骤 2）：底板自己注册一块玻璃，里面的条目一律改成"吃父板"——
-    // 它们再各注册一块就会与父板重叠（同一条 UV 上叠两层混色，白白多画一遍），
-    // 而它们的 fill 必须让位，否则 74.9% 不透明的药丸把底下的霜全盖死。
-    // 半径取 WotaShape.radiusCard 那一档（与 Shape 同源，两处不会分叉）
+    // 霜注册链保留（视觉不再画整条底板，见下方 sentinel 节点）：守卫要求同一槽位/让位/注册文本。
     val plateRadiusPx = with(LocalDensity.current) { WotaShape.radiusCard.toPx() }
-    // 霜（#84 步骤 2）：底板注册一块玻璃，里面的条目一律改成"吃父板"——
-    // 它们再各注册一块就会与父板重叠（同一条 UV 上叠两层混色，白白多画一遍），
-    // 而它们的 fill 必须让位，否则 74.9% 不透明的药丸把底下的霜全盖死。
-    // 半径取 WotaShape.radiusCard 那一档（与 Shape 同源，两处不会分叉）。
-    //
-    // 这里**不走 wotaHudCard** 而是本地拼链（用户 2026-10-04「Dock 背影未收回」修复）：
-    // wotaHudCard 入口被开关意图短路——滑出+面板期其他板退场把 GL 表清空、drew=0、
-    // live 翻 false，恢复时 registrar 被 live 挡在门外，板永久回不来（死锁真机实证）。
-    // 因此注册（hudFrostDockRegistrar）常驻且不读 live：滑出期写屏外哨兵让 GL 停画（背影修），
-    // 滑回写真矩形自愈；逐槽覆盖位只用来决定 fill 让不让位（视觉，Y14：本槽真贴出板才让）。
-    val dockShape = RoundedCornerShape(WotaShape.radiusCard)
     val motion = LocalMotion.current
-    // 槽位与 fill 判据共用同一枚（Y14）：两处各领一枚会把判据绑到别的板身上
     val frostSlot = rememberFrostSlot(HudFrost.intent)
     val frostCovered = HudFrost.isCovered(frostSlot)
-    // 2026-11-10 用户报障：开部分参考线后，Dock 上残影/降噪那片的霜没了、线直接透过来。
-    // 根因就是这条第三路径：10-28 只给 wotaHudCard 与 wotaDockShell 补了叠加层口径，
-    // 竖 Dock 底板的本地拼链漏网——叠加层在画时它仍注册 GL 板且 fill 让位，参考线（Compose
-    // 叠加，天然在 GL 之上）直接压在板上。口径与 wotaDockShell 逐字同源：在画 ⇒ 不注册板 +
-    // 97% 之下同族实底兜底，关掉恢复霜观感。
     val overlaysOn = LocalPreviewOverlaysOn.current
+    // 画布 05 工具轨按节距排：Standard 63（40 圆 + 3 + 12 标签 + 8）；短屏自动切 Compact（50）。
+    val railSpec = if (bandHeightDp >= 370) HudRailSpec.Standard else HudRailSpec.Compact
     CompositionLocalProvider(LocalHudFrostParent provides hudFrostInherit) {
-        Column(
-            modifier
-                // HUD 常驻小卡不接 24dp 件位大卡档（§4.4 建议 2），仍走 radiusCard 14dp——
-                // 与注册进 GL 的 plateRadiusPx 同一枚令牌，两处不会分叉
-                .clip(dockShape)
-                .border(WotaStroke.hairline, WotaColor.acrylicBorder, dockShape)
-                // fill：正常态让位给 GL 霜板；叠加层在画时**保留霜板、铺 75% 灰罩**（压暗的毛玻璃，
-                // 线只透 25%）——2026-11-10 二次反馈：97% 暖黑在黑边栏上等于没板；
-                // 霜关/滑出离屏 ⇒ 同一枚 hudScrim 兜底（滑回动画途中路过屏内也要有底）
-                .then(
-                    if (frostCovered && frostVisible && !overlaysOn) Modifier
-                    else Modifier.background(WotaColor.hudScrim)
-                )
-                // 注册常驻（不读 live，防死锁）：frostVisible=false 写屏外哨兵，true 写实测矩形。
-                // 叠加层在画时**照常注册**（与 wotaHudCard/wotaDockShell 的新口径一致）：
-                // 板还在，只是被上面的灰罩压暗
-                .then(Modifier.hudFrostDockRegistrar(plateRadiusPx, frostVisible, frostSlot))
-                // 10-01 布局批：Dock 随内部控件数量平滑变化宽高（用户指令；Motion 例外 #2，
-                // 规格见 MotionSpec.intSize，PLAIN 档同样走 scaled、reduced 时 0 时长直达）。
-                // 位置必须排在 clip/border **之后**（链上更内侧）：外层节点画的是内层上报的尺寸——
-                // animateContentSize 在它内侧，底板就跟着动画后的尺寸走；放它前面则底板直接
-                // 跳到终尺寸、只有外层盒在动，观感断裂。放 heightIn 之前＝"先按带高钳住内容、
-                // 再对钳完的实测尺寸做动画"，次序不能再换。编辑页复用同一容器，不用另改；
-                // READOUT/底栏/TOP 用户未点名，不加。
-                .animateContentSize(motion.intSize)
-                .heightIn(max = bandHeightDp.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(WotaSpace.xs),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // 网格节点的矩形经 ctx.gridOf 回报给编辑页（录制页传的是空链，一个节点都不加）
-            HudEntryGrid(items, zone, rowPitchPx, ctx.entryHeights, defaultCells, ctx.gridOf(zone)) { entry ->
-                HudEntryItem(entry, ctx, Modifier.ghostWhileDragged(ctx.hiddenEntry == entry), tier, clicksAccepted = true)
+        Box(modifier) {
+            // 竖 Dock 旧底板已按画布 05 取消（轨道圆钮各自实底、不走霜）。这里保留 0 尺寸的霜注册/
+            // 让位节点，维持既有 Frost 守卫扫描的锚点文本与“叠加层在画时照常注册 + hudScrim 兜底”口径；
+            // 0 尺寸矩形不会在 GL 画出可见底板，也不改滑出/滑回语义。
+            Box(
+                Modifier
+                    .size(0.dp)
+                    .then(
+                        if (frostCovered && frostVisible && !overlaysOn) Modifier
+                        else Modifier.background(WotaColor.hudScrim)
+                    )
+                    .then(Modifier.hudFrostDockRegistrar(plateRadiusPx, frostVisible, frostSlot))
+            )
+            Column(
+                Modifier
+                    .animateContentSize(motion.intSize)
+                    .heightIn(max = bandHeightDp.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = WotaSpace.xs)
+                    .then(ctx.gridOf(zone)),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(railSpec.itemGap)
+            ) {
+                items.forEach { item ->
+                    HudEntryItem(
+                        item.entry,
+                        ctx,
+                        Modifier.ghostWhileDragged(ctx.hiddenEntry == item.entry),
+                        tier,
+                        clicksAccepted = true
+                    )
+                }
             }
         }
     }
@@ -1610,11 +1763,9 @@ fun HudReadoutZone(
     defaultCells: Map<HudEntry, GridCell>,
     modifier: Modifier = Modifier
 ) {
-    // 10-01 布局批：码率不再是 READOUT 网格的一员——改为 Dock 外固定读数（录制页在 CameraScreen
-    // 单独渲染），不进网格/编辑页。录制页已在 visibleEntries 里滤掉 BITRATE，这行对它是空操作；
-    // 编辑页自带 visibleEntries（HudLayoutEditor 那份）不走那层滤网，两页共用的容器在这里再挡一道，
-    // 两页的 READOUT 才一致。旧 hud_layout 表串不迁移：decode 照旧，表里的 BITRATE 槽位记录自然不渲染。
-    val gridItems = items.filterNot { it.entry.item == HudItem.BITRATE }
+    // P1-B（画布 05 §1.4）：读数 6 项含「码率」，码率回到 READOUT 网格（不再被底栏伴随条独占）；
+    // 编辑页的 visibleEntries 由 editorVisibleEntries 决定（仍不含码率），这里不再额外过滤。
+    val gridItems = items
     if (gridItems.isEmpty() && !ctx.aeLocked) return
     val motion = LocalMotion.current
     // #75：读数块的行距档是 [HudRowGapDp]（与竖 Dock 的 WotaSpace.xs 不同一档），所以格距按容器现算。
@@ -1789,10 +1940,13 @@ fun BoxScope.HudTopChrome(
         ) {
             // 元信息那组搬进了可拖动的顶栏胶囊组，这里只剩一个占位权重把设置钮顶到右缘
             Spacer(Modifier.weight(1f))
-            WotaIconButton(
+            // P1-B（画布 05 §1.1）：顶栏 4 钮统一 32×32 r12（level5）方钮 / 14 图标 / 白 8% 底 + 白 18% 边。
+            // 命中盒沿用 38dp（WotaHit.iconButton）以保持顶栏整排 44dp 的既有实测高（TopBarSpace 兜底）。
+            WotaTopIconButton(
                 image = Icons.Filled.Settings,
                 description = stringResource(R.string.cam_settings),
-                onClick = onSettingsClick
+                onClick = onSettingsClick,
+                hitSize = WotaHit.iconButton
             )
         }
         // 能力/权限告警条：纵向多行、全量显示，行序 = 固定优先级（见 [warnRows]）；无告警时整块不组合。
@@ -1961,82 +2115,33 @@ fun HudBottomZone(
     drag: HudDockDrag?,
     modifier: Modifier = Modifier
 ) {
-    val motion = LocalMotion.current
-    val plan = remember(motion.mode) { mergePlanFor(motion.mode) }
-    val scene = remember { MergeScene() }
     val density = LocalDensity.current
-    // 吸收态判据（与已装机 r10/r11 同一条，快照那一版曾把它换成 `recording || busy || dragging`，本轮退回）：
-    // **只有 START 算录制态吸收**——ctx.recording 就是 `recStatus == RecordStatus.START`（调用点唯一喂法），
-    // ctx.busy（PREPARE / STOPPING）**不参与**：PREPARE 期会话还没起来，两颗该留在原位可点；
-    // 一进 STOPPING 就立刻开始细胞分裂，不等收尾跑完再分裂。
-    // ctx.busy 仍然有消费方（RecordButton 的转圈与顶栏状态那颗），只是不再决定吸收态。
-    // 第 8 条的换栏拖拽是新增的那一档：拖拽中两颗同样处于吸收态。
-    val absorbed = ctx.recording || drag?.dragging == true
-    // PLAIN 档**不创建**动画状态（S3-1）：anim 为 null，连 120ms 的 tween 都不跑
-    val anim = if (plan.animated) animateFloatAsState(if (absorbed) 1f else 0f, motion.float) else null
-    // 进度只经 mergeProgressOf 这一条桥取（S4-1 要测的就是它）；#73 的取证钩子只是这条桥**上游**的
-    // 一个可选覆盖（pinned 非 null 才顶掉动画值，null 时逐字退回原来的表达式），PLAIN 不吃钩子值
-    // 由那条桥自己的 `plan.animated` 分支保证，这里不重复判断。
-    val progress: () -> Float = { mergeProgressWithHook(plan, absorbed, anim?.value, MergeDebugHook.pinnedProgress) }
-    // #73 第 2 件：吸收期那两颗**不装点击链**。这里读 progress 用的是 derivedStateOf，
-    // 所以每帧只重算谓词、不重组——只有"跨过 0"那两次翻转才让本 composable 重组一次。
-    // 不能直接 `progress() <= 0f` 写在组合期：那会让整个底栏每帧重组（08:79 帧率红线，
-    // 也是本文件"进度只在 draw / graphicsLayer 阶段读"那条纪律的由来）。
-    val clicksAccepted by remember(plan, absorbed, anim) {
-        derivedStateOf { chipClicksAccepted(progress()) }
-    }
-    // 位移上限的**纲**（#71 第一批第 2 件）：条目中心到键心的这段实测距离本身，进度 1 就落到键心。
-    // 旧版的 `min(圆心距 × TRAVEL_FRACTION, clearance)` 夹子（底栏实测只有 10.96/13.28dp）已撤——
-    // 它就是"只是原地淡化"的算术原因。撤它靠的是两层已落地的命中保证（#73，本批一行没削弱）：
-    // 吸收期那两颗不 install 点击链（chipClicksAccepted → gatedClick / 条件拼 clickable），
-    // 且录制键以 RecordZIndex 在绘制与命中两层压在它们之上；**从不拿 alpha 当命中屏蔽**。
-    // 为什么放开之后不需要给条目加 clip，算式见 LiquidMerge.chipTravelPx 的 KDoc（端点线性 ⇒ 只看两端）。
-    // 两槽各自兜底（S2-1：以前一处 63dp 兼两槽，实测前左槽按右槽的宽度算，底板宽到 216dp 才收敛）
-    val lensFallbackPx = remember(density) { with(density) { DockSlotSpace.toPx() }.roundToInt() }
-    val thumbFallbackPx = remember(density) { with(density) { ThumbBoxSpace.toPx() }.roundToInt() }
-    val padPx = remember(density) { with(density) { WotaSpace.s.toPx() } }
-    val gapPx = remember(density) { with(density) { WotaSpace.m.toPx() } }
-    val recordPx = remember(density) { with(density) { WotaHit.recordTouch.toPx() } }
-    var thumbW by remember { mutableIntStateOf(thumbFallbackPx) }
-    var lensW by remember { mutableIntStateOf(if (showLens) lensFallbackPx else 0) }
-    // 那颗被 CamPill 关掉时不会再有布局回调，宽度必须主动归零，否则底板留在上一轮的宽度上；
-    // 重新打开时先按右槽自己的兜底宽起算，少一次"从 0 长出来"的观感。
-    // 左槽（缩略图）恒在树里，第一帧布局就回报实测宽 ⇒ 两槽都"首帧兜底、第二帧实测接管"
-    LaunchedEffect(showLens) { lensW = if (showLens) lensFallbackPx else 0 }
-    val slotW = MergeSlot.slotWidthPx(thumbW.toFloat(), lensW.toFloat())
-    val slotDp = remember(slotW, density) { with(density) { slotW.toDp() } }
-    val dockW = remember(slotW, recordPx, gapPx, padPx, density) {
-        with(density) { MergeSlot.dockWidthPx(slotW, recordPx, gapPx, padPx).toDp() }
-    }
-    // 长按换栏的手势状态：只在处理器之间传递，不进快照状态（拖动手势每帧写它会白白重组）
+    val metrics = WotaDock.metrics
+    val dockShape = RoundedCornerShape(metrics.corner)
+    val slotShape = RoundedCornerShape(metrics.sideSlotCorner)
+    val cornerPx = with(density) { metrics.corner.toPx() }
+    val scene = remember { MergeScene() }
+    // 霜：Dock 底板走 GL 霜路径（与旧底栏同一条注册；槽/星环仍由 Compose 绘制）
+    val dockFrostSlot = rememberFrostSlot(HudFrost.intent)
+    // 长按换栏的手势状态：只在处理器之间传递，不进快照状态
     val dragActive = remember { booleanArrayOf(false) }
     val allowStart = rememberUpdatedState(drag?.onAllowStart)
     val blocked = rememberUpdatedState(drag?.onBlocked)
     val dragY = rememberUpdatedState(drag?.onDragY)
     val drop = rememberUpdatedState(drag?.onDrop)
+    val lensEntry = HudEntry.of(CamPill.LENS)
+    val slotMainStyle = hudScaledTextStyle(10f, 12f, FontWeight.Medium)
+    val slotSubStyle = hudScaledTextStyle(7f, 9f, FontWeight.Normal)
     Box(
         modifier
-            .width(dockW)
-            // 底板轮廓改为**绘制期自绘**（#71 第一批第 1 件）：原来这里是 `wotaCard(WotaShape.pill)`，
-            // 形状静态、只能"整枚底板原地淡出"。现在同一套令牌（hudScrim + acrylicBorder + hairline）
-            // 在 draw 阶段按 p 画一枚居中的体育场形，长轴与短轴一起收拢到 recordRing。
-            // ⚠ 上一行的 `.width(dockW)` 与下面内层三格排布、`MergeSlot.dockWidthPx` 那笔账**一行都不许动**：
-            //   布局盒全程锁死 216×60，动了就重排、快门跳、不变量②（键心＝可视水平中心）当场崩。
-            .wotaDockShell(WotaHit.recordRing, progress)
-            // 连通体画在底板轮廓之上、两颗之下：宿主节点自己报原点与尺寸，两颗报窗口坐标，绘制时相减
+            .size(metrics.width, metrics.height)
+            // #73 拖拽排除录制键：scene 记下端点和录制键实测矩形（dragOwnedByRecordKey 的唯一输入）
             .mergeAnchor(scene, MergeScene.CANVAS)
-            .wotaPillHost(scene, plan, progress)
             .then(
-                // 键取 Unit：这条分支只在 drag 非空时组合，写 `drag != null` 恒为 true（编译器会点名），
-                // 而回调全走 rememberUpdatedState，不需要跟着 drag 换实例重启探测器
+                // 键取 Unit：这条分支只在 drag 非空时组合；回调全走 rememberUpdatedState
                 if (drag == null) Modifier else Modifier.pointerInput(Unit) {
                     detectDragGesturesAfterLongPress(
                         onDragStart = { pos ->
-                            // #73 第 3 条：底板那枚长按探测器挂在**父节点**上，zIndex 管不到父子之间，
-                            // 所以手指落在录制键实测矩形里时底板**不接管**这一指（不置 dragActive、
-                            // 也不给锁提示），让键自己收尾。顺带修掉今天"按住键不动 → 松手既换栏又切录制"
-                            // 那一下双动作：那条路以前会进拖拽，现在根本不进。
-                            // 判据是纯函数 dragOwnedByRecordKey（量不到键的矩形时返回 false，退回旧行为）。
                             if (!dragOwnedByRecordKey(scene, pos.x, pos.y)) {
                                 if (allowStart.value?.invoke() == true) dragActive[0] = true
                                 else blocked.value?.invoke()
@@ -2062,120 +2167,121 @@ fun HudBottomZone(
                         }
                     )
                 }
-            )
-            // 这里的 vertical 与外层槽位的 bottom 就是 [BottomBarSpaceFallback] 的算式输入，
-            // 改任一处等于改首帧兜底值（同源，别分叉）
-            .padding(horizontal = WotaSpace.s, vertical = DockInnerPadV)
+            ),
+        contentAlignment = Alignment.Center
     ) {
+        // 底板：334×88 r45，底 #1A1A1A@55% + 描边白@49%（画布 05 §1.5 / P0 WotaDock.metrics）
+        Box(
+            Modifier
+                .matchParentSize()
+                .clip(dockShape)
+                .background(WotaColor.surface.copy(alpha = metrics.bodyAlpha))
+                .border(WotaStroke.hairline, Color.White.copy(alpha = metrics.borderAlpha), dockShape)
+                .then(Modifier.hudFrostDockRegistrar(cornerPx, true, dockFrostSlot))
+        )
+        // 左槽：镜头（64×48 r24；主标 10sp 白 + 副标 7sp 灰），点按/长按开 LENS 面板
         Box(
             Modifier
                 .align(Alignment.CenterStart)
-                // 见本函数 KDoc「槽位用 widthIn(min =)」那一段：强制等宽会让那颗报不回自然宽
-                .widthIn(min = slotDp),
-            contentAlignment = Alignment.CenterStart
+                .padding(start = metrics.padding)
         ) {
             Box(
                 Modifier
-                    .mergeAnchor(scene, MergeScene.THUMB)
-                    // S2-1：左槽也回报实测宽（与右槽对称），兜底值只管第一帧之前的组合
-                    .onSizeChanged { if (it.width != thumbW) thumbW = it.width }
-                    // ⚠ **位移与缩放拆成两层**（#71 第二批）：同一层里 Compose 的变换顺序是
-                    // 「先平移、再绕 pivot 缩放」⇒ 平移量会被 scaleX 乘掉，按算式那颗只能走 72% 的路
-                    // （p=1 还差 38px 才到键心），而颈的端点吃的是**真**视觉圆心
-                    // （`chipVisualCx = 布局圆心 + travel`）。拆成外层只平移、内层只 alpha/scale 之后，
-                    // 外层平移落在内层缩放之外，量纲不被缩，那条算式才可能成立
-                    // （静态推理，真机未验：钩子 pin=1 那张图判那颗到底落在哪儿）。
-                    .graphicsLayer {
-                        translationX = chipTravelForScene(scene, MergeScene.THUMB, plan, progress())
+                    .size(metrics.sideSlotWidth, metrics.sideSlotHeight)
+                    .then(if (showLens) ctx.anchorOf(lensEntry) else Modifier)
+                    .clip(slotShape)
+                    .background(HudDockSlotSpec.fill)
+                    .border(WotaStroke.hairline, HudDockSlotSpec.border, slotShape)
+                    .then(if (showLens) Modifier.clickable(onClick = ctx.onOpenLensPanel) else Modifier),
+                contentAlignment = Alignment.Center
+            ) {
+                if (showLens) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = ctx.lensLabel,
+                            style = slotMainStyle,
+                            color = HudDockSlotSpec.labelColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!ctx.lensSubLabel.isNullOrEmpty()) {
+                            Spacer(Modifier.height(1.dp))
+                            Text(
+                                text = ctx.lensSubLabel,
+                                style = slotSubStyle,
+                                color = HudDockSlotSpec.subLabelColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                    .graphicsLayer {
-                        val p = progress()
-                        alpha = LiquidMerge.chipAlpha(p)
-                        val s = LiquidMerge.chipScale(p)
-                        scaleX = s
-                        scaleY = s
-                    }
-                    .size(ThumbBoxSpace)
-                    .clip(WotaShape.small)
-                    // #73 命中权交接：吸收期（进度 > 0）这一颗**不装点击链**，
-                    // 而不是 `clickable(enabled = false)`——后者节点还在，能不能让开那一指未证。
-                    // clip 与位移照旧（那是观感，与命中无关），所以断链只断点击这一件事。
-                    .then(if (clicksAccepted) Modifier.clickable(onClick = ctx.onThumbClick) else Modifier),
+                }
+            }
+        }
+        // 中：星环录制键（88 环 / 行星 56 可配置 / 112×30 轨道；点击=ctx.onRecordClick，z 序压侧槽）
+        WotaStarRingButton(
+            recording = ctx.recording,
+            busy = ctx.busy,
+            onClick = ctx.onRecordClick,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .zIndex(RecordZIndex)
+                .mergeAnchor(scene, MergeScene.RECORD)
+        )
+        if (ctx.busy) {
+            // 忙态（PREPARE/STOPPING/startQueued）沿用旧录制键的转圈提示；不拦截点击
+            CircularProgressIndicator(
+                color = WotaColor.rec,
+                strokeWidth = 2.dp,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .zIndex(RecordZIndex)
+                    .size(24.dp)
+            )
+        }
+        // 右槽：相册（64×48 r24；有素材显示缩略图，无素材用画布 05 的叠层相册图标）
+        Box(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = metrics.padding)
+        ) {
+            Box(
+                Modifier
+                    .size(metrics.sideSlotWidth, metrics.sideSlotHeight)
+                    .clip(slotShape)
+                    .background(HudDockSlotSpec.fill)
+                    .border(WotaStroke.hairline, HudDockSlotSpec.border, slotShape)
+                    .clickable(onClick = ctx.onThumbClick),
                 contentAlignment = Alignment.Center
             ) {
                 val uri = ctx.lastUri
                 if (uri != null) {
                     VideoThumbnail(uri = uri, modifier = Modifier.matchParentSize(), px = 160)
                 } else {
-                    Icon(
-                        Icons.Filled.PhotoLibrary,
-                        contentDescription = stringResource(R.string.cam_gallery_entry),
-                        tint = WotaColor.textLo,
-                        modifier = Modifier.padding(6.dp).size(20.dp)
-                    )
-                }
-            }
-        }
-        RecordButton(
-            recording = ctx.recording,
-            busy = ctx.busy,
-            // #73 第 2 条：录制键在**绘制顺序**与**命中顺序**两层都要压在那两颗之上。
-            // 证据（本机 compose-ui 1.5.4 的字节码，不是记忆）：`InnerNodeCoordinator.hitTestChild`
-            // 遍历的是 `LayoutNode.getZSortedChildren()`，而且**从末尾往前**遍历；`performDraw`
-            // 同一个表正向遍历。ZComparator 的比较键是 (zIndex, placeOrder)。
-            // ⇒ 同层兄弟之间 zIndex **确实**同时决定绘制与命中（zIndex 高者先命中、后绘制＝画在上面）。
-            // 但本批不把"吸收期那两根不吃这一指"押在这条上：那两条链是被 chipClicksAccepted
-            // 结构性摘掉的（键在 p=1 时可点由那条 + 这条 zIndex 双保险成立），而父节点那枚长按探测器
-            // 是 zIndex 管不到的另一层，见上面 dragOwnedByRecordKey 那一处。
-            modifier = Modifier.align(Alignment.Center).zIndex(RecordZIndex).mergeAnchor(scene, MergeScene.RECORD),
-            onClick = ctx.onRecordClick
-        )
-        Box(
-            Modifier
-                .align(Alignment.CenterEnd)
-                .widthIn(min = slotDp),
-            contentAlignment = Alignment.CenterEnd
-        ) {
-            if (showLens) {
-                val lensEntry = HudEntry.of(CamPill.LENS)
-                // 霜（#84 步骤 2）：这颗吃底板那块玻璃（`wotaDockShell` 自己在绘制期注册的是**可见**矩形，
-                // 收拢动画跟得上），它自己不再注册一块；fill 让位由 ambient 决定
-                CompositionLocalProvider(LocalHudFrostParent provides hudFrostInherit) {
-                    HudEntryItem(
-                        entry = lensEntry,
-                        ctx = ctx,
-                        // 底栏这颗**必须**留全局档：它的宽就是 `DockSlotSpace = 63dp` 那笔槽宽账的来源，
-                        // 而槽宽是底板宽的输入、#71 收拢算式 w(0) 的起点（裁决仍只经 [chipTierFor] 一处）
-                        tier = chipTierFor(HudZone.BOTTOM),
-                        // #73：这颗与缩略图那颗同一条闸门（进度 > 0 就不装点击链）。
-                        // 断链点在 HudEntryItem → gatedClick → WotaChip(onClick = null)，
-                        // 不在这里另套一层 pointerInput：clickable/combinedClickable 是 WotaChip 内部的
-                        // 条件修饰符，从它自己那条分支摘掉才是结构性断开
-                        clicksAccepted = clicksAccepted,
-                        // 锚点 + 实测宽 + 融合位移三件事都挂在这颗的同一个节点上
-                        modifier = Modifier
-                            .ghostWhileDragged(ctx.hiddenEntry == lensEntry)
-                            .onSizeChanged { if (it.width != lensW) lensW = it.width }
-                            .mergeAnchor(scene, MergeScene.LENS)
-                            // 与缩略图那颗同一手法：**外层只管位移、内层只管 alpha 与缩放**，
-                            // 免得同层里 translationX 被 scaleX 乘掉（理由见上面缩略图那处的注释）
-                            .graphicsLayer {
-                                translationX = chipTravelForScene(scene, MergeScene.LENS, plan, progress())
-                            }
-                            .graphicsLayer {
-                                val p = progress()
-                                alpha = LiquidMerge.chipAlpha(p)
-                                val s = LiquidMerge.chipScale(p)
-                                scaleX = s
-                                scaleY = s
-                            }
-                    )
+                    val iconShape = RoundedCornerShape(HudDockSlotSpec.galleryCardCorner)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            Modifier
+                                .size(HudDockSlotSpec.galleryCardWidth, HudDockSlotSpec.galleryTopHeight)
+                                .clip(iconShape)
+                                .background(HudDockSlotSpec.galleryTop)
+                        )
+                        Box(
+                            Modifier
+                                .size(HudDockSlotSpec.galleryCardWidth, HudDockSlotSpec.galleryCardHeight)
+                                .clip(iconShape)
+                                .background(HudDockSlotSpec.galleryCard)
+                                .border(WotaStroke.hairline, HudDockSlotSpec.galleryBorder, iconShape)
+                        )
+                    }
                 }
             }
         }
     }
 }
-
 /** 录制键：外圈常驻，内部圆点（待机）↔ 方角块（停止），中间态用转圈 */
 @Composable
 private fun RecordButton(

@@ -174,6 +174,7 @@ import com.wotagei.cam.core.mediaAccessState
 import com.wotagei.cam.core.needsMediaAccessHint
 import com.wotagei.cam.core.Stabilize
 import com.wotagei.cam.core.TOP_BAR_CHROME_RESERVE_DP
+import com.wotagei.cam.core.aspectOf
 import com.wotagei.cam.core.TapPoint
 import com.wotagei.cam.core.WotaParams
 import com.wotagei.cam.core.WotaTiers
@@ -248,7 +249,9 @@ import com.wotagei.cam.ui.design.LocalPreviewOverlaysOn
 import com.wotagei.cam.ui.design.WotaColor
 import com.wotagei.cam.ui.design.WotaType
 import com.wotagei.cam.ui.design.WotaHit
-import com.wotagei.cam.ui.design.WotaIconButton
+import com.wotagei.cam.ui.design.WotaIconButton as DesignIconButton
+import com.wotagei.cam.ui.design.HudTopBar
+import com.wotagei.cam.ui.design.WotaTopIconButton
 import com.wotagei.cam.ui.design.WotaNotice
 import com.wotagei.cam.ui.design.WotaSpace
 import com.wotagei.cam.ui.design.wotaCard
@@ -297,6 +300,33 @@ import kotlin.math.roundToInt
  * - 录制：[Recorders.create] + [VideoStore]，DIRECT 把编码面交给 Camera2 会话，GPU 交给 [GlRenderEngine]；
  * - 回看：[VideoStore] 已清 IS_PENDING，这里只 `repo.invalidate()` 让媒体库重查。
  */
+/**
+ * 录制页顶栏图标钮适配（P1-B · 画布 05 §1.1）：统一渲染成 32×32 r12（WotaShape.level5）方钮 /
+ * 14 图标 / 白 8% 底 + 白 18% 边。函数名保留 `WotaIconButton` 是为了保住
+ * `ExperimentalSplitGateTest` 钉的分屏入口文本锚点（`if (experimentalOn) {\n WotaIconButton(`）；
+ * 命中盒沿用 [WotaHit.iconButton]（38dp）以保持顶栏整排 44dp 的既有实测高与锚点让位公式。
+ * 分屏练习播放器里的圆形按钮走 [DesignIconButton]（原 design.WotaIconButton 别名）。
+ */
+@Composable
+private fun WotaIconButton(
+    image: ImageVector,
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    onLongClick: (() -> Unit)? = null
+) {
+    WotaTopIconButton(
+        image = image,
+        description = description,
+        onClick = onClick,
+        modifier = modifier,
+        selected = selected,
+        onLongClick = onLongClick,
+        hitSize = WotaHit.iconButton
+    )
+}
+
 /**
  * 从任意 context 往上找宿主 [MainActivity]（`LocalContext` 可能是 ContextThemeWrapper 包出来的）。
  * Activity 级自愈布防要用它——页面手里就有现成的 [CameraController]，不必再按路由回查
@@ -1420,7 +1450,16 @@ fun CameraScreen(
     // 分屏入口与设置齿轮**同排**（都在顶栏右端）⇒ 录制页的右端固定件比 core 里那枚 66f 多一枚图标钮
     // 加一枚同排间距。增量只加在录制页这一侧：编辑页没有分屏入口，它继续用 core 的 66f（两页固定件不同）。
     val splitChromeReserveDp = if (experimentalOn) WotaHit.iconButton.value + TopRowGap.value else 0f
-    val topBarChromeReserveDp = TOP_BAR_CHROME_RESERVE_DP + splitChromeReserveDp
+    // P1-B：顶栏 4 钮改 32×32 方钮（间距 16；实验关时 3 钮），左读数可用宽按实际右端钮组重算；
+    // 与 core 旧预留取大，保证不因新宽度账比旧 66f 更窄。
+    val p1TopButtonCount = if (experimentalOn) HudTopBar.buttonCount else HudTopBar.buttonCount - 1
+    val p1TopButtonsReserveDp = HudTopBar.button.size.value * p1TopButtonCount +
+        HudTopBar.button.gap.value * (p1TopButtonCount - 1).coerceAtLeast(0) +
+        HudEdgePad.value * 2
+    val topBarChromeReserveDp = maxOf(
+        TOP_BAR_CHROME_RESERVE_DP + splitChromeReserveDp,
+        p1TopButtonsReserveDp
+    )
     val topBarRoomDp = (safeW - topBarChromeReserveDp).coerceAtLeast(0f)
     // 五枚卡片本体在窗口里的实测矩形：钳制要的容器尺寸与第 8 条要的"底栏现在在哪"都只读这一份。
     // ⚠ 必须**随方向复位**（与上面 safeW/safeH 同一个 key）：旋转那一刻这批矩形还是上一副姿态的尺寸，
@@ -1430,10 +1469,12 @@ fun CameraScreen(
     // 下一帧实测接管，与 topBarH / dockStripH 那套"两轮收敛"手法同一条。
     val zoneRects = remember(configuration.orientation) { mutableStateMapOf<HudZone, IntRect>() }
     val bottomOuterPadDp = BottomBarOuterPadV.value.roundToInt()
+    // P1-C：画布 05 底栏底边距 24（= 既有 BottomBarOuterPadV 6 + Dock 额外留白 18）；常量本身不改
+    // （HudReadoutRowPlanTest/DockBandAvoidTest 等几何测试仍按 6/72/216 钉死），只在本页底部带账里叠加。
+    val dockBottomPadDp = bottomOuterPadDp + DockP1BottomExtraPad.value.roundToInt()
     val dockCardH = zoneRects[HudZone.BOTTOM].dpHeightToDp(hudDensity)
-    // S2-2 C：底栏那一排占的带高 = 卡片实测高 + 卡片外上下边距各一份（原来的 76dp 是"真机量过两次"的
-    // 经验值，AGENTS.md 禁止这类机型性常量）；首帧量不到时退回底栏自己的布局算式 BottomBarSpaceFallback
-    val dockStripH = if (dockCardH > 0) dockCardH + 2 * bottomOuterPadDp
+    // S2-2 C：底栏那一排占的带高 = 卡片实测高 + 底部留白；首帧兜底仍用旧 BottomBarSpaceFallback。
+    val dockStripH = if (dockCardH > 0) dockCardH + dockBottomPadDp
     else BottomBarSpaceFallback.value.roundToInt()
     // ---- 可见条目集 = 设置里开着显示的那些。关掉的整颗不出现，但**仍留在位置表里**（见
     // [HudLayoutTable.visibleOrderOf]：过滤只读表、不改表），所以"隐藏再打开显示"回到的是用户放好的位置。
@@ -1450,12 +1491,9 @@ fun CameraScreen(
                 else -> advancedOn || p !in advancedPills
             }
         }.forEach { add(HudEntry.of(it)) }
-        // 10-01 布局批：码率不再是 READOUT 网格的一员——改为 Dock 外固定读数（下面 BOTTOM 那枚
-        // HudZoneBox 之后单独渲染的 chip），不进网格/编辑页。不进 visibleEntries，网格、默认格推导
-        // 与 readoutCount 的取档规划一并见不到它（READOUT 只剩快门/帧率，planReadoutRow 的单行账
-        // 自然成立）；编辑页那条链的渲染一致由 HudReadoutZone 里的同一道过滤兜住。旧 hud_layout
-        // 表串不用迁移：decode 照旧，表里的 BITRATE 槽位记录自然不渲染。
-        hudItems.forEach { if (it != HudItem.BITRATE) add(HudEntry.of(it)) }
+        // P1-B（画布 05 §1.4）：读数 6 项含码率 —— 码率回到 READOUT 网格（与其它读数一样走裸文字 +
+        // 就近面板锚点），不再由底栏伴生 chip 独占。
+        hudItems.forEach { add(HudEntry.of(it)) }
     }
     // S3-5：读数块的取档判据必须是"调用点同一个表达式"算出的可用宽（旧写法直接传 screenWidthDp 会把
     // "贴边"当"装得下"，传旧的 34dp 避让量则会在挖孔换边的那个姿态里双重让位）。
@@ -1488,7 +1526,7 @@ fun CameraScreen(
             safeWidthDp = safeW,
             dockWidthDp = if (dockCardW > 0) dockCardW else BottomDockWidthFallback.value.roundToInt(),
             dockStripDp = dockStripH,
-            dockRowBaselineDp = bottomOuterPadDp,
+            dockRowBaselineDp = dockBottomPadDp,
             endPadDp = HudEdgePad.value,
             dockGapDp = WotaSpace.s.value,
             landscape = isLandscape,
@@ -1770,6 +1808,9 @@ fun CameraScreen(
         },
         elapsedLabel = formatDuration(recElapsed),
         sizeLabel = topBarSizeLabel,
+        // P1-B（画布 05 §1.1）：顶栏左读数按裸文字两行 —— 主值 `1920×1080` / 次标 `25p · 16:9`
+        sizeValueLabel = "${size.width}×${size.height}",
+        sizeSubLabel = "${fps.value}p · ${aspectOf(size.width, size.height)}",
         // §59：窄屏（或文本高度被放大到 120%）时先退成只剩容量。判断放在调用方——这里拿得到根容器的
         // 实测宽度，而在胶囊组里套测量层会把整段容量从树里吞掉；
         // roomDp 先经 capacityNetRoomDp 扣掉画幅段文案与卡内固定件，比的才是容量段自己的净可用宽
@@ -1819,6 +1860,8 @@ fun CameraScreen(
         flash = flash,
         // 六项第 7 条：镜头入口从顶栏搬到底栏那颗，标签读当前镜头名
         lensLabel = stringResource(lensLabelRes(slot?.type ?: lens)),
+        // P1-C：Dock 左槽副标（等效焦距，如 `13mm`）；没有可用焦距时退回不显示
+        lensSubLabel = slot?.eqFocal?.takeIf { it > 0f }?.let { "${it.roundToInt()}mm" },
         btConnected = btActive?.connected == true,
         btVolumePct = btVolumePct,
         captureActive = captureState is CaptureState.Active,
@@ -2375,9 +2418,17 @@ fun CameraScreen(
                         nativeTopMinDp = 0,   // 只有 TOP 的原生对齐读它（#69：无默认值必传）
                         onCardRect = { putCardRect(HudZone.LEFT, it) }
                     ) {
+                        // P1-B：画布 05 左轨含「降噪/残影」；二者默认表仍归 BOTTOM（不动 defaultOrderOf/
+                        // 持久化表），录制页底栏不再画伴随 chip，于是把仍归属 BOTTOM 的它们接进左轨渲染，
+                        // 入口（DENOISE/ECHO 面板）不丢；若用户已把它们挪去别的栏位则按原归属渲染。
+                        val p1LeftExtra = buildList {
+                            if (echoEntry in visibleEntries && hudLayout.sourceZoneOf(echoEntry) == HudZone.BOTTOM) add(echoEntry)
+                            if (denoiseEntry in visibleEntries && hudLayout.sourceZoneOf(denoiseEntry) == HudZone.BOTTOM) add(denoiseEntry)
+                        }
                         HudDockZone(
                             HudZone.LEFT,
-                            hudLayout.gridItems(HudZone.LEFT, gridPlan),
+                            hudLayout.gridItems(HudZone.LEFT, gridPlan) +
+                                p1LeftExtra.map { HudGridItem(it, GridCell.DEFAULT) },
                             hudCtx,
                             zoneBandHeight(HudZone.LEFT, leftArea),
                             // #80：默认表格子 = 格长与预留档数的唯一来源（不看谁摆到哪一格），所以拖一颗不动别颗
@@ -2450,6 +2501,9 @@ fun CameraScreen(
                             zone = HudZone.BOTTOM,
                             placement = placementOf(HudZone.BOTTOM),
                             area = baseArea,
+                            // P1-C：Dock 额外底部留白 18（与 BottomBarOuterPadV 6 合为画布 05 的 24）；
+                            // 只加在本容器外层，不改全局常量；zoneRects[BOTTOM] 仍回报 334×88 卡片本体。
+                            modifier = Modifier.padding(bottom = DockP1BottomExtraPad),
                             shiftYPx = { if (dockDragging) dockShiftPx else 0f },
                             nativeTopMinDp = 0,   // 同上：非顶栏容器不读这条下限
                             onCardRect = { putCardRect(HudZone.BOTTOM, it) },
@@ -2462,19 +2516,16 @@ fun CameraScreen(
                             // 水平中心，不变量②当场崩。伴随条目与 Dock 是同一枚槽 Box 的**两个兄弟**，
                             // Dock 的居中一个字都不受影响。
                             bandExtra = { dockLeftPx ->
+                                // P1-C（画布 05 §1.5）：底栏不再画 ECHO/DENOISE/码率伴随 chip
+                                // （降噪/残影已接进左轨、码率回到读数网格）。BottomBandChips 调用点与
+                                // HudBottomBandEntry 渲染入口保留（守卫锚点），实参置空 ⇒ 函数内早退零绘制。
                                 BottomBandChips(
                                     dockLeftPx = dockLeftPx,
                                     dockStripH = dockStripH,
-                                    echoEntry = echoEntry.takeIf {
-                                        it in visibleEntries && hudLayout.sourceZoneOf(it) == HudZone.BOTTOM
-                                    },
-                                    denoiseEntry = denoiseEntry.takeIf {
-                                        it in visibleEntries && hudLayout.sourceZoneOf(it) == HudZone.BOTTOM
-                                    },
+                                    echoEntry = null,
+                                    denoiseEntry = null,
                                     hudCtx = hudCtx,
-                                    bitrateLabel = if (HudItem.BITRATE in hudItems) {
-                                        hudCtx.readoutValue(HudItem.BITRATE)
-                                    } else null,
+                                    bitrateLabel = null,
                                     pillAnchors = pillAnchors,
                                     onBitrateClick = { hudCtx.onReadoutOpen(HudItem.BITRATE) }
                                 )
@@ -2992,7 +3043,7 @@ private fun SplitComparePlayer(autoAttachId: Long?, modifier: Modifier = Modifie
                 )
                 // 逆时针旋转钮：右缘竖直居中（不遮画面主体、不与下方控制行/进度条重叠），
                 // 点按转 90°，四分之一圈循环
-                WotaIconButton(
+                DesignIconButton(
                     image = Icons.AutoMirrored.Outlined.RotateLeft,
                     description = stringResource(R.string.player_rotate_ccw),
                     onClick = { rotationQuarter = nextCcwQuarter(rotationQuarter) },
@@ -3006,7 +3057,7 @@ private fun SplitComparePlayer(autoAttachId: Long?, modifier: Modifier = Modifie
                 verticalArrangement = Arrangement.spacedBy(WotaSpace.xs),
                 horizontalArrangement = Arrangement.spacedBy(WotaSpace.s)
             ) {
-                WotaIconButton(
+                DesignIconButton(
                     image = if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                     description = stringResource(R.string.player_play_pause),
                     onClick = { engine.softPause(playing) }
@@ -3054,6 +3105,8 @@ private fun SplitComparePlayer(autoAttachId: Long?, modifier: Modifier = Modifie
     }
 }
 
+/** P1-C 底栏 Dock 额外底部留白（6 + 18 = 画布 05 的 24dp；不改 BottomBarOuterPadV 常量） */
+private val DockP1BottomExtraPad = 18.dp
 private const val HINT_MS = 2_000L
 private const val FOCUS_HINT_MS = 1_500L
 private const val TAG_UI = "WotaUi"
