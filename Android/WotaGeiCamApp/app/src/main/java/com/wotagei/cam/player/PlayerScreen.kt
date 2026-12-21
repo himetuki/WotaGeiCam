@@ -152,8 +152,10 @@ import com.wotagei.cam.core.WotaParams
 import com.wotagei.cam.core.WotaTiers
 import com.wotagei.cam.media.MediaOps
 import com.wotagei.cam.media.MediaTagDialog
+import com.wotagei.cam.media.PurgeDialog
 import com.wotagei.cam.media.VideoClip
 import com.wotagei.cam.media.formatDuration
+import com.wotagei.cam.media.formatSize
 import com.wotagei.cam.media.rememberMediaOps
 import com.wotagei.cam.media.rememberMediaRepo
 import com.wotagei.cam.record.ArcMergeMode
@@ -294,7 +296,7 @@ private val PlayerCardDetailStyle = TextStyle(fontSize = 9.sp, lineHeight = 13.s
 private val PlayerZoomBadgeStyle = MonoStyle.copy(fontSize = 9.sp, lineHeight = 12.sp)
 
 // ---- 画布 28/29/30/31/66/67/72–75 播放侧弹窗公共视觉（2026-12-21 P2；只换壳/行/分段/按钮呈现） ----
-private val PlayerPopupTitleStyle = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+private val PlayerPopupTitleStyle = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
 private val PlayerPopupBodyStyle = TextStyle(fontSize = 10.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.Normal)
 private val PlayerPopupLabelStyle = TextStyle(fontSize = 9.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium)
 private val PlayerPopupNoteStyle = TextStyle(fontSize = 9.sp, lineHeight = 13.sp, fontWeight = FontWeight.Normal)
@@ -1350,9 +1352,9 @@ fun PlayerScreen(
                     color = WotaColor.textHi,
                     maxLines = 1,
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
+                        .align(Alignment.TopEnd)
                         .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
-                        .padding(top = 60.dp)
+                        .padding(top = 60.dp, end = 16.dp)
                         .wotaGlass(tier = WotaGlass.thin, shape = RoundedCornerShape(WotaShape.level4))
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 )
@@ -1362,26 +1364,20 @@ fun PlayerScreen(
     if (tagDialog) MediaTagDialog(clip = clip, ops = ops, onDismiss = { tagDialog = false })
 
     if (purgeDialog) {
-        AlertDialog(
-            onDismissRequest = { purgeDialog = false },
-            title = { Text(stringResource(R.string.gallery_purge_title)) },
-            text = { Text(stringResource(R.string.gallery_purge_body)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    purgeDialog = false
-                    // 时序定版（删文件 → 250ms → pop → 900ms → 刷列表）在 MediaActions.finishDelete 内。
-                    // 「刷列表」= releaseListRefresh() 里的 invalidate，所以这里不必再传 refresh
-                    // （媒体库内两处批量删除传的 refresh = repo.invalidate()，与开闸那一下重复，
-                    // 属双保险，不是这条链成立的必要条件）。
-                    // 也**别**把 ops.deleteForever 挪到本屏的 scope 之外照旧想、或把收尾改回可取消：
-                    // onBack 一出栈，本屏 rememberCoroutineScope 连同收尾的 delay 一起被取消，
-                    // 少了 runDeleteFinish 里的 NonCancellable，MediaRepo 的刷新闸门就永久停在 true ——
-                    // 2026-10-02 真机两轮复现的「删完返回媒体库全页签空列表、只能杀进程恢复」就是这个。
-                    ops.deleteForever(listOf(clip), pop = onBack)
-                }) { Text(stringResource(R.string.ok), color = WotaRec) }
+        // 画布 09/10：与相册共用同一枚玻璃彻底删除确认框（r32/品牌主按钮/不可恢复徽标），
+        // 不再落回原生 Material3 AlertDialog；删除时序（pop+NonCancellable 收尾）原样保留。
+        PurgeDialog(
+            title = stringResource(R.string.gallery_purge_title),
+            fileName = clip.name,
+            fileSize = formatSize(clip.sizeBytes),
+            onDismiss = { purgeDialog = false },
+            onConfirm = {
+                purgeDialog = false
+                // 时序定版（删文件 → 250ms → pop → 900ms → 刷列表）在 MediaActions.finishDelete 内。
+                // onBack 一出栈，本屏 rememberCoroutineScope 连同收尾的 delay 一起被取消；
+                // MediaActions 内 NonCancellable 保证最终刷新闸门仍会释放。
+                ops.deleteForever(listOf(clip), pop = onBack)
             },
-            dismissButton = { TextButton(onClick = { purgeDialog = false }) { Text(stringResource(R.string.cancel)) } },
-            containerColor = WotaSurface
         )
     }
 }
@@ -1928,7 +1924,10 @@ private fun PlayerStateCard(
 ) {
     val shape = RoundedCornerShape(WotaShape.level6)
     Column(
-        modifier = modifier
+        modifier = Modifier
+            // 画布 18 状态卡最大 516dp；宽屏居中收口，不再被 fillMaxWidth 拉满整屏
+            .widthIn(max = 516.dp)
+            .then(modifier)
             .wotaGlass(
                 tier = tier,
                 shape = shape,
@@ -2087,7 +2086,10 @@ private fun ArcRepairProgressCard(
         deadband
     )
     Column(
-        modifier = Modifier.fillMaxWidth().pointerInput(Unit) {},
+        modifier = Modifier
+            .widthIn(max = 516.dp)
+            .fillMaxWidth()
+            .pointerInput(Unit) {},
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         WotaBanner(

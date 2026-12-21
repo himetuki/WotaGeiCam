@@ -2061,7 +2061,7 @@ private fun GalleryDialogActions(
  * 只把 [confirmColor] 默认值或调用处改成 `WotaColor.warning`（tmp/p1-gallery-spec.md §6-4）。
  */
 @Composable
-private fun PurgeDialog(
+internal fun PurgeDialog(
     title: String,
     fileName: String?,
     fileSize: String?,
