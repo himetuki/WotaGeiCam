@@ -31,7 +31,8 @@ object MarkerLines {
      * 用户点浮层里的 + 从 1 条开始加。
      */
     const val DEFAULT_COUNT = 0
-    const val DEFAULT_SPREAD = 0.60f
+    /** 画布 27（2026-12-21）：默认组宽 0.45（旧 0.60），仍在合法域 0.15..1.00 内 */
+    const val DEFAULT_SPREAD = 0.45f
 
     fun clampCount(v: Int): Int = v.coerceIn(MIN_COUNT, MAX_COUNT)
 
@@ -54,14 +55,16 @@ object MarkerLines {
 /**
  * 站位线色板：[argb] 供 Compose `Color(long)` 直接构造；[labelRes] 供选色弹窗的无障碍文案。
  * 透明度由渲染层统一施加（预览叠加 0.55），色板只定义色相。
+ * 六色按画布 27（2026-12-21）：黄 #FFD54A / 青 #4ADEDE / 品红 #FF5AC8 / 绿 #64BB5C（confirm）/
+ * 白 #FFFFFF / 橙 #ED6F21（alert）。
  */
 enum class MarkerLineColor(val labelRes: Int, val argb: Long) {
-    YELLOW(com.wotagei.cam.R.string.marker_color_yellow, 0xFFE6C700L),
-    CYAN(com.wotagei.cam.R.string.marker_color_cyan, 0xFF35D6E0L),
-    MAGENTA(com.wotagei.cam.R.string.marker_color_magenta, 0xFFE64AC8L),
-    GREEN(com.wotagei.cam.R.string.marker_color_green, 0xFF4CE05AL),
-    WHITE(com.wotagei.cam.R.string.marker_color_white, 0xFFF2F2F2L),
-    ORANGE(com.wotagei.cam.R.string.marker_color_orange, 0xFFFF8A1EL);
+    YELLOW(com.wotagei.cam.R.string.marker_color_yellow, 0xFFFFD54AL),
+    CYAN(com.wotagei.cam.R.string.marker_color_cyan, 0xFF4ADEDEL),
+    MAGENTA(com.wotagei.cam.R.string.marker_color_magenta, 0xFFFF5AC8L),
+    GREEN(com.wotagei.cam.R.string.marker_color_green, 0xFF64BB5CL),
+    WHITE(com.wotagei.cam.R.string.marker_color_white, 0xFFFFFFFFL),
+    ORANGE(com.wotagei.cam.R.string.marker_color_orange, 0xFFED6F21L);
 
     companion object {
         val ALL: List<MarkerLineColor> = values().toList()

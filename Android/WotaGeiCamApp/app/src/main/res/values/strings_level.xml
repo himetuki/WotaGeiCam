@@ -6,7 +6,8 @@
     <string name="level_state_level">已回正</string>
     <string name="level_state_tilt">偏斜中</string>
     <string name="level_tag_pitch">俯仰</string>
-    <string name="level_tag_roll">倾角</string>
+    <!-- 画布 15/90：数值态两行标签为「水平 / 俯仰」（原「倾角 / 俯仰」；资源名不变） -->
+    <string name="level_tag_roll">水平</string>
     <!-- 带符号、宽 5、一位小数：等宽字体下两行数值右缘对齐；定义域 ±90 内最宽 +90.0 恰 5 字符 -->
     <string name="level_angle_value">%1$+5.1f°</string>
     <string name="level_mode_toggle">切换图形/数值显示</string>

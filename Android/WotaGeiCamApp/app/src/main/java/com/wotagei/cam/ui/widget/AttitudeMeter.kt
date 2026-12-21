@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,8 +29,9 @@ import androidx.compose.ui.unit.dp
 import com.wotagei.cam.R
 import com.wotagei.cam.camera.LevelSensor
 import com.wotagei.cam.ui.anim.LocalMotion
+import com.wotagei.cam.ui.design.WotaGlass
 import com.wotagei.cam.ui.design.WotaShape
-import com.wotagei.cam.ui.design.wotaCard
+import com.wotagei.cam.ui.design.wotaGlass
 import com.wotagei.cam.ui.theme.MonoStyle
 import com.wotagei.cam.ui.theme.WotaAccent
 import com.wotagei.cam.ui.theme.WotaDivider
@@ -124,7 +126,18 @@ fun AttitudeCard(roll: Float, pitch: Float, enabled: Boolean, card: Boolean = tr
     var numeric by remember { mutableStateOf(false) }
     Column(
         Modifier
-            .then(if (card) Modifier.wotaCard(WotaShape.medium) else Modifier)
+            // 画布 05/15：卡片按液态玻璃 glassRegular（0.42/32vp）+ 16vp 圆角 + 1vp 高光/描边；
+            // 放进 Dock 时传 card=false（由 Dock 底板承托），不在独立场景叠两层玻璃。
+            .then(
+                if (card) {
+                    Modifier.wotaGlass(
+                        tier = WotaGlass.regular,
+                        shape = RoundedCornerShape(WotaShape.level6),
+                    )
+                } else {
+                    Modifier
+                }
+            )
             // 宽度一律包内容：气泡 54dp ↔ 数值约 76dp，切换时 Dock 底板的横移由
             // HudDockZone 的 animateContentSize（10-01 布局批）平滑化。这里不设 min 守卫——
             // 两种模式的自然宽度都大于 46dp，写了也是永不生效的假断言（审查 P3）
@@ -137,8 +150,9 @@ fun AttitudeCard(roll: Float, pitch: Float, enabled: Boolean, card: Boolean = tr
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         if (numeric) {
-            AngleRow(R.string.level_tag_pitch, pitch)
+            // 画布 15/90：数值态固定「水平 / 俯仰」两行（roll 在前）
             AngleRow(R.string.level_tag_roll, roll)
+            AngleRow(R.string.level_tag_pitch, pitch)
         } else {
             ArtificialHorizon(roll, pitch)
         }
