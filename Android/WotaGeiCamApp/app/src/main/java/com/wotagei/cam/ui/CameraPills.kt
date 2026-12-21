@@ -347,18 +347,34 @@ private fun AeModeRow(params: WotaParams, ability: CameraAbility?, enabled: Bool
     val aeMode by params.aeMode.observed()
     val fps by params.fps.observed()
     val names = AeMode.values().map { stringResource(aeLabelRes(it)) }
-    PillChoices(
-        options = AeMode.values().mapIndexed { i, m ->
-            // Y04：手动档准入是**帧率相关**的——设备最短曝光长于一帧周期（如 20ms @60fps）时
-            // 这个手动组合没有合法解（clampShutterNs 与曝光纠偏会夹出越界请求），必须灰显。
-            // 判据与 applyModeGates 同源（manualExposurePossibleAt），不在这里另写一份帧周期算式。
-            PillOption(m.ordinal, names[i], m != AeMode.MANUAL || ability?.manualExposurePossibleAt(fps.value) == true)
-        },
-        selected = aeMode.ordinal,
-        label = stringResource(R.string.cam_p_ae),
-        onPick = { params.aeMode.value = AeMode.values()[it.value] },
-        enabled = enabled
+    // 画布 58/32/34：曝光模式三档 = 三列等宽玻璃按钮（自动/手动/锁定 AE/AF），
+    // 手动档准入仍按帧率动态判可用（manualExposurePossibleAt）；点击仍只写 aeMode。
+    Text(
+        text = stringResource(R.string.cam_p_ae),
+        style = WotaType.label,
+        color = WotaColor.textMid,
+        maxLines = 1
     )
+    val options = AeMode.values().mapIndexed { i, m ->
+        // Y04：手动档准入是**帧率相关**的——设备最短曝光长于一帧周期（如 20ms @60fps）时
+        // 这个手动组合没有合法解（clampShutterNs 与曝光纠偏会夹出越界请求），必须灰显。
+        // 判据与 applyModeGates 同源（manualExposurePossibleAt），不在这里另写一份帧周期算式。
+        PillOption(m.ordinal, names[i], m != AeMode.MANUAL || ability?.manualExposurePossibleAt(fps.value) == true)
+    }
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        options.forEach { opt ->
+            WideChoiceButton(
+                label = opt.label,
+                selected = opt.value == aeMode.ordinal,
+                enabled = enabled && opt.enabled,
+                onClick = { params.aeMode.value = AeMode.values()[opt.value] },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
 }
 
 @Composable
