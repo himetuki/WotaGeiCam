@@ -95,13 +95,13 @@ import com.wotagei.cam.ui.widget.percentLadder
 import com.wotagei.cam.ui.widget.shutterLadder
 import com.wotagei.cam.ui.widget.tintLadder
 import com.wotagei.cam.ui.widget.zoomLadder
-import com.wotagei.cam.ui.theme.WotaTextDim
 import com.wotagei.cam.ui.dialog.afLabelRes
 import com.wotagei.cam.ui.dialog.aeLabelRes
 import com.wotagei.cam.ui.dialog.bitrateText
 import com.wotagei.cam.ui.dialog.effectLabelRes
 import com.wotagei.cam.ui.dialog.evText
 import com.wotagei.cam.ui.dialog.flashLabelRes
+import com.wotagei.cam.ui.dialog.freeSpaceText
 import com.wotagei.cam.ui.dialog.lensLabelRes
 import com.wotagei.cam.ui.dialog.observed
 import com.wotagei.cam.ui.dialog.peakingColorLabelRes
@@ -385,13 +385,21 @@ private fun SizePill(
     } else {
         null
     }
-    WotaPillPopup(anchor, onClose, title = stringResource(R.string.cam_p_size)) {
-        if (!editable) Note(R.string.cam_recording_readonly)
-        if (options.isEmpty()) Note(R.string.unsupported_by_device)
+    WotaPillPopup(
+        anchor, onClose,
+        title = stringResource(R.string.cam_p_size),
+        valueText = sizeText(size),
+        maxWidth = 400.dp,
+        contentPadding = 20.dp,
+        verticalPadding = 20.dp
+    ) {
+        if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
+        if (options.isEmpty()) Note(R.string.unsupported_by_device, WotaColor.warn)
         PillChoices(
             options = options.mapIndexed { i, o -> PillOption(i, sizeText(o.size), o.supported) },
             selected = selected,
             columns = 2,
+            label = stringResource(R.string.cam_p_size),
             onPick = { opt ->
                 val target = options.getOrNull(opt.value)
                 when {
@@ -410,6 +418,7 @@ private fun SizePill(
             size = size,
             selected = fps.value,
             enabled = editable,
+            label = stringResource(R.string.cam_p_fps),
             onPick = { opt ->
                 if (!opt.enabled) onUnsupported()
                 else {
@@ -435,7 +444,6 @@ private fun SizePill(
         if (gpuMode) {
             val displayScale by params.displayScale.observed()
             val content = previewContentSize()
-            NoteText(stringResource(R.string.cam_display_scale))
             PillChoices(
                 options = DisplayScale.ALL.map { s ->
                     // 「原片」永远可用（它就是回退档）；其余档要等比区 ÷ divisor 两维都 ≥128px。
@@ -452,7 +460,8 @@ private fun SizePill(
                     )
                 },
                 selected = displayScale.divisor,
-                columns = 2,
+                columns = 5,
+                label = stringResource(R.string.cam_display_scale),
                 onPick = { opt ->
                     params.displayScale.value = DisplayScale.fromDivisor(opt.value)
                     onPersist()
@@ -504,8 +513,15 @@ private fun FpsPill(
     var mergeMode by remember(settingsPrefs) {
         mutableStateOf(WotaSettings.arcMergeMode(settingsPrefs))
     }
-    WotaPillPopup(anchor, onClose, title = stringResource(R.string.cam_p_fps)) {
-        if (!editable) Note(R.string.cam_recording_readonly)
+    WotaPillPopup(
+        anchor, onClose,
+        title = stringResource(R.string.cam_p_fps),
+        valueText = fps.value.toString(),
+        maxWidth = 400.dp,
+        contentPadding = 20.dp,
+        verticalPadding = 20.dp
+    ) {
+        if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
         FpsChoices(
             ability = ability,
             size = size,
@@ -539,7 +555,7 @@ private fun FpsPill(
             Text(
                 stringResource(R.string.cam_fps_convert_title),
                 style = MaterialTheme.typography.labelSmall,
-                color = WotaTextDim,
+                color = WotaColor.textMid,
                 modifier = Modifier.padding(top = 6.dp)
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -567,7 +583,7 @@ private fun FpsPill(
                     else R.string.cam_fps_convert_drop_note
                 ),
                 style = MaterialTheme.typography.labelSmall,
-                color = WotaTextDim,
+                color = WotaColor.textMid,
                 // 与 NoteText 同一条封宽账：说明句在 220dp 内折行，不顶宽弹窗
                 modifier = Modifier.padding(top = 4.dp).widthIn(max = 220.dp)
             )
@@ -575,7 +591,7 @@ private fun FpsPill(
                 Text(
                     stringResource(R.string.cam_fps_merge_title),
                     style = MaterialTheme.typography.labelSmall,
-                    color = WotaTextDim,
+                    color = WotaColor.textMid,
                     modifier = Modifier.padding(top = 6.dp)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -600,7 +616,7 @@ private fun FpsPill(
                 Text(
                     stringResource(R.string.cam_fps_merge_note),
                     style = MaterialTheme.typography.labelSmall,
-                    color = WotaTextDim,
+                    color = WotaColor.textMid,
                     modifier = Modifier.padding(top = 4.dp).widthIn(max = 220.dp)
                 )
             }
@@ -664,7 +680,8 @@ private fun FpsChoices(
     size: Size,
     selected: Int,
     enabled: Boolean,
-    onPick: (PillOption) -> Unit
+    onPick: (PillOption) -> Unit,
+    label: String? = null
 ) {
     val only30 = onlyThirtyFps(ability, size)
     val options = fpsOptions(ability, size).filter {
@@ -674,7 +691,8 @@ private fun FpsChoices(
         options = options,
         selected = selected,
         onPick = onPick,
-        enabled = enabled
+        enabled = enabled,
+        label = label
     )
     if (only30) NoteText(stringResource(R.string.cam_fps_only30_note))
 }
@@ -692,13 +710,25 @@ private fun ShutterPill(
     val shutter by params.shutter.observed()
     val size by params.size.observed()
     val fps by params.fps.observed()
-    WotaPillPopup(anchor, onClose, title = stringResource(R.string.cam_p_shutter)) {
+    val currentText = if (aeMode == AeMode.MANUAL) {
+        shutterText(shutter.value.toLong())
+    } else {
+        stringResource(aeLabelRes(aeMode))
+    }
+    WotaPillPopup(
+        anchor, onClose,
+        title = stringResource(R.string.cam_p_shutter),
+        valueText = currentText,
+        maxWidth = 360.dp,
+        contentPadding = 20.dp,
+        verticalPadding = 20.dp
+    ) {
         // 快门不在录制中可调白名单（A4）：能开窗看档位，但控件全部禁用
-        if (!editable) Note(R.string.cam_recording_readonly)
+        if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
         // Y04：设备最短曝光长于一帧周期时「曝光范围 ∩ 帧周期」交集为空（如 20ms @60fps）——
         // 手动档已由 WotaParams.applyModeGates 回弹 AUTO、档位梯整排不可选。回弹必须可见：
         // 把原因写在这个弹窗里，别让用户对着整排灰档猜。
-        if (!shutter.enabled) Note(R.string.cam_shutter_manual_no_room)
+        if (!shutter.enabled) Note(R.string.cam_shutter_manual_no_room, WotaColor.warn)
         AeModeRow(params, ability, enabled = editable)
         if (aeMode == AeMode.MANUAL) {
             // 档位可选性吃**帧率档位**（2026-10-04 r11/r10 口径）：下发帧周期与快门钳制都按档位
@@ -751,7 +781,7 @@ private fun ShutterPill(
                     Text(
                         text = stringResource(R.string.cam_shutter_correction_auto),
                         style = WotaType.caption,
-                        color = WotaColor.textLo
+                        color = WotaColor.textMid
                     )
                     WotaSwitch(
                         checked = corrAuto,
@@ -771,7 +801,7 @@ private fun ShutterPill(
                     Text(
                         text = stringResource(R.string.cam_shutter_correction_manual),
                         style = WotaType.caption,
-                        color = WotaColor.textLo
+                        color = WotaColor.textMid
                     )
                     // 半毫秒步进是产品语义（恒定刻度梯，不进吸附设置页）：snapKey=null ⇒ 恒走刻度；
                     // 0.5 的整倍数在 Float 里精确表示，ns 值经 /1e6 往返不丢刻度。
@@ -792,7 +822,7 @@ private fun ShutterPill(
                 }
             }
         } else {
-            Note(R.string.cam_manual_exposure_only)
+            Note(R.string.cam_manual_exposure_only, WotaColor.warn)
         }
     }
 }
@@ -810,7 +840,14 @@ private fun IsoPill(
     val iso by params.iso.observed()
     val lo = iso.range?.start ?: 0
     val hi = iso.range?.endInclusive ?: 0
-    WotaPillPopup(anchor, onClose, title = stringResource(R.string.cam_p_iso)) {
+    WotaPillPopup(
+        anchor, onClose,
+        title = stringResource(R.string.cam_p_iso),
+        valueText = iso.value.toString(),
+        maxWidth = 380.dp,
+        contentPadding = 20.dp,
+        verticalPadding = 20.dp
+    ) {
         AeModeRow(params, ability, enabled = editable)
         if (hi > lo) {
             PillSlider(
@@ -826,7 +863,7 @@ private fun IsoPill(
                 ladder = isoLadder(lo, hi)
             )
         } else {
-            Note(R.string.unsupported_by_device)
+            Note(R.string.unsupported_by_device, WotaColor.warn)
         }
     }
 }
@@ -845,12 +882,19 @@ private fun EvPill(
     val evStep = ability?.evStep ?: 1f
     val lo = ev.range?.start ?: 0
     val hi = ev.range?.endInclusive ?: 0
-    WotaPillPopup(anchor, onClose, title = stringResource(R.string.cam_p_ev)) {
+    WotaPillPopup(
+        anchor, onClose,
+        title = stringResource(R.string.cam_p_ev),
+        valueText = evText(ev.value, evStep),
+        maxWidth = 380.dp,
+        contentPadding = 20.dp,
+        verticalPadding = 20.dp
+    ) {
         AeModeRow(params, ability, enabled = editable)
         if (hi <= lo) {
-            Note(R.string.unsupported_by_device)
+            Note(R.string.unsupported_by_device, WotaColor.warn)
         } else if (aeMode == AeMode.MANUAL) {
-            Note(R.string.cam_auto_exposure_only)
+            Note(R.string.cam_auto_exposure_only, WotaColor.warn)
         } else {
             PillSlider(
                 value = ev.value.toFloat(),
@@ -884,7 +928,14 @@ private fun WbPill(
     val kelvin by params.kelvin.observed()
     val tint by params.tint.observed()
     val names = WbPreset.values().map { stringResource(wbLabelRes(it)) }
-    WotaPillPopup(anchor, onClose, title = stringResource(R.string.cam_p_wb)) {
+    WotaPillPopup(
+        anchor, onClose,
+        title = stringResource(R.string.cam_p_wb),
+        valueText = names.getOrElse(wbMode.ordinal) { "" },
+        maxWidth = 380.dp,
+        contentPadding = 20.dp,
+        verticalPadding = 20.dp
+    ) {
         // 白平衡属录制中可调白名单（A4）：预设行保持可选，否则手动组（色温/色调）不可达
         PillChoices(
             options = WbPreset.values().mapIndexed { i, p ->
@@ -904,7 +955,7 @@ private fun WbPill(
                 PillOption(p.ordinal, names[i], ok)
             },
             selected = wbMode.ordinal,
-            columns = 4,
+            columns = 3,
             onPick = { opt ->
                 if (opt.enabled) params.wbMode.value = WbPreset.values()[opt.value] else onUnsupported()
             },
@@ -963,7 +1014,14 @@ private fun ZoomPill(
     val zoom by params.zoom.observed()
     val lo = zoom.range?.start ?: 1f
     val hi = zoom.range?.endInclusive ?: 1f
-    WotaPillPopup(anchor, onClose, title = stringResource(R.string.cam_p_zoom)) {
+    WotaPillPopup(
+        anchor, onClose,
+        title = stringResource(R.string.cam_p_zoom),
+        valueText = fmtX(zoom.value),
+        maxWidth = 380.dp,
+        contentPadding = 20.dp,
+        verticalPadding = 20.dp
+    ) {
         // 2026-10-17 需求：变焦快捷倍率 chip 删除，档位全部由刻度滑杆承担
         if (hi > lo) {
             PillSlider(
@@ -979,7 +1037,7 @@ private fun ZoomPill(
                 ladder = zoomLadder(lo, hi)
             )
         } else {
-            Note(R.string.unsupported_by_device)
+            Note(R.string.unsupported_by_device, WotaColor.warn)
         }
     }
 }
@@ -1009,7 +1067,14 @@ private fun FocusPill(
     // 给可用（与上面 AF 模式条的 `!= false` 同口径）。
     val autoFocusSupported = ability?.afModes?.contains(CaptureRequest.CONTROL_AF_MODE_AUTO) != false
     val lockUsable = afMode != AfMode.MANUAL && autoFocusSupported
-    WotaPillPopup(anchor, onClose, title = stringResource(R.string.cam_p_af)) {
+    WotaPillPopup(
+        anchor, onClose,
+        title = stringResource(R.string.pill_focus),
+        valueText = names.getOrElse(afMode.ordinal) { "" },
+        maxWidth = 360.dp,
+        contentPadding = 20.dp,
+        verticalPadding = 20.dp
+    ) {
         PillChoices(
             options = AfMode.values().mapIndexed { i, m ->
                 PillOption(m.ordinal, names[i], ability?.afModes?.contains(m.cam2Mode) != false)
@@ -1084,8 +1149,15 @@ private fun FocusPill(
 @Composable
 private fun BitratePill(anchor: IntRect, params: WotaParams, editable: Boolean, onClose: () -> Unit) {
     val bitrate by params.bitrate.observed()
-    WotaPillPopup(anchor, onClose, title = stringResource(R.string.cam_p_bitrate)) {
-        if (!editable) Note(R.string.cam_recording_readonly)
+    WotaPillPopup(
+        anchor, onClose,
+        title = stringResource(R.string.cam_p_bitrate),
+        valueText = bitrateText(bitrate),
+        maxWidth = 380.dp,
+        contentPadding = 20.dp,
+        verticalPadding = 20.dp
+    ) {
+        if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
         PillChoices(
             options = WotaTiers.BITRATES.map { PillOption(it / 1_000_000, bitrateText(it)) },
             selected = bitrate / 1_000_000,
@@ -1112,12 +1184,20 @@ private fun FlashPill(
     val flash by params.flash.observed()
     val names = Flash.values().map { stringResource(flashLabelRes(it)) }
     val available = ability?.flashAvailable == true
-    WotaPillPopup(anchor, onClose, title = stringResource(R.string.cam_p_flash)) {
-        if (!editable) Note(R.string.cam_recording_readonly)
-        if (!available) Note(R.string.unsupported_by_device)
+    WotaPillPopup(
+        anchor, onClose,
+        title = stringResource(R.string.cam_p_flash),
+        valueText = names.getOrElse(flash.ordinal) { "" },
+        maxWidth = 360.dp,
+        contentPadding = 20.dp,
+        verticalPadding = 20.dp
+    ) {
+        if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
+        if (!available) Note(R.string.unsupported_by_device, WotaColor.warn)
         PillChoices(
             options = Flash.values().mapIndexed { i, f -> PillOption(f.ordinal, names[i], available) },
             selected = flash.ordinal,
+            columns = 2,
             onPick = { opt ->
                 if (!opt.enabled) {
                     onUnsupported()
@@ -1136,8 +1216,15 @@ private fun FlashPill(
 private fun RefLinePill(anchor: IntRect, params: WotaParams, editable: Boolean, onClose: () -> Unit) {
     val mask by params.refLines.observed()
     val types = RefLineType.ALL
-    WotaPillPopup(anchor, onClose, title = stringResource(R.string.cam_refline_title)) {
-        if (!editable) Note(R.string.cam_recording_readonly)
+    WotaPillPopup(
+        anchor, onClose,
+        title = stringResource(R.string.cam_refline_title),
+        valueText = stringResource(R.string.cam_refline_count, RefLineType.typesOf(mask).size),
+        maxWidth = 420.dp,
+        contentPadding = 20.dp,
+        verticalPadding = 20.dp
+    ) {
+        if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
         PillChoices(
             options = listOf(
                 PillOption(0, stringResource(R.string.cam_refline_all)),
@@ -1183,21 +1270,28 @@ private fun MonitorPill(
         stringResource(R.string.cam_zebra_d2),
         stringResource(R.string.cam_zebra_d3)
     )
-    WotaPillPopup(anchor, onClose, title = stringResource(R.string.cam_monitor_title)) {
+    WotaPillPopup(
+        anchor, onClose,
+        title = stringResource(R.string.cam_monitor_title),
+        valueText = effectNames.getOrElse(effect.ordinal) { "" },
+        maxWidth = 380.dp,
+        contentPadding = 20.dp,
+        verticalPadding = 20.dp
+    ) {
         // 常驻口径（25 号计划 B4）：监看叠加是判读工具，只上屏——录制中可调，但改了不动成片。
         // 放在效果档之上，用户切档前就看得到；与"录制中不可调"的只读提示是两件事（后者对
         // MONITOR 已不再触发，保留是因为这个闸对其它状态的弹窗仍是唯一总闸）
         Note(R.string.cam_monitor_preview_only)
-        if (!editable) Note(R.string.cam_recording_readonly)
+        if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
         PillChoices(
             options = FrameEffect.values().mapIndexed { i, e -> PillOption(e.ordinal, effectNames[i]) },
             selected = effect.ordinal,
-            columns = 2,
+            columns = 3,
             onPick = { opt -> params.frameEffect.value = FrameEffect.values()[opt.value] },
             enabled = editable
         )
         if (!gpuMode) {
-            Note(R.string.cam_direct_no_effect)
+            Note(R.string.cam_direct_no_effect, WotaColor.warn)
         }
         if (effect == FrameEffect.ZEBRA) {
             PillSlider(
@@ -1276,8 +1370,17 @@ private fun GlowPill(
     fun write(next: GlowParams) {
         params.glowParams.value = next
     }
-    WotaPillPopup(anchor, onClose, title = stringResource(R.string.cam_glow_title)) {
-        if (!editable) Note(R.string.cam_recording_readonly)
+    WotaPillPopup(
+        anchor, onClose,
+        title = stringResource(R.string.cam_pill_glow),
+        valueText = stringResource(
+            if (glow.colorOnly) R.string.cam_glow_color_wheel else R.string.cam_glow_color_pixel
+        ),
+        maxWidth = 380.dp,
+        contentPadding = 20.dp,
+        verticalPadding = 20.dp
+    ) {
+        if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
         // 常驻口径：进成片（与监看面板的"只上屏"相反，两处各说各的，不许含糊）
         Note(R.string.cam_glow_note)
 
@@ -1424,7 +1527,7 @@ internal fun WotaColorWheel(
         Text(
             text = stringResource(labelRes),
             style = WotaType.label,
-            color = WotaColor.textLo,
+            color = WotaColor.textMid,
             maxLines = 1
         )
         Canvas(
@@ -1544,8 +1647,17 @@ private fun EchoPill(
     fun write(next: com.wotagei.cam.core.EchoParams) {
         params.echoParams.value = next.sanitize()
     }
-    WotaPillPopup(anchor, onClose, title = stringResource(R.string.cam_echo_title)) {
-        if (!editable) Note(R.string.cam_recording_readonly)
+    WotaPillPopup(
+        anchor, onClose,
+        title = stringResource(R.string.cam_pill_echo),
+        valueText = stringResource(
+            if (trail) R.string.cam_echo_mode_trail else R.string.cam_echo_mode_keep
+        ),
+        maxWidth = 380.dp,
+        contentPadding = 20.dp,
+        verticalPadding = 20.dp
+    ) {
+        if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
         // 常驻口径：进成片（与监看面板的"只上屏"相反；与 Glow/TONE 同一套说明纪律）
         Note(R.string.cam_echo_note)
 
@@ -1682,7 +1794,7 @@ private fun EchoStatusLine(
     gpuMode: Boolean
 ) {
     val noteRes = com.wotagei.cam.core.echoStatusNote(status, enabled, gpuMode) ?: return
-    NoteText(stringResource(noteRes))
+    NoteText(stringResource(noteRes), WotaColor.warn)
 }
 
 @Composable
@@ -1698,11 +1810,17 @@ private fun TonePill(
     fun write(next: com.wotagei.cam.core.ToneParams) {
         params.tone.value = next.sanitize()
     }
-    WotaPillPopup(anchor, onClose, title = stringResource(R.string.cam_tone_title)) {
-        if (!editable) Note(R.string.cam_recording_readonly)
+    WotaPillPopup(
+        anchor, onClose,
+        title = stringResource(R.string.cam_tone_title),
+        maxWidth = 360.dp,
+        contentPadding = 20.dp,
+        verticalPadding = 20.dp
+    ) {
+        if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
         // 常驻口径：进成片（与监看面板的"只上屏"相反；与 Glow 同一套说明纪律）
         Note(R.string.cam_tone_note)
-        if (!gpuMode) Note(R.string.cam_tone_direct)
+        if (!gpuMode) Note(R.string.cam_tone_direct, WotaColor.warn)
 
         PillSlider(
             value = tone.black, lo = 0f, hi = com.wotagei.cam.core.ToneParams.BLACK_MAX, step = 0.01f,
@@ -1772,7 +1890,7 @@ private fun GlowStatusLine(status: GlowStatus?, enabled: Boolean, gpuMode: Boole
         noteRes == R.string.cam_glow_status_auto && s != null -> stringResource(noteRes, s.scale)
         else -> stringResource(noteRes)
     }
-    NoteText(text)
+    NoteText(text, WotaColor.warn)
 }
 
 /**
@@ -1793,10 +1911,21 @@ private fun LensPill(
     LaunchedEffect(app) { items = withContext(Dispatchers.IO) { readLensCandidates(app) } }
     val using = stringResource(R.string.cam_lens_using)
     val names = LensType.values().map { stringResource(lensLabelRes(it)) }
-    WotaPillPopup(anchor, onClose, title = stringResource(R.string.cam_p_lens)) {
-        if (!editable) Note(R.string.cam_recording_readonly)
+    val currentLabel = current?.let { slot ->
+        val name = names.getOrElse(slot.type.ordinal) { "" }
+        "$name ${fmt1(slot.eqFocal)}mm"
+    }
+    WotaPillPopup(
+        anchor, onClose,
+        title = stringResource(R.string.cam_p_lens),
+        valueText = currentLabel,
+        maxWidth = 400.dp,
+        contentPadding = 20.dp,
+        verticalPadding = 20.dp
+    ) {
+        if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
         if (items.isEmpty()) {
-            Note(R.string.cam_lens_empty)
+            Note(R.string.cam_lens_empty, WotaColor.warn)
         } else {
             PillRowList(
                 rows = items.map { c ->
@@ -1857,8 +1986,15 @@ private fun StabPill(
 ) {
     val stabilize by params.stabilize.observed()
     val names = Stabilize.values().map { stringResource(stabLabelRes(it)) }
-    WotaPillPopup(anchor, onClose, title = stringResource(R.string.cam_p_stab)) {
-        if (!editable) Note(R.string.cam_recording_readonly)
+    WotaPillPopup(
+        anchor, onClose,
+        title = stringResource(R.string.cam_p_stab),
+        valueText = names.getOrElse(stabilize.ordinal) { "" },
+        maxWidth = 360.dp,
+        contentPadding = 20.dp,
+        verticalPadding = 20.dp
+    ) {
+        if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
         PillChoices(
             options = Stabilize.values().mapIndexed { i, m ->
                 val ok = when (m) {
@@ -1910,8 +2046,15 @@ private fun DenoisePill(
     val video by params.videoDenoise.observed()
     val audioNames = com.wotagei.cam.core.AudioDenoise.ALL.map { stringResource(it.labelRes) }
     val videoNames = com.wotagei.cam.core.VideoDenoise.ALL.map { stringResource(it.labelRes) }
-    WotaPillPopup(anchor, onClose, title = stringResource(R.string.cam_pill_denoise)) {
-        if (!editable) Note(R.string.cam_recording_readonly)
+    WotaPillPopup(
+        anchor, onClose,
+        title = stringResource(R.string.cam_pill_denoise),
+        valueText = videoNames.getOrElse(video.ordinal) { "" },
+        maxWidth = 380.dp,
+        contentPadding = 20.dp,
+        verticalPadding = 20.dp
+    ) {
+        if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
 
         NoteText(stringResource(R.string.denoise_title_audio))
         PillChoices(
@@ -1956,7 +2099,7 @@ private fun DenoisePill(
         }
         // 已选 GPU 双边但当前是 DIRECT：如实提示实际生效档（不静默失效）
         if (video == com.wotagei.cam.core.VideoDenoise.GPU_BILATERAL && !gpuMode) {
-            NoteText(stringResource(R.string.denoise_video_fallback_direct))
+            NoteText(stringResource(R.string.denoise_video_fallback_direct), WotaColor.warn)
         }
     }
 }
@@ -1971,8 +2114,15 @@ private fun StoragePill(anchor: IntRect, params: WotaParams, freeMb: Long, edita
     val bitrate by params.bitrate.observed()
     val minutes = StorageEstimate.minutesOf(freeMb, bitrate)
     val unit = if (StorageEstimate.unitOf(minutes)) R.string.pill_hours_unit else R.string.pill_minutes_unit
-    WotaPillPopup(anchor, onClose, title = stringResource(R.string.cam_free_space_title)) {
-        if (!editable) Note(R.string.cam_recording_readonly)
+    WotaPillPopup(
+        anchor, onClose,
+        title = stringResource(R.string.cam_free_space_title),
+        valueText = freeSpaceText(freeMb),
+        maxWidth = 380.dp,
+        contentPadding = 20.dp,
+        verticalPadding = 20.dp
+    ) {
+        if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
         PillChoices(
             label = stringResource(R.string.pill_record_minutes, stringResource(unit), StorageEstimate.humanize(minutes)),
             options = WotaTiers.BITRATES.map { PillOption(it / 1_000_000, bitrateText(it)) },
@@ -1986,16 +2136,16 @@ private fun StoragePill(anchor: IntRect, params: WotaParams, freeMb: Long, edita
 }
 
 @Composable
-private fun Note(res: Int) {
-    NoteText(stringResource(res))
+private fun Note(res: Int, color: Color? = null) {
+    NoteText(stringResource(res), color)
 }
 
 @Composable
-private fun NoteText(text: String) {
+private fun NoteText(text: String, color: Color? = null) {
     Text(
         text = text,
         style = WotaType.caption,
-        color = WotaColor.textLo,
+        color = color ?: WotaColor.textMid,
         // 封宽（2026-10-05 紧凑化）：长说明句不封宽会把弹窗顶到 400dp 上限，
         // 改成在 220dp 内折行——弹窗面积由档位行决定，说明文字只往下加行
         modifier = Modifier.widthIn(max = 220.dp)
