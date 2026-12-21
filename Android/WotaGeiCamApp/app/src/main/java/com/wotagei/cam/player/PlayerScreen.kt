@@ -599,7 +599,8 @@ fun PlayerScreen(
         with(playerDensity) { topChromePx.toDp() }.takeIf { it > 0.dp } ?: 56.dp
     } else if (chrome.floatingBack) 56.dp else 0.dp
     val dockBottomReserve = if (chrome.dock) {
-        with(playerDensity) { bottomChromePx.toDp() }.takeIf { it > 0.dp } ?: 84.dp
+        // onSizeChanged 在 padding 之前上报内容高，补回 8dp 底内距，确保 Dock 真实落在底栏上方而不相叠
+        (with(playerDensity) { bottomChromePx.toDp() }.takeIf { it > 0.dp } ?: 76.dp) + 8.dp
     } else 0.dp
     var banner by remember { mutableStateOf<Int?>(null) }
     val zoom = remember { mutableFloatStateOf(1f) }
