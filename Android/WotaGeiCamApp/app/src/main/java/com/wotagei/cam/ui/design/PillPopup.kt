@@ -14,8 +14,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -38,7 +44,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -140,14 +148,9 @@ fun PillChoices(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEach { opt ->
                     val on = opt.enabled && enabled
-                    WotaChip(
+                    PillSegment(
                         label = opt.label,
                         selected = opt.value == selected,
-                        // 不支持的档位必须看得出「灰着」：抽屉时代 TierPicker 自带淡显，
-                        // 胶囊里若不淡显，点上去只弹一句「本机不支持」，等于让用户试错（真机 7680x4320 踩过）
-                        valueColor = if (on) null else WotaColor.textLo,
-                        // 2026-10-02 补通道：此前只调暗文字，chip 仍可点、onPick 照收
-                        // （真机事故：24※ 下点 1/24 被钳成 1/30）。灰显还必须点不动
                         enabled = on,
                         onClick = { onPick(opt) },
                         // fill = false（2026-10-05 紧凑化裁决）：weight 的 fill 默认 true 会把整行
@@ -186,11 +189,9 @@ fun PillToggles(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEach { opt ->
                     val on = opt.enabled && enabled
-                    WotaChip(
+                    PillSegment(
                         label = opt.label,
                         selected = isOn(opt),
-                        valueColor = if (on) null else WotaColor.textLo,
-                        // 与 PillChoices 同一条：灰显不许只是调暗文字，点击也要关掉
                         enabled = on,
                         onClick = { onToggle(opt) },
                         // fill = false：与 PillChoices 同一条紧凑化裁决，行宽由内容决定
@@ -221,7 +222,15 @@ fun PillRowList(
                 Modifier
                     // 不 fillMaxWidth（2026-10-05 紧凑化）：行宽由「镜头名 + 焦距读数」自身决定，
                     // 撑满弹窗只会把弹窗顶到最大宽、行尾留一大段点不着的空白
-                    .clip(WotaShape.small)
+                    // 2026-12-21：行底走 glassThin r8 分段样式（选中 brand 18% + 55% 边）。
+                    .wotaGlass(
+                        tier = WotaGlass.thin,
+                        shape = WotaShape.small,
+                        tint = if (row.active) WotaColor.accent else Color.White,
+                        tintAlpha = if (row.active) 0.18f else 0.06f,
+                        borderColor = if (row.active) WotaColor.accent else Color.White,
+                        borderAlpha = if (row.active) 0.55f else 0.12f,
+                    )
                     .clickable(enabled = enabled) { onPick(row) }
                     .padding(horizontal = 8.dp, vertical = 6.dp)
             ) {
@@ -249,7 +258,7 @@ fun PillRowList(
                 Text(
                     text = row.detail,
                     style = WotaType.label,
-                    color = WotaColor.textLo,
+                    color = WotaColor.textMid,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -263,10 +272,49 @@ private fun PillGroupLabel(text: String) {
     Text(
         text = text,
         style = WotaType.label,
-        color = WotaColor.textLo,
+        color = WotaColor.textMid,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
     )
+}
+
+/**
+ * 弹窗内分段块（画布 28–65）：r8（WotaShape.chip）+ glassThin，选中 brand 18% 洗底 + 55% 描边，
+ * 常态白 6% + 白 12% 边；文字 13sp（WotaType.chip），禁用退 textLo。
+ * 保留调用方传入的 weight(fill=false)（紧凑化守卫要求恰 4 处）。
+ */
+@Composable
+private fun PillSegment(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(WotaShape.chip)
+    Box(
+        modifier
+            .heightIn(min = 28.dp)
+            .wotaGlass(
+                tier = WotaGlass.thin,
+                shape = shape,
+                tint = if (selected) WotaColor.accent else Color.White,
+                tintAlpha = if (selected) 0.18f else 0.06f,
+                borderColor = if (selected) WotaColor.accent else Color.White,
+                borderAlpha = if (selected) 0.55f else 0.12f,
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = WotaType.chip,
+            color = if (!enabled) WotaColor.textLo else WotaColor.textHi,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 /**
@@ -324,7 +372,7 @@ fun PillSlider(
             Text(
                 text = label,
                 style = WotaType.label,
-                color = WotaColor.textLo,
+                color = WotaColor.textMid,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -355,9 +403,10 @@ fun PillSlider(
                 onValueChangeFinished = onValueChangeFinished,
                 modifier = Modifier.weight(1f),
                 colors = SliderDefaults.colors(
-                    thumbColor = WotaColor.accent,
+                    // 画布 28–65 滑杆：3dp 轨道 #262626 / 激活 brand / 旋钮白
+                    thumbColor = WotaColor.textHi,
                     activeTrackColor = WotaColor.accent,
-                    inactiveTrackColor = WotaColor.outline
+                    inactiveTrackColor = WotaColor.surfaceHigh
                 )
             )
             Text(
@@ -415,6 +464,15 @@ fun WotaPillPopup(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     title: String? = null,
+    /** 标题行右侧当前值（9sp mono，画布 32–71 的右上读数） */
+    valueText: String? = null,
+    /** 弹窗最大宽（画布实测 360/380/400/420 按各弹窗传；默认保留旧 400 上限） */
+    maxWidth: Dp = 400.dp,
+    /** 内距（画布 20vp；旧调用默认 10/8 保持兼容） */
+    contentPadding: Dp = 10.dp,
+    verticalPadding: Dp = 8.dp,
+    /** 是否渲染旧「收起」行；传 false 时由调用方在 content 内自绘底部按钮/收起 */
+    showDismiss: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val density = LocalDensity.current
@@ -457,7 +515,7 @@ fun WotaPillPopup(
             modifier = modifier
                 // 最大宽 400dp 封顶：上限只是 max，内容一律内容定宽（weight(fill=false) / 行不撑满），
                 // 弹窗面积由最宽的行决定（2026-10-05 紧凑化裁决）。
-                .widthIn(max = 400.dp)
+                .widthIn(max = maxWidth)
                 .onSizeChanged { popupSize = it }
                 .graphicsLayer {
                     alpha = appearAlpha
@@ -469,17 +527,53 @@ fun WotaPillPopup(
             tint = WotaColor.surface,
         ) {
             Column(
-                Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                Modifier.padding(horizontal = contentPadding, vertical = verticalPadding),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (title != null) {
-                    Text(
-                        text = title,
-                        style = WotaType.label,
-                        color = WotaColor.textLo,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                if (title != null || valueText != null) {
+                    // 画布 32–71：标题 15sp 白 + 右上当前值 9sp mono + 关闭 × 14dp + 1vp 分隔线
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (title != null) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 15.sp,
+                                    lineHeight = 20.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = WotaColor.textHi,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = true)
+                            )
+                        } else {
+                            Box(Modifier.weight(1f, fill = true))
+                        }
+                        if (valueText != null) {
+                            Text(
+                                text = valueText,
+                                style = WotaType.mono.copy(fontSize = 9.sp, lineHeight = 12.sp),
+                                color = WotaColor.textMid,
+                                maxLines = 1
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .padding(start = 8.dp)
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .clickable(onClick = onDismiss),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.close),
+                                tint = WotaColor.textMid,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = WotaColor.divider.copy(alpha = 0.6f))
                 }
                 Column(
                     Modifier.heightIn(max = maxContentH).verticalScroll(rememberScrollState()),
@@ -487,22 +581,24 @@ fun WotaPillPopup(
                 ) {
                     content()
                 }
-                // 取景页上"点外面"很容易被误当成点按对焦，所以再给一个明确的收起命中区。
-                // 不 fillMaxWidth（2026-10-05 紧凑化）：fill 会把这行顶到弹窗最大宽，
-                // 反过来把整枚弹窗钉死在 400dp——改内容定宽 + 左右 10dp 命中加宽
-                Box(
-                    Modifier
-                        .height(26.dp)
-                        .clip(WotaShape.pill)
-                        .clickable(onClick = onDismiss)
-                        .padding(horizontal = 10.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = stringResource(R.string.pill_dismiss),
-                        style = WotaType.label,
-                        color = WotaColor.textLo
-                    )
+                if (showDismiss) {
+                    // 取景页上"点外面"很容易被误当成点按对焦，所以再给一个明确的收起命中区。
+                    // 不 fillMaxWidth（2026-10-05 紧凑化)：fill 会把这行顶到弹窗最大宽，
+                    // 反过来把整枚弹窗钉死——改内容定宽 + 左右 10dp 命中加宽
+                    Box(
+                        Modifier
+                            .height(26.dp)
+                            .clip(WotaShape.pill)
+                            .clickable(onClick = onDismiss)
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(R.string.pill_dismiss),
+                            style = WotaType.label,
+                            color = WotaColor.textMid
+                        )
+                    }
                 }
             }
         }
