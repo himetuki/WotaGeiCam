@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,19 +43,18 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.wotagei.cam.R
 import com.wotagei.cam.ui.anim.LocalMotion
 import com.wotagei.cam.ui.design.WotaColor
+import com.wotagei.cam.ui.design.WotaGlass
+import com.wotagei.cam.ui.design.WotaHit
 import com.wotagei.cam.ui.design.WotaShape
-import com.wotagei.cam.ui.design.wotaCard
+import com.wotagei.cam.ui.design.wotaGlass
 import com.wotagei.cam.ui.theme.MonoStyle
-import com.wotagei.cam.ui.theme.WotaAccent
-import com.wotagei.cam.ui.theme.WotaDivider
-import com.wotagei.cam.ui.theme.WotaRec
-import com.wotagei.cam.ui.theme.WotaText
-import com.wotagei.cam.ui.theme.WotaTextDim
 import kotlin.math.roundToInt
 
 /**
@@ -104,17 +104,6 @@ fun TierPicker(
             onToggleSlider = { continuous = !continuous },
             enabled = enabled
         )
-        note?.let {
-            // 说明不限行数（2026-10-28 用户反馈：部分设备上「启动后自动亮屏」的说明被截断）——
-            // 说明句在窄屏/大字体下两行都装不下，maxLines=1+Ellipsis 会把关键尾句（"0 = 关闭"这类）
-            // 吞掉。消费方（设置页/参数弹层）都是纵向可滚容器，高度增长有处去。
-            Text(
-                text = it,
-                style = MaterialTheme.typography.bodyMedium,
-                color = WotaTextDim,
-                modifier = Modifier.padding(bottom = 4.dp)
-            )
-        }
         val domain = continuousDomain
         if (showSlider && domain != null) {
             ContinuousSlider(
@@ -149,6 +138,17 @@ fun TierPicker(
                 }
             }
         }
+        note?.let {
+            // 说明不限行数（2026-10-28 用户反馈：部分设备上「启动后自动亮屏」的说明被截断）——
+            // 说明句在窄屏/大字体下两行都装不下，maxLines=1+Ellipsis 会把关键尾句（"0 = 关闭"这类）
+            // 吞掉。消费方（设置页/参数弹层）都是纵向可滚容器，高度增长有处去。
+            Text(
+                text = it,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 12.sp),
+                color = WotaColor.textMid,
+                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+            )
+        }
     }
 }
 
@@ -175,7 +175,7 @@ fun ContinuousSlider(
         Text(
             text = unavailableText,
             style = MaterialTheme.typography.bodyMedium,
-            color = WotaTextDim,
+            color = WotaColor.textMid,
             modifier = modifier.padding(vertical = 6.dp)
         )
         return
@@ -186,19 +186,19 @@ fun ContinuousSlider(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (enabled) WotaText else WotaTextDim,
-                maxLines = 1,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                color = if (enabled) WotaColor.textHi else WotaColor.textMid,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             Text(
                 text = format(value),
-                style = MonoStyle.copy(fontSize = MaterialTheme.typography.labelMedium.fontSize),
+                style = MonoStyle.copy(fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Normal),
                 color = when {
-                    !enabled -> WotaTextDim
-                    outOfRange -> WotaRec
-                    else -> WotaAccent
+                    !enabled -> WotaColor.textLo
+                    outOfRange -> WotaColor.warning
+                    else -> WotaColor.textMid
                 },
                 maxLines = 1,
                 modifier = Modifier
@@ -218,9 +218,9 @@ fun ContinuousSlider(
             valueRange = valueRange,
             enabled = enabled && usable,
             colors = SliderDefaults.colors(
-                thumbColor = WotaAccent,
-                activeTrackColor = WotaAccent,
-                inactiveTrackColor = WotaDivider
+                thumbColor = WotaColor.accent,
+                activeTrackColor = WotaColor.accent,
+                inactiveTrackColor = WotaColor.divider
             )
         )
     }
@@ -266,20 +266,15 @@ private fun TierPill(
         targetValue = if (pressed) motion.pressScale else 1f,
         animationSpec = motion.press
     )
-    // 借 WotaChip 的配色语义而不直接用它：它内部写死 WotaType.chip，「文本高度」设置会对档位失效
-    // #81 第 1 条：选中底色与文字色即时切换（禁动画颜色）；"本机不支持"的灰化走下面的 alpha（允许档）
-    // ⚠ alpha 必须排在绘制类 modifier（wotaCard 的描边/background 的选中底）**之前**：modifier 链左为外、
-    // 右为内，`alpha` 只作用在它右边的绘制上——排在 background 之后时只淡了文字，整档并没灰化
-    // （与本轮 CompareScreen 双黑真因同族）。这里 alpha 紧跟 graphicsLayer(scale)，覆盖描边+底+文字。
-    // 选中底走 accentSurface：选中胶囊上压的是 onAccent 白字小字，白字对 #007DFF(accent)
-    // 只有 3.91:1 不过 AA 正文，对 #0A59F7 5.55:1 过（见 WotaColor.accentSurface 注）
-    val tierFill = if (selected) WotaColor.accentSurface else Color.Transparent
+    // 2026-12-21 液态玻璃：纸面设置页档位药丸走 glassThin（与 ChipCell 同族）；选中 = brand 18% 洗底 +
+    // brand 55% 描边。保留 background(tierFill) 的修饰符顺序（alpha 在外、background 在内）。
+    val tierFill = if (selected) WotaColor.accent.copy(alpha = 0.18f) else Color.Transparent
     val tierAlpha by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (supported && enabled) 1f else 0.35f,
         animationSpec = motion.float
     )
     // 禁用时数值色也退到暗阶（与 PillSlider 的 B11 口径同一枚"禁用态灰显"）：只靠 alpha 时
-    // 选中档的白字在 accentSurface 上仍显得"活着"
+    // 选中档的白字仍显得"活着"
     val tierTextColor = when {
         !enabled -> WotaColor.textLo
         selected -> WotaColor.onAccent
@@ -289,7 +284,13 @@ private fun TierPill(
         modifier = Modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .alpha(tierAlpha)
-            .wotaCard(WotaShape.pill)
+            .wotaGlass(
+                tier = WotaGlass.thin,
+                shape = WotaShape.pill,
+                tint = WotaColor.surface,
+                borderColor = if (selected) WotaColor.accent else Color.White,
+                borderAlpha = if (selected) 0.55f else WotaGlass.BORDER_ALPHA,
+            )
             .background(tierFill)
             .clip(WotaShape.pill)
             .combinedClickable(
@@ -321,22 +322,22 @@ private fun ValueHeader(
     enabled: Boolean
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = WotaHit.min).padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (enabled) WotaText else WotaTextDim,
-            maxLines = 1,
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 16.sp),
+            color = if (enabled) WotaColor.textHi else WotaColor.textMid,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         Spacer(Modifier.width(8.dp))
         Text(
             text = valueText,
-            style = MonoStyle.copy(fontSize = MaterialTheme.typography.labelMedium.fontSize),
-            color = if (enabled) WotaAccent else WotaTextDim,
+            style = MonoStyle.copy(fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Normal),
+            color = if (enabled) WotaColor.textMid else WotaColor.textLo,
             modifier = if (onDoubleTapZero == null) Modifier
             else Modifier
                 // 双击归零要有可点的命中区，同时不裁掉长数值
@@ -352,7 +353,7 @@ private fun ValueHeader(
                 Icon(
                     imageVector = if (sliderMode) Icons.Filled.Tune else Icons.Filled.ExpandMore,
                     contentDescription = stringResource(R.string.cam_switch_input_mode),
-                    tint = WotaTextDim,
+                    tint = WotaColor.textMid,
                     modifier = Modifier.size(16.dp)
                 )
             }

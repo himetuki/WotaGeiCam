@@ -67,12 +67,14 @@ import com.wotagei.cam.record.VideoStore
 import com.wotagei.cam.ui.anim.appendLiquidLink
 import com.wotagei.cam.ui.design.WotaChip
 import com.wotagei.cam.ui.design.WotaColor
+import com.wotagei.cam.ui.design.WotaGlass
 import com.wotagei.cam.ui.design.WotaShape
 import com.wotagei.cam.ui.design.WotaSpace
 import com.wotagei.cam.ui.design.WotaStroke
 import com.wotagei.cam.ui.design.WotaType
 import com.wotagei.cam.ui.design.pillAnchor
 import com.wotagei.cam.ui.design.wotaCard
+import com.wotagei.cam.ui.design.wotaGlass
 import com.wotagei.cam.ui.dialog.lensLabelRes
 import com.wotagei.cam.ui.dialog.sizeText
 import com.wotagei.cam.ui.dialog.wbLabelRes
@@ -639,8 +641,15 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 }
         ) {
             // 一层极淡的描边把"可放范围"画出来，用的还是 wotaCard 那套令牌，不新造观感值
-            // （card 是 Dp 件位值 24dp，要 Shape 就地包）
-            Box(Modifier.matchParentSize().wotaCard(RoundedCornerShape(WotaShape.card)))
+            // （card 是 Dp 件位值 24dp，要 Shape 就地包）。
+            // 2026-12-21 P1 皮肤级映射：保留 wotaCard( 底板（HudEditNoteWatermarkTest 的 z 序针），
+            // 其上叠一层 glassUltra 玻璃令牌（tint/白 20% 描边/1vp 顶高光），不改布局与命中。
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .wotaCard(RoundedCornerShape(WotaShape.card))
+                    .wotaGlass(tier = WotaGlass.ultra, shape = RoundedCornerShape(WotaShape.card))
+            )
             // ---- P1（docs/plan/17 §六）：整页网格的**只读**描边。三条硬约束：
             // ① 只进 draw 阶段——这一层没有内容、没有布局参数、没有命中区（捕获层在更下面那枚
             //    `pointerInput` Box 上，一个字没动 ⇒ 拖动行为与改前逐像素相同）；
@@ -663,7 +672,7 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                             for (col in 1 until box.cols) {
                                 val x = col * cellPx.toFloat()
                                 drawLine(
-                                    WotaColor.acrylicBorder,
+                                    WotaColor.divider,
                                     Offset(x, 0f),
                                     Offset(x, size.height),
                                     strokeWidth = linkEdge.width,
@@ -675,7 +684,7 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                             for (row in 1 until box.rows) {
                                 val y = row * cellPx.toFloat()
                                 drawLine(
-                                    WotaColor.acrylicBorder,
+                                    WotaColor.divider,
                                     Offset(0f, y),
                                     Offset(size.width, y),
                                     strokeWidth = linkEdge.width,
