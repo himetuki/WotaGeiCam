@@ -7,6 +7,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Switch
@@ -80,17 +82,27 @@ fun WotaSwitch(
 ) {
     val motion = LocalMotion.current
     if (motion.mode != MotionMode.LIQUID) {
-        // 非液态档：Material3 开关原样（同一对强调色），观感与改版前逐字一致
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            modifier = modifier,
-            enabled = enabled,
-            colors = SwitchDefaults.colors(
-                checkedTrackColor = WotaColor.accentActive,
-                checkedThumbColor = WotaColor.onAccent
-            )
+        // 非液态档：Material3 开关原样（同一对强调色），观感与改版前逐字一致几何/颜色；
+        // 105/§9.7：PLAIN 按压缩放 0.98、FLUENT 0.97（reduced 1.0 直达），只动 graphicsLayer。
+        val interaction = remember { MutableInteractionSource() }
+        val pressed by interaction.collectIsPressedAsState()
+        val pressScale by animateFloatAsState(
+            targetValue = if (pressed) motion.pressScale else 1f,
+            animationSpec = motion.press,
+            label = "switchPressScale"
         )
+        Box(modifier.graphicsLayer { scaleX = pressScale; scaleY = pressScale }) {
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                enabled = enabled,
+                interactionSource = interaction,
+                colors = SwitchDefaults.colors(
+                    checkedTrackColor = WotaColor.accentActive,
+                    checkedThumbColor = WotaColor.onAccent
+                )
+            )
+        }
         return
     }
     LiquidGestureSwitch(checked, onCheckedChange, modifier, enabled)
@@ -178,7 +190,7 @@ private fun LiquidGestureSwitch(
     Box(
         modifier
             .size(TrackWidth, TrackHeight)
-            .alpha(if (enabled) 1f else 0.4f)
+            .alpha(if (enabled) 1f else 0.38f)
             .clip(WotaShape.pill)
             .drawBehind {
                 // 轨道：整枚药丸即状态本体（描边只在关态画——底板色在近黑底上需要一道轮廓才成"物体"）
