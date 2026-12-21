@@ -1047,9 +1047,9 @@ private fun ZoomPill(
     }
 }
 
-/** 画布 46/47 对焦弹窗的 2 列等宽玻璃按钮（r8；内容定宽约束由调用方 weight(1f) 填充整行）。 */
+/** 画布 46/47 对焦与 50/51 闪光灯的 2 列等宽玻璃按钮（r8；由调用方 weight(1f) 填充整行）。 */
 @Composable
-private fun FocusWideChoice(
+private fun WideChoiceButton(
     label: String,
     selected: Boolean,
     enabled: Boolean,
@@ -1131,10 +1131,10 @@ private fun FocusPill(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 rowOptions.forEach { opt ->
-                    FocusWideChoice(
+                    WideChoiceButton(
                         label = opt.label,
                         selected = opt.value == afMode.ordinal,
-                        enabled = opt.enabled && editable,
+                        enabled = editable && opt.enabled,
                         onClick = {
                             when {
                                 !opt.enabled -> onUnsupported()
@@ -1194,10 +1194,10 @@ private fun FocusPill(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             quickOptions.forEach { opt ->
-                FocusWideChoice(
+                WideChoiceButton(
                     label = opt.label,
                     selected = opt.value == 1 && focusLocked,
-                    enabled = opt.enabled && editable,
+                    enabled = editable && opt.enabled,
                     onClick = {
                         when {
                             opt.value == 0 -> onFocusCenter()
@@ -1267,20 +1267,32 @@ private fun FlashPill(
     ) {
         if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
         if (!available) Note(R.string.unsupported_by_device, WotaColor.warn)
-        PillChoices(
-            options = Flash.values().mapIndexed { i, f -> PillOption(f.ordinal, names[i], available) },
-            selected = flash.ordinal,
-            columns = 2,
-            onPick = { opt ->
-                if (!opt.enabled) {
-                    onUnsupported()
-                } else {
-                    params.flash.value = Flash.values()[opt.value]
-                    onClose()
+        // 画布 50/51：四档 2×2 等宽玻璃按钮；点击仍写 flash 并关闭，能力/只读门禁原样。
+        val flashOptions = Flash.values().mapIndexed { i, f -> PillOption(f.ordinal, names[i], available) }
+        flashOptions.chunked(2).forEach { rowOptions ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                rowOptions.forEach { opt ->
+                    WideChoiceButton(
+                        label = opt.label,
+                        selected = opt.value == flash.ordinal,
+                        enabled = editable && opt.enabled,
+                        onClick = {
+                            if (!opt.enabled) {
+                                onUnsupported()
+                            } else {
+                                params.flash.value = Flash.values()[opt.value]
+                                onClose()
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
-            },
-            enabled = editable
-        )
+                repeat(2 - rowOptions.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
     }
 }
 
@@ -2259,3 +2271,4 @@ private fun AudioPill(
         onDismiss = onClose
     )
 }
+
