@@ -161,7 +161,8 @@ private fun WotaNoticeStackItem(
 ) {
     val mtn = LocalMotion.current
     val appear = remember(item.key) { Animatable(0f) }
-    val slidePx = with(LocalDensity.current) { 8.dp.toPx() }
+    // §9.2：上移 8vp（液态）/4vp（流畅）/0（无动画、reduced），配合 motion.float 淡入淡出
+    val slidePx = with(LocalDensity.current) { mtn.toastRiseDp.dp.toPx() }
     LaunchedEffect(item.key) {
         appear.animateTo(1f, mtn.float)
         delay(durationMs)

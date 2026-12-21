@@ -1217,12 +1217,15 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
             }
         }
         // 画布 81/85：选片失败/同步结果/播放错误走公共 InlineNote（红/橙/蓝/绿语义竖条），保留玻璃底座
+        val toastRisePx = with(androidx.compose.ui.platform.LocalDensity.current) {
+            mtn.toastRiseDp.dp.roundToPx()
+        }
         androidx.compose.animation.AnimatedVisibility(
             visible = msg != null,
             enter = androidx.compose.animation.fadeIn(mtn.float) +
-                androidx.compose.animation.slideInVertically(mtn.offset) { it },
+                androidx.compose.animation.slideInVertically(mtn.toastRiseOffset) { toastRisePx },
             exit = androidx.compose.animation.fadeOut(mtn.float) +
-                androidx.compose.animation.slideOutVertically(mtn.offset) { it },
+                androidx.compose.animation.slideOutVertically(mtn.toastRiseOffset) { toastRisePx },
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
             Box(

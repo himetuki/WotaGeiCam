@@ -1305,10 +1305,11 @@ fun PlayerScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                val toastRisePx = with(LocalDensity.current) { cm.toastRiseDp.dp.roundToPx() }
                 AnimatedVisibility(
                     visible = msg != null,
-                    enter = fadeIn(cm.float) + slideInVertically(cm.offset) { it },
-                    exit = fadeOut(cm.float) + slideOutVertically(cm.offset) { it }
+                    enter = fadeIn(cm.float) + slideInVertically(cm.toastRiseOffset) { toastRisePx },
+                    exit = fadeOut(cm.float) + slideOutVertically(cm.toastRiseOffset) { toastRisePx }
                 ) {
                     PlayerBannerCard(
                         text = msgSnapshot,

@@ -235,6 +235,30 @@ class MotionSpec(val mode: MotionMode, private val timeScale: Float, private val
         if (reduced || mode == MotionMode.PLAIN) 0
         else (index.coerceAtLeast(0) * 20).coerceAtMost(60)
 
+    /** 96/§9.2 Toast/提示浮层上移距离：液态 8vp / 流畅 4vp / 无动画与 reduced 0 */
+    val toastRiseDp: Float = when {
+        reduced -> 0f
+        mode == MotionMode.LIQUID -> 8f
+        mode == MotionMode.FLUENT -> 4f
+        else -> 0f
+    }
+
+    /** Toast 进出场短位移的像素槽：液态 spring .32/.65、流畅 415、无动画 120 线性、reduced 0 */
+    val toastRiseOffset: FiniteAnimationSpec<IntOffset> = when (mode) {
+        MotionMode.LIQUID -> if (reduced) {
+            tween(0, easing = LinearEasing)
+        } else {
+            LiquidSpring.spec(
+                responseSeconds = LIQUID_FLOAT_RESPONSE,
+                dampingFraction = LIQUID_FLOAT_DAMPING,
+                timeScale = scale,
+                visibilityThreshold = IntOffset.Zero
+            )
+        }
+        MotionMode.FLUENT -> tween(scaled(COMMIT_MS), easing = fluentEasing)
+        MotionMode.PLAIN -> tween(scaled(PLAIN_MS), easing = LinearEasing)
+    }
+
     /** 96 标题文字上浮：液态 8vp / 流畅 4vp / 无动画与 reduced 0（配合 float 槽位淡入上移） */
     val titleRiseDp: Float = when {
         reduced -> 0f
