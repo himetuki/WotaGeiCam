@@ -146,6 +146,26 @@ class MotionSpec(val mode: MotionMode, private val timeScale: Float, private val
         }
     }
 
+    /**
+     * 设置页「动画风格」三选项的选中胶囊迁格（画布 95）：过渡由**被点选项自身风格**决定。
+     * 液态 = spring 0.42s / 0.65（画布 95 的 Jelly 拉伸回弹）；
+     * 流畅 = 415ms WotaEasing 无过冲；无动画 = 120ms 线性；减少动效 = 0ms 直达。
+     * 只驱动 graphicsLayer translationX/scaleX，不改布局尺寸（MotionHygiene 红线）。
+     */
+    fun capsuleSpec(clicked: MotionMode): FiniteAnimationSpec<Float> = when (clicked) {
+        MotionMode.PLAIN -> tween(scaled(PLAIN_MS), easing = LinearEasing)
+        MotionMode.FLUENT -> tween(scaled(COMMIT_MS), easing = fluentEasing)
+        MotionMode.LIQUID -> if (reduced) {
+            tween(0)
+        } else {
+            LiquidSpring.spec(
+                responseSeconds = LIQUID_OFFSET_RESPONSE,
+                dampingFraction = 0.65f,
+                timeScale = scale
+            )
+        }
+    }
+
     /** 像素位移（抽屉/面板滑入滑出）；离散类型给零阈值保证动画收尾 */
     val offset: FiniteAnimationSpec<IntOffset> = when (mode) {
         MotionMode.PLAIN -> tween(scaled(PLAIN_MS), easing = LinearEasing)

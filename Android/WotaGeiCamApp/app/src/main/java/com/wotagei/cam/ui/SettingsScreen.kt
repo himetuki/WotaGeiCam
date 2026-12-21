@@ -981,7 +981,11 @@ private fun BlockMotion(prefs: SharedPreferences) {
         MotionMode.FLUENT to fluentLabel,
         MotionMode.PLAIN to plainLabel,
     )
-    Row(
+    // 画布 95：三选项共用 300×52 容器；选中胶囊按**被点选项自身风格**迁格，
+    // 液态带 1.5× 拉伸回弹；用 graphicsLayer 位移/缩放（只动 transform，不动布局与颜色）。
+    val motion = LocalMotion.current
+    var lastPicked by remember { mutableStateOf(motionMode) }
+    BoxWithConstraints(
         Modifier
             .widthIn(max = 300.dp)
             .fillMaxWidth()
@@ -994,42 +998,91 @@ private fun BlockMotion(prefs: SharedPreferences) {
                 borderAlpha = 0.12f,
             )
             .padding(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically
+        contentAlignment = Alignment.CenterStart
     ) {
-        modes.forEach { mode ->
-            val selected = mode == motionMode
-            val shape = RoundedCornerShape(WotaShape.chip)
-            Box(
-                Modifier
-                    .weight(1f)
-                    .height(36.dp)
-                    .wotaGlass(
-                        tier = WotaGlass.thin,
-                        shape = shape,
-                        tint = if (selected) WotaColor.brand else WotaColor.surface,
-                        tintAlpha = if (selected) 0.18f else 0.06f,
-                        borderColor = if (selected) WotaColor.brand else Color.White,
-                        borderAlpha = if (selected) 0.60f else 0.12f,
-                    )
-                    .clip(shape)
-                    .clickable {
-                        motionMode = mode
-                        WotaSettings.setMotionMode(prefs, mode)
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = labels.getValue(mode),
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                    ),
-                    color = if (selected) WotaColor.brand else WotaColor.textMid,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+        val gap = 6.dp
+        val cellW = (maxWidth - gap * 2) / 3
+        val selectedIndex = modes.indexOf(motionMode).coerceAtLeast(0)
+        val slide by animateFloatAsState(
+            targetValue = selectedIndex.toFloat(),
+            animationSpec = motion.capsuleSpec(lastPicked),
+            label = "motionStyleCapsuleSlide"
+        )
+        val chipShape = RoundedCornerShape(WotaShape.chip)
+        // 三格常驻玻璃底
+        Row(
+            Modifier.fillMaxWidth().height(36.dp),
+            horizontalArrangement = Arrangement.spacedBy(gap)
+        ) {
+            repeat(modes.size) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(36.dp)
+                        .wotaGlass(
+                            tier = WotaGlass.thin,
+                            shape = chipShape,
+                            tint = WotaColor.surface,
+                            tintAlpha = 0.06f,
+                            borderColor = Color.White,
+                            borderAlpha = 0.12f,
+                        )
                 )
+            }
+        }
+        // 选中胶囊覆盖层（在标签之下）：translationX 随被点档的 spec 迁移；
+        // 液态迁格期间按与目标的滞后量把胶囊横向拉到最多 1.5×，到位回弹到 1×。
+        Box(
+            Modifier
+                .width(cellW)
+                .height(36.dp)
+                .graphicsLayer {
+                    val gapPx = gap.toPx()
+                    translationX = slide * (cellW.toPx() + gapPx)
+                    val lag = kotlin.math.abs(slide - selectedIndex).coerceIn(0f, 1f)
+                    scaleX = if (lastPicked == MotionMode.LIQUID) 1f + 0.5f * lag else 1f
+                }
+                .wotaGlass(
+                    tier = WotaGlass.thin,
+                    shape = chipShape,
+                    tint = WotaColor.brand,
+                    tintAlpha = 0.18f,
+                    borderColor = WotaColor.brand,
+                    borderAlpha = 0.60f,
+                )
+        )
+        // 可点标签层
+        Row(
+            Modifier.fillMaxWidth().height(36.dp),
+            horizontalArrangement = Arrangement.spacedBy(gap),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            modes.forEach { mode ->
+                val selected = mode == motionMode
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(36.dp)
+                        .clip(chipShape)
+                        .clickable {
+                            lastPicked = mode
+                            motionMode = mode
+                            WotaSettings.setMotionMode(prefs, mode)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = labels.getValue(mode),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        ),
+                        color = if (selected) WotaColor.brand else WotaColor.textMid,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
