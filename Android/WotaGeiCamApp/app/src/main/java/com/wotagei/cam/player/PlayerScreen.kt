@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,9 +29,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -86,7 +87,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -221,8 +221,8 @@ private const val TAG_UI = "WotaUi"
  */
 private val CLIP_POPUP_MIN_WIDTH: Dp = 200.dp
 
-/** 「导出中」进度条定宽：= 弹层最小宽 200 − 壳左右内边距 20；见 ClipExportPopup 里那条 P1 注 */
-private val CLIP_POPUP_PROGRESS_WIDTH: Dp = 180.dp
+/** 「导出中」进度条定宽（画布 75：151×6 r3；宽度经 CLIP_POPUP_PROGRESS_WIDTH 单点配置） */
+private val CLIP_POPUP_PROGRESS_WIDTH: Dp = 151.dp
 
 /**
  * 播放器主屏（画布 02 v2.3 / 18 / 88 / 89）几何与材质常量（可配置默认值）。
@@ -284,6 +284,24 @@ private val PlayerCompactTitleStyle = TextStyle(fontSize = 10.sp, lineHeight = 1
 private val PlayerCardTitleStyle = TextStyle(fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium)
 private val PlayerCardDetailStyle = TextStyle(fontSize = 9.sp, lineHeight = 13.sp, fontWeight = FontWeight.Normal)
 private val PlayerZoomBadgeStyle = MonoStyle.copy(fontSize = 9.sp, lineHeight = 12.sp)
+
+// ---- 画布 28/29/30/31/66/67/72–75 播放侧弹窗公共视觉（2026-12-21 P2；只换壳/行/分段/按钮呈现） ----
+private val PlayerPopupTitleStyle = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+private val PlayerPopupBodyStyle = TextStyle(fontSize = 10.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.Normal)
+private val PlayerPopupLabelStyle = TextStyle(fontSize = 9.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium)
+private val PlayerPopupNoteStyle = TextStyle(fontSize = 9.sp, lineHeight = 13.sp, fontWeight = FontWeight.Normal)
+private val PlayerPopupSectionTitleStyle = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
+private val PlayerPopupButtonStyle = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
+private val PlayerPopupPercentStyle = MonoStyle.copy(fontSize = 10.sp, lineHeight = 14.sp)
+
+/**
+ * 弹窗内容宽：壳（WotaPillPopup）自身左右 10dp + 内容左右 10dp = 画布 20dp 内边距，
+ * 壳外宽 = 内容宽 + 20；不改 PopupMetrics 默认值（画布 28/30:380；66:200；72:400）。
+ */
+private val PlayerPopupContentWidth: Dp = 360.dp
+private val PlayerSpeedPopupContentWidth: Dp = 180.dp
+private val ClipPopupContentWidth: Dp = 380.dp
+private val PlayerPopupButtonHeight: Dp = 36.dp
 
 /** 倍速档位文案（05 文档档位定版：0.1 / 0.3 / 0.5 / 0.75 / 1.0） */
 @StringRes
@@ -1967,6 +1985,254 @@ private fun ArcRepairProgressCard(
 
 // endregion
 
+// region 播放侧弹窗公共视觉（画布 28/29/30/31/66/67/72–75；只改呈现，不改逻辑/回调）
+
+/**
+ * 弹窗统一标题行（画布：标题 15sp 白 100% + 右上 × 14sp textMid + 下方分隔线）：
+ * 壳 WotaPillPopup 的 title 传 null，由内容自绘；关闭 × 复用既有 onDismiss（不新增交互）。
+ */
+@Composable
+private fun PlayerPopupHeader(
+    title: String,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    meta: String? = null
+) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().height(28.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                style = PlayerPopupTitleStyle,
+                color = WotaColor.textHi,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (meta != null) {
+                Text(
+                    text = meta,
+                    style = PlayerPopupLabelStyle,
+                    color = WotaColor.textMid,
+                    maxLines = 1,
+                    modifier = Modifier.padding(end = 8.dp)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onClose
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = stringResource(R.string.pill_dismiss),
+                    tint = WotaColor.textMid,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+        PlayerPopupDivider()
+    }
+}
+
+/** 弹窗内分隔线 1vp（画布 #3A3A3A@0.80）。 */
+@Composable
+private fun PlayerPopupDivider(modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(WotaStroke.hairline)
+            .background(WotaColor.divider.copy(alpha = 0.8f))
+    )
+}
+
+/** 分组小标题（画布 meta 9sp textMid）。 */
+@Composable
+private fun PlayerPopupSectionLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = PlayerPopupLabelStyle,
+        color = WotaColor.textMid,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+    )
+}
+
+/** 分段/选项行：撑满内容宽、子项用 weight(1f) 等分（fillMaxWidth 收在公共件里）。 */
+@Composable
+private fun PlayerPopupSegmentRow(
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content
+    )
+}
+
+/** 选项行：左侧 9sp 标签 + 右侧 chips（WotaChip P0 选中 accent 18%/55% 边）。 */
+@Composable
+private fun PlayerPopupOptionRow(
+    label: String,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = label,
+            style = PlayerPopupLabelStyle,
+            color = WotaColor.textMid,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        content()
+    }
+}
+
+/** 主按钮（画布：brand 实底 + 白字，高 36、pill）；enabled=false 走 valueColor 灰显（WotaTextDim）。 */
+@Composable
+private fun PlayerPopupPrimaryButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    valueColor: ComposeColor? = null
+) {
+    val shape = WotaShape.pill
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(PlayerPopupButtonHeight)
+            .clip(shape)
+            .background(if (enabled) WotaColor.brand else WotaColor.layer)
+            .clickable(
+                enabled = enabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = PlayerPopupButtonStyle,
+            color = if (enabled) WotaColor.onAccent else (valueColor ?: WotaTextDim),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/** 次按钮（画布：白 6% 底 + 白 16% 边 + 白字；accent=true 为导出取消 pill：brand 22% 底 + brand 90% 边）。 */
+@Composable
+private fun PlayerPopupSecondaryButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    accent: Boolean = false
+) {
+    val shape = WotaShape.pill
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(PlayerPopupButtonHeight)
+            .clip(shape)
+            .background(
+                if (accent) WotaColor.accent.copy(alpha = 0.22f)
+                else ComposeColor.White.copy(alpha = 0.06f)
+            )
+            .border(
+                WotaStroke.hairline,
+                if (accent) WotaColor.accent.copy(alpha = 0.90f)
+                else ComposeColor.White.copy(alpha = 0.16f),
+                shape
+            )
+            .clickable(
+                enabled = enabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = PlayerPopupButtonStyle,
+            color = if (enabled) WotaColor.textHi else WotaTextDim,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/** 可选行（画布 28 选轨行）：glassThin r8；选中 accent 18% 底 + accent 55% 边 + 右 ✓。 */
+@Composable
+private fun PlayerPopupSelectableRow(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 40.dp)
+            .wotaGlass(
+                tier = WotaGlass.thin,
+                shape = RoundedCornerShape(WotaShape.chip),
+                tint = if (selected) WotaColor.accent else WotaColor.surface,
+                tintAlpha = if (selected) 0.18f else null,
+                borderColor = if (selected) WotaColor.accent else ComposeColor.White,
+                borderAlpha = if (selected) 0.55f else WotaGlass.BORDER_ALPHA
+            )
+            .clickable(
+                enabled = enabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = PlayerPopupBodyStyle,
+            color = if (enabled) WotaColor.textHi else WotaTextDim,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (selected) {
+            Icon(
+                imageVector = Icons.Outlined.Check,
+                contentDescription = null,
+                tint = WotaColor.accent,
+                modifier = Modifier.size(14.dp)
+            )
+        }
+    }
+}
+
+// endregion
+
 /**
  * 倍速选择弹窗：底栏窄，五档收进来。
  *
@@ -1984,27 +2250,35 @@ internal fun SpeedTierPopup(
     onPick: (Float) -> Unit,
     onDismiss: () -> Unit
 ) {
-    WotaPillPopup(anchor, onDismiss, title = stringResource(R.string.player_speed_title)) {
+    // 画布 66/67：外宽 200（内容 180 + 壳 20），标题 15sp 白 + ×，五档行高 34、行间分隔 1px、
+    // 选中行右 ✓ accent；档位/回调/标题串全部保持既有口径。
+    WotaPillPopup(anchor, onDismiss) {
         Column(
-            // 下限只兜「最短档 + 对勾」仍有一点命中余量，上限交给壳的 400dp max
-            Modifier.widthIn(min = 96.dp)
+            Modifier
+                .width(PlayerSpeedPopupContentWidth)
+                .padding(horizontal = 10.dp)
         ) {
-            PlayerSpeedTiers.TIERS.forEach { tier ->
+            PlayerPopupHeader(
+                title = stringResource(R.string.player_speed_title),
+                onClose = onDismiss
+            )
+            Spacer(Modifier.height(4.dp))
+            PlayerSpeedTiers.TIERS.forEachIndexed { index, tier ->
                 val picked = tier == current
                 Row(
                     Modifier
-                        .clickable { onPick(tier) }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                        .fillMaxWidth()
+                        .height(34.dp)
+                        .clickable { onPick(tier) },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        stringResource(speedLabelRes(tier)),
-                        style = MaterialTheme.typography.labelMedium,
-                        // 选中态不用 accent 当文字色：accent 换 HarmonyOS 蓝（2026-10-01）后
-                        // 蓝字压 WotaSurface 小字 CR≈3.37 过不了正文档 4.5；选中语义由旁边那枚
-                        // accent 对勾承担（图形件过 3.0 大字/图形档即可，contrast-audit 实测）
-                        color = WotaText,
-                        modifier = Modifier.padding(end = 8.dp)
+                        text = stringResource(speedLabelRes(tier)),
+                        style = PlayerPopupBodyStyle,
+                        // 选中语义由右侧 accent 对勾承担（蓝小字压底对比度不足，沿用既有裁决）
+                        color = WotaColor.textHi,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
                     )
                     if (picked) {
                         Icon(
@@ -2015,7 +2289,16 @@ internal fun SpeedTierPopup(
                         )
                     }
                 }
+                if (index != PlayerSpeedTiers.TIERS.lastIndex) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(WotaStroke.hairline)
+                            .background(WotaColor.divider.copy(alpha = 0.4f))
+                    )
+                }
             }
+            Spacer(Modifier.height(4.dp))
         }
     }
 }
@@ -2059,114 +2342,123 @@ private fun ClipExportPopup(
     WotaPillPopup(
         anchor = anchor,
         onDismiss = onDismiss,
-        modifier = Modifier.widthIn(min = CLIP_POPUP_MIN_WIDTH),
-        title = stringResource(R.string.player_clip_title)
+        modifier = Modifier.widthIn(min = CLIP_POPUP_MIN_WIDTH)
     ) {
-        // 进度窗的区间跟随任务快照，编辑 A/B 或换片后仍显示实际导出的区间。
-        if (export != null) ExportSourceLabel(export.request)
-        if (range != null) {
-            Text(
-                stringResource(R.string.player_clip_in, formatDuration(range.first)),
-                style = MaterialTheme.typography.bodySmall,
-                color = WotaText
+        // 画布 72–75：外宽 400（内容 380 + 壳 20）；标题 15sp + × / 区间读数 / 分段 / 效果 chips / 实心主按钮。
+        Column(
+            Modifier
+                .width(ClipPopupContentWidth)
+                .padding(horizontal = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            PlayerPopupHeader(
+                title = stringResource(R.string.player_clip_title),
+                onClose = onDismiss
             )
-            Text(
-                stringResource(R.string.player_clip_out, formatDuration(range.second)),
-                style = MaterialTheme.typography.bodySmall,
-                color = WotaText
-            )
-            Text(
-                stringResource(
-                    R.string.player_clip_keep,
-                    formatDuration(range.second - range.first),
-                    formatDuration(displayDuration)
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = WotaTextDim
-            )
-        }
-        if (export != null) {
-            ExportProgressContent(export, onCancel)
-        } else if (range != null) {
-            // 音轨选择：只导选中的那一条。单音轨片只亮环境音；内录项在引擎尚未上报第二条
-            // 音频组时置灰（与 TrackPickPopup 同口径——点了没反应比置灰更糟）
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            // 进度窗的区间跟随任务快照，编辑 A/B 或换片后仍显示实际导出的区间。
+            if (export != null) ExportSourceLabel(export.request)
+            if (range != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        stringResource(R.string.player_clip_in, formatDuration(range.first)),
+                        style = PlayerPopupBodyStyle,
+                        color = WotaColor.textHi,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        stringResource(R.string.player_clip_out, formatDuration(range.second)),
+                        style = PlayerPopupBodyStyle,
+                        color = WotaColor.textHi,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        stringResource(
+                            R.string.player_clip_keep,
+                            formatDuration(range.second - range.first),
+                            formatDuration(displayDuration)
+                        ),
+                        style = PlayerPopupNoteStyle,
+                        color = WotaColor.textMid,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (export != null) {
+                ExportProgressContent(export, onCancel)
+            } else if (range != null) {
+                // 音轨选择：只导选中的那一条。单音轨片只亮环境音；内录项在引擎尚未上报第二条
+                // 音频组时置灰（与 TrackPickPopup 同口径——点了没反应比置灰更糟）
+                PlayerPopupSectionLabel(stringResource(R.string.player_track_export))
+                PlayerPopupSegmentRow {
+                    WotaChip(
+                        label = stringResource(R.string.player_track_env),
+                        selected = track == SelectedTrack.ENV,
+                        onClick = { onPickTrack(SelectedTrack.ENV) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    WotaChip(
+                        label = stringResource(R.string.player_track_cap),
+                        selected = track == SelectedTrack.CAP,
+                        enabled = dualReady,
+                        // enabled 本身不新造灰显视觉（Widgets.kt 的 [WotaChip] 注）：不补 valueColor
+                        // 就是"看起来能点、点了没反应"——双音轨片在引擎上报第二条音频组之前正是这个态
+                        valueColor = if (dualReady) null else WotaTextDim,
+                        onClick = { onPickTrack(SelectedTrack.CAP) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                // 导出方式（2026-10-28）：无损 = 既有重封；后渲染 = 重编码并应用 Glow/降噪。
+                //
+                // 后渲染 chip **恒可点**（2026-11-07 真机「点后渲染没反应」修复）：此前这里按
+                // sceneEffects.active 置灰，但 WotaChip 的 enabled 不带视觉（Widgets.kt 的注），
+                // chip 看着与可点态一模一样；而效果配置区只在 mode==1 才出现 ⇒ 冷态（光晕/降噪/
+                // 残影全关）既点不进后渲染、也就永远打不开配置区里的效果开关（死锁）。
+                // 现在选进后渲染就露出配置区；一项效果都没开时由导出钮拦住（clipExportReady），
+                // 既不偷偷降级成无损，也不白跑几分钟重编码。
+                PlayerPopupSectionLabel(stringResource(R.string.player_clip_mode))
+                PlayerPopupSegmentRow {
+                    WotaChip(
+                        label = stringResource(R.string.player_clip_mode_lossless),
+                        selected = mode == 0,
+                        onClick = { onPickMode(0) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    WotaChip(
+                        label = stringResource(R.string.player_clip_mode_scene),
+                        selected = mode == 1,
+                        onClick = { onPickMode(1) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
                 Text(
-                    stringResource(R.string.player_track_export),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = WotaTextDim
+                    sceneEffectNote(sceneEffects, mode),
+                    style = PlayerPopupNoteStyle,
+                    color = WotaColor.textMid
                 )
-                WotaChip(
-                    label = stringResource(R.string.player_track_env),
-                    selected = track == SelectedTrack.ENV,
-                    onClick = { onPickTrack(SelectedTrack.ENV) }
+                // 本次导出效果配置（2026-10-29 用户需求：后渲染导出不直接开渲，先在这里配光晕/降噪/残影）
+                if (mode == 1) {
+                    ExportEffectConfig(glowCfg, denoiseOn, echoCfg, onGlowChange, onDenoiseChange, onEchoChange)
+                }
+                val exportReady = clipExportReady(mode == 1, sceneEffects)
+                PlayerPopupPrimaryButton(
+                    label = stringResource(R.string.player_clip_export),
+                    enabled = exportReady,
+                    // 不可点必须看得见：主按钮的灰显由 valueColor 表达（WotaTextDim），
+                    // "为什么不能点"由上一行的 sceneEffectNote 讲。
+                    valueColor = if (exportReady) null else WotaTextDim,
+                    onClick = onExport
                 )
-                WotaChip(
-                    label = stringResource(R.string.player_track_cap),
-                    selected = track == SelectedTrack.CAP,
-                    enabled = dualReady,
-                    // enabled 本身不新造灰显视觉（Widgets.kt 的 [WotaChip] 注）：不补 valueColor
-                    // 就是"看起来能点、点了没反应"——双音轨片在引擎上报第二条音频组之前正是这个态
-                    valueColor = if (dualReady) null else WotaTextDim,
-                    onClick = { onPickTrack(SelectedTrack.CAP) }
-                )
-            }
-            // 导出方式（2026-10-28）：无损 = 既有重封；后渲染 = 重编码并应用 Glow/降噪。
-            //
-            // 后渲染 chip **恒可点**（2026-11-07 真机「点后渲染没反应」修复）：此前这里按
-            // sceneEffects.active 置灰，但 WotaChip 的 enabled 不带视觉（Widgets.kt 的注），
-            // chip 看着与可点态一模一样；而效果配置区只在 mode==1 才出现 ⇒ 冷态（光晕/降噪/
-            // 残影全关）既点不进后渲染、也就永远打不开配置区里的效果开关（死锁）。
-            // 现在选进后渲染就露出配置区；一项效果都没开时由导出钮拦住（clipExportReady），
-            // 既不偷偷降级成无损，也不白跑几分钟重编码。
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            } else {
                 Text(
-                    stringResource(R.string.player_clip_mode),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = WotaTextDim
-                )
-                WotaChip(
-                    label = stringResource(R.string.player_clip_mode_lossless),
-                    selected = mode == 0,
-                    onClick = { onPickMode(0) }
-                )
-                WotaChip(
-                    label = stringResource(R.string.player_clip_mode_scene),
-                    selected = mode == 1,
-                    onClick = { onPickMode(1) }
+                    stringResource(R.string.player_clip_need_ab),
+                    style = PlayerPopupNoteStyle,
+                    color = WotaColor.textMid
                 )
             }
-            Text(
-                sceneEffectNote(sceneEffects, mode),
-                style = MaterialTheme.typography.bodySmall,
-                color = WotaTextDim
-            )
-            // 本次导出效果配置（2026-10-29 用户需求：后渲染导出不直接开渲，先在这里配光晕/降噪/残影）
-            if (mode == 1) {
-                ExportEffectConfig(glowCfg, denoiseOn, echoCfg, onGlowChange, onDenoiseChange, onEchoChange)
-            }
-            val exportReady = clipExportReady(mode == 1, sceneEffects)
-            WotaChip(
-                label = stringResource(R.string.player_clip_export),
-                selected = exportReady,
-                // 不可点必须看得见：WotaChip 的 enabled 不新造视觉，灰显由 valueColor 表达
-                //（Widgets.kt 的 [enabled] 注）；"为什么不能点"由上一行的 sceneEffectNote 讲。
-                enabled = exportReady,
-                valueColor = if (exportReady) null else WotaTextDim,
-                onClick = onExport
-            )
-        } else {
-            Text(
-                stringResource(R.string.player_clip_need_ab),
-                style = MaterialTheme.typography.bodySmall,
-                color = WotaTextDim
-            )
+            Spacer(Modifier.height(2.dp))
         }
     }
 }
@@ -2186,197 +2478,179 @@ private fun ExportEffectConfig(
     onDenoiseChange: (Boolean) -> Unit,
     onEchoChange: (EchoParams) -> Unit
 ) {
-    Text(
-        stringResource(R.string.player_clip_cfg_title),
-        style = MaterialTheme.typography.bodySmall,
-        color = WotaText
-    )
-    Text(
-        stringResource(R.string.player_clip_cfg_note),
-        style = MaterialTheme.typography.bodySmall,
-        color = WotaTextDim
-    )
-    // ---- 光晕：开/关
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    // 画布 74：效果配置区（面板内分组行）；所有开关/滑杆/色盘/文案保持既有接线与资源。
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            stringResource(R.string.player_clip_cfg_glow),
-            style = MaterialTheme.typography.bodySmall,
-            color = WotaTextDim
+            stringResource(R.string.player_clip_cfg_title),
+            style = PlayerPopupSectionTitleStyle,
+            color = WotaColor.textHi
         )
-        WotaChip(
-            label = stringResource(R.string.player_clip_cfg_off),
-            selected = !glow.enabled,
-            onClick = { onGlowChange(glow.copy(enabled = false)) }
-        )
-        WotaChip(
-            label = stringResource(R.string.player_clip_cfg_on),
-            selected = glow.enabled,
-            onClick = { onGlowChange(glow.copy(enabled = true)) }
-        )
-    }
-    if (glow.enabled) {
-        // 阈值 80..100（2026-11-08 与录制页同口径收窄+细化：步长 5→1；100% = 只给最亮像素加光晕）；
-        // 强度/混合与录制页同名同义
-        PillSlider(
-            value = glow.threshold * 100f, lo = 80f, hi = 100f,
-            onValueChange = { onGlowChange(glow.copy(threshold = it / 100f)) },
-            snapKey = null,
-            ladder = percentLadder(80, 100, 1),
-            step = 1f,
-            label = stringResource(R.string.player_clip_cfg_threshold),
-            format = { String.format(java.util.Locale.US, "%.0f%%", it) }
-        )
-        PillSlider(
-            value = glow.gain * 100f, lo = 0f, hi = 400f,
-            onValueChange = { onGlowChange(glow.copy(gain = it / 100f)) },
-            snapKey = null,
-            ladder = percentLadder(0, 400, 25),
-            step = 25f,
-            label = stringResource(R.string.player_clip_cfg_gain),
-            format = { String.format(java.util.Locale.US, "%.0f%%", it) }
-        )
-        PillSlider(
-            value = glow.blend * 100f, lo = 0f, hi = 100f,
-            onValueChange = { onGlowChange(glow.copy(blend = it / 100f)) },
-            snapKey = null,
-            ladder = percentLadder(0, 100, 5),
-            step = 5f,
-            label = stringResource(R.string.player_clip_cfg_blend),
-            format = { String.format(java.util.Locale.US, "%.0f%%", it) }
-        )
-    }
-    // ---- 降噪：开/关（离线统一 GPU 双边，无 HAL 档位概念）
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
         Text(
-            stringResource(R.string.player_clip_cfg_denoise),
-            style = MaterialTheme.typography.bodySmall,
-            color = WotaTextDim
+            stringResource(R.string.player_clip_cfg_note),
+            style = PlayerPopupNoteStyle,
+            color = WotaColor.textMid
         )
-        WotaChip(
-            label = stringResource(R.string.player_clip_cfg_off),
-            selected = !denoiseOn,
-            onClick = { onDenoiseChange(false) }
-        )
-        WotaChip(
-            label = stringResource(R.string.player_clip_cfg_on),
-            selected = denoiseOn,
-            onClick = { onDenoiseChange(true) }
-        )
-    }
-    // ---- 残影（R2 第三路）：开/关 + 模式 + 倍数；提亮拖尾档再露阈值/强度
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text(
-            stringResource(R.string.player_clip_cfg_echo),
-            style = MaterialTheme.typography.bodySmall,
-            color = WotaTextDim
-        )
-        WotaChip(
-            label = stringResource(R.string.player_clip_cfg_off),
-            selected = !echo.enabled,
-            onClick = { onEchoChange(echo.copy(enabled = false)) }
-        )
-        WotaChip(
-            label = stringResource(R.string.player_clip_cfg_on),
-            selected = echo.enabled,
-            onClick = { onEchoChange(echo.copy(enabled = true)) }
-        )
-    }
-    if (echo.enabled) {
-        // 模式：保持亮度（max 星轨式）/ 提亮拖尾（高光加法），与录制页残影面板同口径
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        // ---- 光晕：开/关
+        PlayerPopupOptionRow(label = stringResource(R.string.player_clip_cfg_glow)) {
             WotaChip(
-                label = stringResource(R.string.player_clip_cfg_echo_keep),
-                selected = echo.mode == EchoMode.KEEP_BRIGHTNESS,
-                onClick = { onEchoChange(echo.copy(mode = EchoMode.KEEP_BRIGHTNESS)) }
+                label = stringResource(R.string.player_clip_cfg_off),
+                selected = !glow.enabled,
+                onClick = { onGlowChange(glow.copy(enabled = false)) }
             )
             WotaChip(
-                label = stringResource(R.string.player_clip_cfg_echo_trail),
-                selected = echo.mode == EchoMode.TRAIL,
-                onClick = { onEchoChange(echo.copy(mode = EchoMode.TRAIL)) }
+                label = stringResource(R.string.player_clip_cfg_on),
+                selected = glow.enabled,
+                onClick = { onGlowChange(glow.copy(enabled = true)) }
             )
         }
-        // 倍数 2..10（整数梯恒定吸附，不进设置页吸附开关）；换算 echoDecayOf 在决策/GL 层
-        PillSlider(
-            value = echo.multiplier.toFloat(), lo = 2f, hi = 10f,
-            onValueChange = { onEchoChange(echo.copy(multiplier = it.toInt())) },
-            snapKey = null,
-            ladder = (2..10).map { it.toFloat() },
-            step = 1f,
-            label = stringResource(R.string.player_clip_cfg_echo_multiplier),
-            format = { String.format(java.util.Locale.US, "%.0f×", it) }
-        )
-        if (echo.mode == EchoMode.TRAIL) {
-            // 拖尾颜色补丁（plan/35，2026-11-09）：加/减/择/除 四模式 + 色盘 + 择色容差。
-            // 与阈值/强度同一条面板纪律：只写本地 clipEcho 副本，不反写落盘；双击色盘同样回 OFF+白
-            PillChoices(
-                options = listOf(
-                    EchoTrailColorMode.OFF to R.string.cam_echo_tcm_off,
-                    EchoTrailColorMode.ADD to R.string.cam_echo_tcm_add,
-                    EchoTrailColorMode.SUBTRACT to R.string.cam_echo_tcm_sub,
-                    EchoTrailColorMode.ONLY to R.string.cam_echo_tcm_only,
-                    EchoTrailColorMode.EXCEPT to R.string.cam_echo_tcm_except
-                ).map { PillOption(it.first.ordinal, stringResource(it.second)) },
-                selected = echo.trailColorMode.ordinal,
-                columns = 3,
-                onPick = { opt -> onEchoChange(echo.copy(trailColorMode = EchoTrailColorMode.values()[opt.value])) }
+        if (glow.enabled) {
+            // 阈值 80..100（2026-11-08 与录制页同口径收窄+细化：步长 5→1；100% = 只给最亮像素加光晕）；
+            // 强度/混合与录制页同名同义
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                PillSlider(
+                    value = glow.threshold * 100f, lo = 80f, hi = 100f,
+                    onValueChange = { onGlowChange(glow.copy(threshold = it / 100f)) },
+                    snapKey = null,
+                    ladder = percentLadder(80, 100, 1),
+                    step = 1f,
+                    label = stringResource(R.string.player_clip_cfg_threshold),
+                    format = { String.format(java.util.Locale.US, "%.0f%%", it) }
+                )
+                PillSlider(
+                    value = glow.gain * 100f, lo = 0f, hi = 400f,
+                    onValueChange = { onGlowChange(glow.copy(gain = it / 100f)) },
+                    snapKey = null,
+                    ladder = percentLadder(0, 400, 25),
+                    step = 25f,
+                    label = stringResource(R.string.player_clip_cfg_gain),
+                    format = { String.format(java.util.Locale.US, "%.0f%%", it) }
+                )
+                PillSlider(
+                    value = glow.blend * 100f, lo = 0f, hi = 100f,
+                    onValueChange = { onGlowChange(glow.copy(blend = it / 100f)) },
+                    snapKey = null,
+                    ladder = percentLadder(0, 100, 5),
+                    step = 5f,
+                    label = stringResource(R.string.player_clip_cfg_blend),
+                    format = { String.format(java.util.Locale.US, "%.0f%%", it) }
+                )
+            }
+        }
+        // ---- 降噪：开/关（离线统一 GPU 双边，无 HAL 档位概念）
+        PlayerPopupOptionRow(label = stringResource(R.string.player_clip_cfg_denoise)) {
+            WotaChip(
+                label = stringResource(R.string.player_clip_cfg_off),
+                selected = !denoiseOn,
+                onClick = { onDenoiseChange(false) }
             )
-            WotaColorWheel(
-                current = echo.trailColor,
-                editable = true,
-                labelRes = R.string.cam_echo_trail_color,
-                onPick = { onEchoChange(echo.copy(trailColor = it)) },
-                onDoubleTap = {
-                    onEchoChange(
-                        echo.copy(
-                            trailColorMode = EchoTrailColorMode.OFF,
-                            trailColor = ECHO_TRAIL_COLOR_DEFAULT
-                        )
+            WotaChip(
+                label = stringResource(R.string.player_clip_cfg_on),
+                selected = denoiseOn,
+                onClick = { onDenoiseChange(true) }
+            )
+        }
+        // ---- 残影（R2 第三路）：开/关 + 模式 + 倍数；提亮拖尾档再露阈值/强度
+        PlayerPopupOptionRow(label = stringResource(R.string.player_clip_cfg_echo)) {
+            WotaChip(
+                label = stringResource(R.string.player_clip_cfg_off),
+                selected = !echo.enabled,
+                onClick = { onEchoChange(echo.copy(enabled = false)) }
+            )
+            WotaChip(
+                label = stringResource(R.string.player_clip_cfg_on),
+                selected = echo.enabled,
+                onClick = { onEchoChange(echo.copy(enabled = true)) }
+            )
+        }
+        if (echo.enabled) {
+            // 模式：保持亮度（max 星轨式）/ 提亮拖尾（高光加法），与录制页残影面板同口径
+            PlayerPopupSegmentRow {
+                WotaChip(
+                    label = stringResource(R.string.player_clip_cfg_echo_keep),
+                    selected = echo.mode == EchoMode.KEEP_BRIGHTNESS,
+                    onClick = { onEchoChange(echo.copy(mode = EchoMode.KEEP_BRIGHTNESS)) },
+                    modifier = Modifier.weight(1f)
+                )
+                WotaChip(
+                    label = stringResource(R.string.player_clip_cfg_echo_trail),
+                    selected = echo.mode == EchoMode.TRAIL,
+                    onClick = { onEchoChange(echo.copy(mode = EchoMode.TRAIL)) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                // 倍数 2..10（整数梯恒定吸附，不进设置页吸附开关）；换算 echoDecayOf 在决策/GL 层
+                PillSlider(
+                    value = echo.multiplier.toFloat(), lo = 2f, hi = 10f,
+                    onValueChange = { onEchoChange(echo.copy(multiplier = it.toInt())) },
+                    snapKey = null,
+                    ladder = (2..10).map { it.toFloat() },
+                    step = 1f,
+                    label = stringResource(R.string.player_clip_cfg_echo_multiplier),
+                    format = { String.format(java.util.Locale.US, "%.0f×", it) }
+                )
+                if (echo.mode == EchoMode.TRAIL) {
+                    // 拖尾颜色补丁（plan/35，2026-11-09）：加/减/择/除 四模式 + 色盘 + 择色容差。
+                    // 与阈值/强度同一条面板纪律：只写本地 clipEcho 副本，不反写落盘；双击色盘同样回 OFF+白
+                    PillChoices(
+                        options = listOf(
+                            EchoTrailColorMode.OFF to R.string.cam_echo_tcm_off,
+                            EchoTrailColorMode.ADD to R.string.cam_echo_tcm_add,
+                            EchoTrailColorMode.SUBTRACT to R.string.cam_echo_tcm_sub,
+                            EchoTrailColorMode.ONLY to R.string.cam_echo_tcm_only,
+                            EchoTrailColorMode.EXCEPT to R.string.cam_echo_tcm_except
+                        ).map { PillOption(it.first.ordinal, stringResource(it.second)) },
+                        selected = echo.trailColorMode.ordinal,
+                        columns = 3,
+                        onPick = { opt -> onEchoChange(echo.copy(trailColorMode = EchoTrailColorMode.values()[opt.value])) }
+                    )
+                    WotaColorWheel(
+                        current = echo.trailColor,
+                        editable = true,
+                        labelRes = R.string.cam_echo_trail_color,
+                        onPick = { onEchoChange(echo.copy(trailColor = it)) },
+                        onDoubleTap = {
+                            onEchoChange(
+                                echo.copy(
+                                    trailColorMode = EchoTrailColorMode.OFF,
+                                    trailColor = ECHO_TRAIL_COLOR_DEFAULT
+                                )
+                            )
+                        }
+                    )
+                    PillSlider(
+                        value = echo.trailTol * 100f,
+                        lo = ECHO_TRAIL_TOL_MIN * 100f, hi = ECHO_TRAIL_TOL_MAX * 100f,
+                        onValueChange = { onEchoChange(echo.copy(trailTol = it / 100f)) },
+                        snapKey = null,
+                        ladder = percentLadder(5, 80, 5),
+                        step = 5f,
+                        // 只对择/除参与（加/减不筛源像素，E6）；整段已在 TRAIL 分支内，这里只灰择/除之外的模式
+                        enabled = echo.trailColorMode == EchoTrailColorMode.ONLY ||
+                            echo.trailColorMode == EchoTrailColorMode.EXCEPT,
+                        label = stringResource(R.string.cam_echo_trail_tol),
+                        format = { String.format(java.util.Locale.US, "%.0f%%", it) }
+                    )
+                    PillSlider(
+                        value = echo.threshold * 100f, lo = 60f, hi = 100f,
+                        onValueChange = { onEchoChange(echo.copy(threshold = it / 100f)) },
+                        snapKey = null,
+                        ladder = percentLadder(60, 100, 5),
+                        step = 5f,
+                        label = stringResource(R.string.player_clip_cfg_echo_threshold),
+                        format = { String.format(java.util.Locale.US, "%.0f%%", it) }
+                    )
+                    PillSlider(
+                        value = echo.gain * 100f, lo = 0f, hi = 200f,
+                        onValueChange = { onEchoChange(echo.copy(gain = it / 100f)) },
+                        snapKey = null,
+                        ladder = percentLadder(0, 200, 10),
+                        step = 10f,
+                        label = stringResource(R.string.player_clip_cfg_echo_gain),
+                        format = { String.format(java.util.Locale.US, "%.0f%%", it) }
                     )
                 }
-            )
-            PillSlider(
-                value = echo.trailTol * 100f,
-                lo = ECHO_TRAIL_TOL_MIN * 100f, hi = ECHO_TRAIL_TOL_MAX * 100f,
-                onValueChange = { onEchoChange(echo.copy(trailTol = it / 100f)) },
-                snapKey = null,
-                ladder = percentLadder(5, 80, 5),
-                step = 5f,
-                // 只对择/除参与（加/减不筛源像素，E6）；整段已在 TRAIL 分支内，这里只灰择/除之外的模式
-                enabled = echo.trailColorMode == EchoTrailColorMode.ONLY ||
-                    echo.trailColorMode == EchoTrailColorMode.EXCEPT,
-                label = stringResource(R.string.cam_echo_trail_tol),
-                format = { String.format(java.util.Locale.US, "%.0f%%", it) }
-            )
-            PillSlider(
-                value = echo.threshold * 100f, lo = 60f, hi = 100f,
-                onValueChange = { onEchoChange(echo.copy(threshold = it / 100f)) },
-                snapKey = null,
-                ladder = percentLadder(60, 100, 5),
-                step = 5f,
-                label = stringResource(R.string.player_clip_cfg_echo_threshold),
-                format = { String.format(java.util.Locale.US, "%.0f%%", it) }
-            )
-            PillSlider(
-                value = echo.gain * 100f, lo = 0f, hi = 200f,
-                onValueChange = { onEchoChange(echo.copy(gain = it / 100f)) },
-                snapKey = null,
-                ladder = percentLadder(0, 200, 10),
-                step = 10f,
-                label = stringResource(R.string.player_clip_cfg_echo_gain),
-                format = { String.format(java.util.Locale.US, "%.0f%%", it) }
-            )
+            }
         }
     }
 }
@@ -2414,35 +2688,35 @@ private fun TrackPickPopup(
     onPick: (SelectedTrack) -> Unit,
     onDismiss: () -> Unit
 ) {
-    WotaPillPopup(anchor, onDismiss, title = stringResource(R.string.player_track_pick_title)) {
-        listOf(
-            SelectedTrack.ENV to R.string.player_track_env,
-            SelectedTrack.CAP to R.string.player_track_cap
-        ).forEach { (track, labelRes) ->
-            val picked = track == selected
-            val enabled = track == SelectedTrack.ENV || dualReady
-            Row(
-                Modifier
-                    .clickable(enabled = enabled) { onPick(track) }
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    stringResource(labelRes),
-                    style = MaterialTheme.typography.labelMedium,
-                    // 选中态不用 accent 当文字色（对比度不达标，同 SpeedTierPopup 口径），✓ 承担选中语义
-                    color = if (enabled) WotaText else WotaTextDim,
-                    modifier = Modifier.padding(end = 8.dp)
-                )
-                if (picked) {
-                    Icon(
-                        Icons.Outlined.Check,
-                        contentDescription = null,
-                        tint = WotaColor.accent,
-                        modifier = Modifier.size(15.dp)
+    // 画布 28：外宽 380（内容 360 + 壳 20）；标题 15sp 白 + ×；玻璃选轨行（选中 accent 18% 底 +
+    // 55% 边 + 右 ✓）；只换呈现，不改双音轨门/置灰/选轨回调。
+    WotaPillPopup(anchor, onDismiss) {
+        Column(
+            Modifier
+                .width(PlayerPopupContentWidth)
+                .padding(horizontal = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            PlayerPopupHeader(
+                title = stringResource(R.string.player_track_pick_title),
+                onClose = onDismiss
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    SelectedTrack.ENV to R.string.player_track_env,
+                    SelectedTrack.CAP to R.string.player_track_cap
+                ).forEach { (track, labelRes) ->
+                    val picked = track == selected
+                    val enabled = track == SelectedTrack.ENV || dualReady
+                    PlayerPopupSelectableRow(
+                        label = stringResource(labelRes),
+                        selected = picked,
+                        enabled = enabled,
+                        onClick = { onPick(track) }
                     )
                 }
             }
+            Spacer(Modifier.height(2.dp))
         }
     }
 }
@@ -2467,52 +2741,68 @@ private fun TrackExportPopup(
     val displayTrack = details?.selected ?: track
     val displayOffset = if (details != null) details.offsetMs else syncedOffsetMs
     val displaySource = if (details != null) details.offsetSource else syncedSource
+    // 画布 29：外宽 380（内容 360 + 壳 20）；标题 15sp 白 + ×；同步读数/说明行 + 实心主按钮（导出到媒体库）。
     WotaPillPopup(
         anchor = anchor,
         onDismiss = onDismiss,
-        modifier = Modifier.widthIn(min = CLIP_POPUP_MIN_WIDTH),
-        title = stringResource(R.string.player_track_export_title)
+        modifier = Modifier.widthIn(min = CLIP_POPUP_MIN_WIDTH)
     ) {
-        if (export != null) ExportSourceLabel(export.request)
-        Text(
-            stringResource(
-                R.string.player_track_export_track,
-                stringResource(if (displayTrack == SelectedTrack.ENV) R.string.player_track_env else R.string.player_track_cap)
-            ),
-            style = MaterialTheme.typography.bodySmall,
-            color = WotaText
-        )
-        val sourceLabel = when (displaySource) {
-            TrackSync.Source.AUTO -> R.string.player_track_sync_auto
-            TrackSync.Source.MANUAL, null -> R.string.player_track_sync_manual
-        }
-        Text(
-            if (displayOffset != null) {
-                stringResource(
-                    R.string.player_track_sync_source_fmt,
-                    stringResource(sourceLabel),
-                    TrackSync.signedMs(displayOffset)
-                )
-            } else {
-                stringResource(R.string.player_track_sync_none)
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = WotaTextDim
-        )
-        // 诚实边界：原片分享不重写容器，只有本页导出/光弧修复会应用同步残差
-        Text(
-            stringResource(R.string.player_track_sync_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = WotaTextDim
-        )
-        if (export != null) {
-            ExportProgressContent(export, onCancel)
-        } else {
-            WotaChip(
-                label = stringResource(R.string.player_clip_export),
-                selected = true,
-                onClick = onExport
+        Column(
+            Modifier
+                .width(PlayerPopupContentWidth)
+                .padding(horizontal = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            PlayerPopupHeader(
+                title = stringResource(R.string.player_track_export_title),
+                onClose = onDismiss
             )
+            if (export != null) ExportSourceLabel(export.request)
+            Text(
+                stringResource(
+                    R.string.player_track_export_track,
+                    stringResource(if (displayTrack == SelectedTrack.ENV) R.string.player_track_env else R.string.player_track_cap)
+                ),
+                style = PlayerPopupBodyStyle,
+                color = WotaColor.textHi,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            PlayerPopupSectionLabel(stringResource(R.string.player_track_sync))
+            val sourceLabel = when (displaySource) {
+                TrackSync.Source.AUTO -> R.string.player_track_sync_auto
+                TrackSync.Source.MANUAL, null -> R.string.player_track_sync_manual
+            }
+            Text(
+                if (displayOffset != null) {
+                    stringResource(
+                        R.string.player_track_sync_source_fmt,
+                        stringResource(sourceLabel),
+                        TrackSync.signedMs(displayOffset)
+                    )
+                } else {
+                    stringResource(R.string.player_track_sync_none)
+                },
+                style = PlayerPopupBodyStyle,
+                color = if (displayOffset != null) WotaColor.textHi else WotaColor.textMid,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            // 诚实边界：原片分享不重写容器，只有本页导出/光弧修复会应用同步残差
+            Text(
+                stringResource(R.string.player_track_sync_note),
+                style = PlayerPopupNoteStyle,
+                color = WotaColor.textMid
+            )
+            if (export != null) {
+                ExportProgressContent(export, onCancel)
+            } else {
+                PlayerPopupPrimaryButton(
+                    label = stringResource(R.string.player_clip_export),
+                    onClick = onExport
+                )
+            }
+            Spacer(Modifier.height(2.dp))
         }
     }
 }
@@ -2555,8 +2845,8 @@ internal fun exportResultRes(item: ExportResultItem): Int = when (val result = i
 private fun ExportSourceLabel(request: ExportRequest) {
     Text(
         request.sourceName,
-        style = MaterialTheme.typography.bodySmall,
-        color = WotaTextDim,
+        style = PlayerPopupNoteStyle,
+        color = WotaColor.textMid,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
     )
@@ -2564,30 +2854,38 @@ private fun ExportSourceLabel(request: ExportRequest) {
 
 @Composable
 private fun ExportProgressContent(task: ExportTask, onCancel: () -> Unit) {
-    val progressWidth = Modifier.width(CLIP_POPUP_PROGRESS_WIDTH)
+    // 画布 75：进度条定宽 151×6、文案 10sp 白/9sp textMid、取消导出 360×36 pill（brand 22% 底 + 90% 边）。
+    // 不撑满：进度条宽度只走 CLIP_POPUP_PROGRESS_WIDTH（PopupCompactGuardTest 钉住）。
+    val progressWidth = Modifier.width(CLIP_POPUP_PROGRESS_WIDTH).height(6.dp)
     val progress = task.progress
-    if (task.cancelling || progress == 0f) {
-        LinearProgressIndicator(modifier = progressWidth)
-        Text(
-            stringResource(if (task.cancelling) R.string.player_clip_cancelling else R.string.player_clip_preparing),
-            style = MaterialTheme.typography.bodySmall,
-            color = WotaTextDim
-        )
-    } else {
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier = progressWidth,
-            color = WotaColor.accent,
-            trackColor = WotaColor.outline
-        )
-        Text(
-            stringResource(R.string.player_clip_percent, (progress * 100f).toInt()),
-            style = MonoStyle,
-            color = WotaTextDim
-        )
-    }
-    if (!task.cancelling) {
-        WotaChip(label = stringResource(R.string.player_clip_cancel), selected = false, onClick = onCancel)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (task.cancelling || progress == 0f) {
+            LinearProgressIndicator(modifier = progressWidth)
+            Text(
+                stringResource(if (task.cancelling) R.string.player_clip_cancelling else R.string.player_clip_preparing),
+                style = PlayerPopupNoteStyle,
+                color = WotaColor.textMid
+            )
+        } else {
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = progressWidth,
+                color = WotaColor.accent,
+                trackColor = WotaColor.layer
+            )
+            Text(
+                stringResource(R.string.player_clip_percent, (progress * 100f).toInt()),
+                style = PlayerPopupPercentStyle,
+                color = WotaColor.textHi
+            )
+        }
+        if (!task.cancelling) {
+            PlayerPopupSecondaryButton(
+                label = stringResource(R.string.player_clip_cancel),
+                onClick = onCancel,
+                accent = true
+            )
+        }
     }
 }
 
@@ -2667,52 +2965,48 @@ private fun ArcRepairPopup(
 ) {
     val deadband by params.arcMergeDeadband.collectAsState()
     var l5Choice by remember { mutableStateOf(com.wotagei.cam.record.L5ExportTarget.AT_24) }
-    WotaPillPopup(anchor, onDismiss, title = stringResource(R.string.player_arc_repair)) {
+    // 画布 30/31：外宽 380（内容 360 + 壳 20）；标题 15sp 白 + ×；目标帧率/取亮方式走等宽分段
+    // （WotaChip：选中 accent 18% 底 + 55% 边）；并入门槛 PillSlider 直连 setArcMergeDeadband；
+    // 动作组保留 Button/OutlinedButton 两枚（GPU 填充 / CPU 描边）；L5 区块与取消入口原样保留。
+    WotaPillPopup(anchor, onDismiss) {
         Column(
-            // 内容定宽（紧凑化）：宽度 = max(200dp 下限, 最宽子项)。IntrinsicSize.Min 让
-            // fillMaxWidth 的分隔线拿到「按钮行」那份宽；说明小字 widthIn 封 200dp 只往下折行
             Modifier
-                .width(IntrinsicSize.Min)
-                .widthIn(min = 200.dp)
+                .width(PlayerPopupContentWidth)
+                .padding(horizontal = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // 目标帧率：产品口径就是强制档那两枚（REQUIRED_FPS），不是任意档位表
-            Text(
-                stringResource(R.string.player_arc_target),
-                style = MaterialTheme.typography.labelSmall,
-                color = WotaTextDim,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+            PlayerPopupHeader(
+                title = stringResource(R.string.player_arc_repair),
+                onClose = onDismiss
             )
-            WotaTiers.REQUIRED_FPS.sorted().forEach { fps ->
-                Text(
-                    text = (if (fps == dstFps) "✓ " else "") + stringResource(R.string.player_arc_fps, fps),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (fps == dstFps) WotaAccent else WotaText,
-                    modifier = Modifier
-                        .clickable { onPickFps(fps) }
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                )
+            // 目标帧率：产品口径就是强制档那两枚（REQUIRED_FPS），不是任意档位表
+            PlayerPopupSectionLabel(stringResource(R.string.player_arc_target))
+            PlayerPopupSegmentRow {
+                WotaTiers.REQUIRED_FPS.sorted().forEach { fps ->
+                    WotaChip(
+                        label = stringResource(R.string.player_arc_fps, fps),
+                        selected = fps == dstFps,
+                        onClick = { onPickFps(fps) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
             // 被抽帧并入后帧的取亮方式：标准 MEND 带死区；Max 变亮强制死区 0，只搬更亮的整像素。
-            Text(
-                stringResource(R.string.player_arc_merge_mode),
-                style = MaterialTheme.typography.labelSmall,
-                color = WotaTextDim,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
-            )
-            ArcMergeMode.entries.forEach { mode ->
-                Text(
-                    text = (if (mode == mergeMode) "✓ " else "") + stringResource(
-                        when (mode) {
-                            ArcMergeMode.SELECT -> R.string.player_arc_merge_select
-                            ArcMergeMode.MAX -> R.string.player_arc_merge_max
-                        }
-                    ),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (mode == mergeMode) WotaAccent else WotaText,
-                    modifier = Modifier
-                        .clickable { onPickMode(mode) }
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                )
+            PlayerPopupSectionLabel(stringResource(R.string.player_arc_merge_mode))
+            PlayerPopupSegmentRow {
+                ArcMergeMode.entries.forEach { mode ->
+                    WotaChip(
+                        label = stringResource(
+                            when (mode) {
+                                ArcMergeMode.SELECT -> R.string.player_arc_merge_select
+                                ArcMergeMode.MAX -> R.string.player_arc_merge_max
+                            }
+                        ),
+                        selected = mode == mergeMode,
+                        onClick = { onPickMode(mode) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
             // 并入门槛（补弧差分死区 D，0..32，默认 12）：与录制页同一量纲，摆在分隔线之上的
             // **设置区**——离线修复在按下面两枚按钮那一刻读快照，之后再改不影响本次任务。
@@ -2723,7 +3017,6 @@ private fun ArcRepairPopup(
                 hi = ArcMergeDeadband.MAX.toFloat(),
                 step = 1f,
                 label = stringResource(R.string.player_arc_deadband),
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                 onValueChange = { params.setArcMergeDeadband(it.roundToInt()) },
                 format = { "${it.roundToInt()}" },
                 onValueChangeFinished = onPersist,
@@ -2737,61 +3030,62 @@ private fun ArcRepairPopup(
                     if (mergeMode == ArcMergeMode.MAX) R.string.player_arc_merge_note
                     else R.string.player_arc_deadband_note
                 ),
-                style = MaterialTheme.typography.labelSmall,
-                color = WotaTextDim,
-                // 封宽只折行不顶宽：与下面那条说明同一本账
-                modifier = Modifier
-                    .padding(horizontal = 10.dp, vertical = 2.dp)
-                    .widthIn(max = 200.dp)
+                style = PlayerPopupNoteStyle,
+                color = WotaColor.textMid
             )
             // 分组分隔线：线上改设置、线下发起动作——两种语义一眼分开
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp)
-                    .height(1.dp)
-                    .background(WotaColor.outline)
-            )
-            Text(
-                stringResource(R.string.player_arc_start_group),
-                style = MaterialTheme.typography.labelSmall,
-                color = WotaTextDim,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
-            )
+            PlayerPopupDivider()
+            PlayerPopupSectionLabel(stringResource(R.string.player_arc_start_group))
             Row(
-                Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // 行尾留空的旧文本行废了：一挂对勾就会被读成"当前选中项"，而这里点哪个是发起动作——
                 // 改成填充/描边两枚按钮，主文字 + 小注，点完即关并在上层起后台任务
                 Button(
                     onClick = { onPick(true) },
+                    modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                    shape = WotaShape.pill,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = WotaColor.accentSurface,
+                        containerColor = WotaColor.brand,
                         contentColor = WotaColor.onAccent
                     ),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(stringResource(R.string.player_arc_gpu), style = MaterialTheme.typography.labelMedium)
+                        Text(
+                            stringResource(R.string.player_arc_gpu),
+                            style = PlayerPopupBodyStyle,
+                            color = WotaColor.onAccent
+                        )
                         Text(
                             stringResource(R.string.player_arc_gpu_note),
-                            style = MaterialTheme.typography.labelSmall,
+                            style = PlayerPopupNoteStyle,
                             color = WotaColor.onAccent.copy(alpha = 0.78f)
                         )
                     }
                 }
                 OutlinedButton(
                     onClick = { onPick(false) },
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = WotaText),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                    modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                    shape = WotaShape.pill,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = ComposeColor.White.copy(alpha = 0.06f),
+                        contentColor = WotaColor.textHi
+                    ),
+                    border = BorderStroke(WotaStroke.hairline, ComposeColor.White.copy(alpha = 0.16f)),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(stringResource(R.string.player_arc_cpu), style = MaterialTheme.typography.labelMedium)
+                        Text(
+                            stringResource(R.string.player_arc_cpu),
+                            style = PlayerPopupBodyStyle,
+                            color = WotaColor.textHi
+                        )
                         Text(
                             stringResource(R.string.player_arc_cpu_note),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = WotaTextDim
+                            style = PlayerPopupNoteStyle,
+                            color = WotaColor.textMid
                         )
                     }
                 }
@@ -2802,75 +3096,55 @@ private fun ArcRepairPopup(
                 TextButton(
                     onClick = onCancel,
                     enabled = !cancelling,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                    modifier = Modifier.padding(horizontal = 4.dp)
+                    modifier = Modifier.heightIn(min = 36.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = if (cancelling) stringResource(R.string.player_arc_cancelling)
                         else stringResource(R.string.player_arc_cancel),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = WotaText
+                        style = PlayerPopupBodyStyle,
+                        color = WotaColor.textHi
                     )
                 }
             }
             // L5 合成弧帧导出（实验）：与上面 30→24/25 抽帧修复是两条链路。
             // 目标只允许 24.000 / 23.976；只走 CPU 合成，输出文件名带“含合成弧帧”。
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp)
-                    .height(1.dp)
-                    .background(WotaColor.outline)
-            )
-            Text(
-                stringResource(R.string.player_l5_title),
-                style = MaterialTheme.typography.labelSmall,
-                color = WotaTextDim,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
-            )
-            Row(
-                Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            PlayerPopupDivider()
+            PlayerPopupSectionLabel(stringResource(R.string.player_l5_title))
+            PlayerPopupSegmentRow {
                 com.wotagei.cam.record.L5ExportTarget.ALL.forEach { target ->
-                    Text(
-                        text = (if (target == l5Choice) "✓ " else "") + target.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (target == l5Choice) WotaAccent else WotaText,
-                        modifier = Modifier
-                            .clickable { l5Choice = target }
-                            .padding(vertical = 3.dp)
+                    WotaChip(
+                        label = target.label,
+                        selected = target == l5Choice,
+                        onClick = { l5Choice = target },
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
             OutlinedButton(
                 onClick = { onPickL5(l5Choice) },
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = WotaText),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
+                shape = WotaShape.pill,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = WotaColor.textHi),
+                border = BorderStroke(WotaStroke.hairline, WotaColor.accent.copy(alpha = 0.55f)),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
             ) {
                 Text(
                     stringResource(R.string.player_l5_export, l5Choice.label),
-                    style = MaterialTheme.typography.labelMedium
+                    style = PlayerPopupBodyStyle
                 )
             }
             Text(
                 stringResource(R.string.player_l5_note),
-                style = MaterialTheme.typography.labelSmall,
-                color = WotaTextDim,
-                modifier = Modifier
-                    .padding(horizontal = 10.dp, vertical = 2.dp)
-                    .widthIn(max = 200.dp)
+                style = PlayerPopupNoteStyle,
+                color = WotaColor.textMid
             )
             Text(
                 stringResource(R.string.player_arc_note),
-                style = MaterialTheme.typography.labelSmall,
-                color = WotaTextDim,
-                // 封宽只折行不顶宽：30+ 字的说明不把弹窗推向 400dp 上限
-                modifier = Modifier
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                    .widthIn(max = 200.dp)
+                style = PlayerPopupNoteStyle,
+                color = WotaColor.textMid
             )
+            Spacer(Modifier.height(2.dp))
         }
     }
 }
