@@ -112,13 +112,21 @@ fun GlassSurface(
                 .matchParentSize()
                 .border(WotaStroke.hairline, Color.White.copy(alpha = tier.borderAlpha), shape)
         )
-        // 1vp 顶部高光（白 30%），被外层圆角裁剪
+        // 1vp 顶部高光（白 30%），被外层圆角裁剪：用 matchParentSize+drawBehind 绘制。
+        // 旧写法 fillMaxWidth() 会把 GlassSurface 的 Box 测量到 widthIn(max) 上限，
+        // 导致所有内容定宽弹窗（尤其播放侧 180dp 倍速弹）被强制撑满最大宽 400dp。
         Box(
             Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .height(WotaStroke.hairline)
-                .background(Color.White.copy(alpha = tier.highlightAlpha))
+                .matchParentSize()
+                .drawBehind {
+                    val y = 0.5.dp.toPx()
+                    drawLine(
+                        color = Color.White.copy(alpha = tier.highlightAlpha),
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = WotaStroke.hairline.toPx()
+                    )
+                }
         )
         CompositionLocalProvider(LocalGlassLayer provides layer + 1) {
             content()
