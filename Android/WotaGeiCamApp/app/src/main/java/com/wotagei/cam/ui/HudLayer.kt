@@ -2121,6 +2121,20 @@ fun HudBottomZone(
     val slotShape = RoundedCornerShape(metrics.sideSlotCorner)
     val cornerPx = with(density) { metrics.corner.toPx() }
     val scene = remember { MergeScene() }
+    // 2026-12-21 P4：恢复 LiquidMerge 运行期接线（旧版在重写 Dock 时丢失）——录制/拖拽吸收态驱动
+    // plan/progress；两颗侧槽随进度飞向星环并长出连通颈，吸收期摘掉点击链。新 Dock 底板保持画布 05 的
+    // 固定 334×88 玻璃（不套 wotaDockShell 的收拢壳），合并/分裂的位移与颈由 wotaPillHost 承担。
+    val motion = LocalMotion.current
+    val plan = remember(motion.mode) { mergePlanFor(motion.mode) }
+    val absorbed = ctx.recording || drag?.dragging == true
+    // PLAIN 档不创建动画状态（§9：直接切换，不跑中间帧）
+    val anim = if (plan.animated) animateFloatAsState(if (absorbed) 1f else 0f, motion.float) else null
+    val progress: () -> Float = {
+        mergeProgressWithHook(plan, absorbed, anim?.value, MergeDebugHook.pinnedProgress)
+    }
+    val clicksAccepted by remember(plan, absorbed, anim) {
+        derivedStateOf { chipClicksAccepted(progress()) }
+    }
     // 霜：Dock 底板走 GL 霜路径（与旧底栏同一条注册；槽/星环仍由 Compose 绘制）
     val dockFrostSlot = rememberFrostSlot(HudFrost.intent)
     // 长按换栏的手势状态：只在处理器之间传递，不进快照状态
@@ -2137,6 +2151,8 @@ fun HudBottomZone(
             .size(metrics.width, metrics.height)
             // #73 拖拽排除录制键：scene 记下端点和录制键实测矩形（dragOwnedByRecordKey 的唯一输入）
             .mergeAnchor(scene, MergeScene.CANVAS)
+            // 连通颈绘制层：在底板轮廓之上、两颗侧槽之下（读取 scene + progress 的同一帧值）
+            .wotaPillHost(scene, plan, progress)
             .then(
                 // 键取 Unit：这条分支只在 drag 非空时组合；回调全走 rememberUpdatedState
                 if (drag == null) Modifier else Modifier.pointerInput(Unit) {
@@ -2189,10 +2205,32 @@ fun HudBottomZone(
                 Modifier
                     .size(metrics.sideSlotWidth, metrics.sideSlotHeight)
                     .then(if (showLens) ctx.anchorOf(lensEntry) else Modifier)
+                    // LiquidMerge：吸收期随进度平移（外层只管位移），内层管 alpha/缩放与命中
+                    .then(if (showLens) Modifier.mergeAnchor(scene, MergeScene.LENS) else Modifier)
+                    .graphicsLayer {
+                        if (showLens) {
+                            translationX = chipTravelForScene(scene, MergeScene.LENS, plan, progress())
+                        }
+                    }
+                    .graphicsLayer {
+                        if (showLens) {
+                            val p = progress()
+                            alpha = LiquidMerge.chipAlpha(p)
+                            val s = LiquidMerge.chipScale(p)
+                            scaleX = s
+                            scaleY = s
+                        }
+                    }
                     .clip(slotShape)
                     .background(HudDockSlotSpec.fill)
                     .border(WotaStroke.hairline, HudDockSlotSpec.border, slotShape)
-                    .then(if (showLens) Modifier.clickable(onClick = ctx.onOpenLensPanel) else Modifier),
+                    .then(
+                        if (showLens && clicksAccepted) {
+                            Modifier.clickable(onClick = ctx.onOpenLensPanel)
+                        } else {
+                            Modifier
+                        }
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 if (showLens) {
@@ -2251,10 +2289,24 @@ fun HudBottomZone(
             Box(
                 Modifier
                     .size(metrics.sideSlotWidth, metrics.sideSlotHeight)
+                    // LiquidMerge：与左槽对称，外层位移、内层 alpha/缩放
+                    .mergeAnchor(scene, MergeScene.THUMB)
+                    .graphicsLayer {
+                        translationX = chipTravelForScene(scene, MergeScene.THUMB, plan, progress())
+                    }
+                    .graphicsLayer {
+                        val p = progress()
+                        alpha = LiquidMerge.chipAlpha(p)
+                        val s = LiquidMerge.chipScale(p)
+                        scaleX = s
+                        scaleY = s
+                    }
                     .clip(slotShape)
                     .background(HudDockSlotSpec.fill)
                     .border(WotaStroke.hairline, HudDockSlotSpec.border, slotShape)
-                    .clickable(onClick = ctx.onThumbClick),
+                    .then(
+                        if (clicksAccepted) Modifier.clickable(onClick = ctx.onThumbClick) else Modifier
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 val uri = ctx.lastUri
