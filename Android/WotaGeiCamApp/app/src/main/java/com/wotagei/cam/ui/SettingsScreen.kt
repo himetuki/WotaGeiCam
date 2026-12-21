@@ -1528,10 +1528,9 @@ private fun BlockPerm() {
                     .padding(start = WotaSpace.m, top = WotaSpace.xs, bottom = WotaSpace.s),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    Modifier
-                        .size(8.dp)
-                        .background(if (row.granted) WotaColor.confirm else WotaColor.warning, CircleShape)
+                PermStatusDot(
+                    granted = row.granted,
+                    modifier = Modifier.size(8.dp)
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
@@ -2223,6 +2222,34 @@ private fun NavRow(
             modifier = Modifier.graphicsLayer { translationX = arrowShift * 4.dp.toPx() }
         )
     }
+}
+
+/**
+ * 106 / §9.20 权限状态点：未授予时呼吸（液态弹簧节奏振幅 1.5×、流畅 1.6s 循环），
+ * 授予 / PLAIN / reduced 静态常亮。仅 graphicsLayer scale，不改 8dp 布局与颜色语义。
+ */
+@Composable
+private fun PermStatusDot(granted: Boolean, modifier: Modifier = Modifier) {
+    val motion = LocalMotion.current
+    val breath = remember { Animatable(1f) }
+    LaunchedEffect(granted, motion.permBreathEnabled) {
+        if (granted || !motion.permBreathEnabled) {
+            breath.snapTo(1f)
+        } else {
+            while (true) {
+                breath.animateTo(1.5f, motion.permBreathHalf)
+                breath.animateTo(1f, motion.permBreathHalf)
+            }
+        }
+    }
+    Box(
+        modifier
+            .graphicsLayer {
+                scaleX = breath.value
+                scaleY = breath.value
+            }
+            .background(if (granted) WotaColor.confirm else WotaColor.warning, CircleShape)
+    )
 }
 
 /** 画布 03 复选格：13×13 r4 勾选框 + 标签；选中 brand 实心 + 深色 ✓，未选白 26% 描边 + textMid。 */

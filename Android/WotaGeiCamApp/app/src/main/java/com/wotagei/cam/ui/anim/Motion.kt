@@ -194,6 +194,28 @@ class MotionSpec(val mode: MotionMode, private val timeScale: Float, private val
     internal val intSizeDurationMs: Int = scaled(WotaMotion.INTERACT_MS)
 
     /**
+     * 106 / §9.20 权限状态呼吸：未授予的权限状态点循环。
+     * 液态 = 振幅 1.5×、弹簧节奏（0.32s/0.65，单程）；流畅 = 1.6s 循环（半程 800ms）；
+     * 无动画 / reduced = 静态常亮（调用方用 [permBreathEnabled] 门控，不启动循环）。
+     */
+    val permBreathHalf: FiniteAnimationSpec<Float> = when (mode) {
+        MotionMode.LIQUID -> if (reduced) {
+            tween(0)
+        } else {
+            LiquidSpring.spec(
+                responseSeconds = LIQUID_FLOAT_RESPONSE,
+                dampingFraction = LIQUID_FLOAT_DAMPING,
+                timeScale = scale
+            )
+        }
+        MotionMode.FLUENT -> tween(scaled(800), easing = fluentEasing)
+        MotionMode.PLAIN -> tween(0)
+    }
+
+    /** 权限状态点是否呼吸：PLAIN（无动画）与系统 reduced 一律静态常亮 */
+    val permBreathEnabled: Boolean = mode != MotionMode.PLAIN && !reduced
+
+    /**
      * Dock 随内容数平滑变化宽高用（10-01 布局批，例外 #2 见类 KDoc）。
      * 各档**统一** INTERACT_MS + S 曲线——用户要的"平滑变化"不按档降级，PLAIN 档也是这段平滑
      * （与 float/offset 的"PLAIN=线性无动画降级"口径刻意不同）；reduced 时 0 时长直达，
