@@ -212,8 +212,9 @@ data class FetchedJson(val body: String, val finalUrl: String)
 object CompareVersions {
 
     /**
-     * 远端是否比本机新（true 才提示更新）。tag 形如 `v0.0.7-r09`，本机形如 `0.0.7-r09`：
-     * 去 v 前缀后主版本三段数字比大小；主版本相同比 r 号（无 r 记 0）。
+     * 远端是否比本机新（true 才提示更新）。兼容两种 tag：
+     * - 旧格式 `v0.0.7-r09` / 本机 `0.0.7-r09`：主版本三段数字比大小，再比 r 号（无 r 记 0）；
+     * - 新格式 `v0.2.2.01` / 本机 `0.2.2.01`：第四段为两位检查点号，按检查点数值比较。
      * **任一侧解析失败 → false（保守不提示）**，防解析不了的 tag 误报。
      */
     fun isNewerAvailable(localVersionName: String, remoteTag: String): Boolean {
@@ -235,27 +236,34 @@ object CompareVersions {
     private data class Parsed(val main: List<Long>, val r: Long)
 
     /**
-     * 解析 `v0.0.7-r09` / `0.0.7` / `0.0.7-r02`。规则：
-     * - v/V 前缀剥掉；主版本必须**恰好三段**纯数字（多段少段都算解析失败，保守不提示）；
-     * - r 段 `-r` 后只允许纯数字（`v0.0.8-beta`、`v0.0.8-r01-x` 这类未定义形态一律解析失败）。
+     * 解析 `v0.0.7-r09` / `0.0.7` / `0.0.7-r02` 与 `v0.2.2.01` / `0.2.2.01`。规则：
+     * - v/V 前缀剥掉；
+     * - 旧格式：主版本恰好三段纯数字 + 可选 `-r` 纯数字（`-r` 后只允许纯数字）；
+     * - 新格式：恰好四段纯数字，且第四段为**两位**检查点号（`01`..`99`；单段 `0.0.8.1` 仍视为非法，
+     *   保持旧保守口径）；第四段按 r 号参与同主版本比较。
      */
     private fun parse(version: String): Parsed? {
         var s = version.trim()
         if (s.length > 1 && (s[0] == 'v' || s[0] == 'V')) s = s.substring(1)
         val rIdx = s.indexOf("-r")
-        val mainStr: String
-        val r: Long
         if (rIdx >= 0) {
-            mainStr = s.substring(0, rIdx)
-            r = s.substring(rIdx + 2).toLongOrNull() ?: return null
-        } else {
-            mainStr = s
-            r = 0
+            val mainStr = s.substring(0, rIdx)
+            val r = s.substring(rIdx + 2).toLongOrNull() ?: return null
+            val parts = mainStr.split('.')
+            if (parts.size != 3) return null
+            val main = parts.map { it.toLongOrNull() ?: return null }
+            return Parsed(main, r)
         }
-        val parts = mainStr.split('.')
-        if (parts.size != 3) return null
-        val main = parts.map { it.toLongOrNull() ?: return null }
-        return Parsed(main, r)
+        val parts = s.split('.')
+        if (parts.size == 3) {
+            val main = parts.map { it.toLongOrNull() ?: return null }
+            return Parsed(main, 0)
+        }
+        if (parts.size == 4 && parts[3].length == 2 && parts[3].all { it.isDigit() }) {
+            val main = parts.take(3).map { it.toLongOrNull() ?: return null }
+            return Parsed(main, parts[3].toLong())
+        }
+        return null
     }
 }
 

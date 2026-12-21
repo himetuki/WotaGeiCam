@@ -181,7 +181,7 @@
 | `WotaGeiCam-vX.X.X-rYY-arm64-v8a-release-Android.apk` | 64 位 ARM（2016 年后的绝大多数手机） |
 | `WotaGeiCam-vX.X.X-rYY-armeabi-v7a-release-Android.apk` | 32 位 ARM 老设备 |
 
-文件名中的 `X.X.X-rYY` 即完整版本名，`r` 后的数字是检查点序号，越大越新；应用内「检查更新」按同一规则比较。`versionCode` 不含 r，同一大版本内各检查点之间可直接覆盖安装。
+文件名中的 `X.X.X-rYY` 曾为完整版本名，`r` 后的数字是检查点序号，越大越新；2026-12-21 起本地构建新格式为 `v0.2.2.XY`（XY 两位检查点号），应用内「检查更新」同时兼容旧 `vX.X.X-rYY` tag。`versionCode` 不含检查点，可直接覆盖安装（CI Release 旧 r-tag 流水线待另行同步新格式）。
 
 ## 安装与升级
 - 系统要求：Android 10（API 29）及以上
@@ -202,17 +202,17 @@ cd WotaGeiCam/Android/WotaGeiCamApp
 ./gradlew :app:assembleDebug      # 日常构建
 ./gradlew :app:assembleRelease    # 发布构建（签名说明见下）
 
-# 打带检查点号的包（版本名 0.0.12-rNN，设置页可见；属性接受 05 或 r05 两种写法）
-./gradlew :app:assembleRelease -Prbuild=05
+# 打带检查点号的包（新版本名 v0.2.2.XY，XY 为两位检查点号；设置页可见；属性接受 01 / 1 / r01）
+./gradlew :app:assembleRelease -Prbuild=01
 ```
 
 ```bash
 # 在 Android/WotaGeiCamApp/ 目录下执行。与 CI 一致的"四件套"
 # （产物名带版本号：plain / universal / arm64-v8a / armeabi-v7a）。
 # 分两遍构建：先分包三枚，拷出后再打不分包一枚——第二遍会清掉第一遍在输出目录的产物。
-./gradlew :app:assembleRelease -PabiSplits=true -PapkBaseName=WotaGeiCam -Prbuild=05
+./gradlew :app:assembleRelease -PabiSplits=true -PapkBaseName=WotaGeiCam -Prbuild=01
 mkdir -p ../../apk-out && cp app/build/outputs/apk/release/*.apk ../../apk-out/
-./gradlew :app:assembleRelease -PapkBaseName=WotaGeiCam -Prbuild=05
+./gradlew :app:assembleRelease -PapkBaseName=WotaGeiCam -Prbuild=01
 cp app/build/outputs/apk/release/*.apk ../../apk-out/
 ```
 

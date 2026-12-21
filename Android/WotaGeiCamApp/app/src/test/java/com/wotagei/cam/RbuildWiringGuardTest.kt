@@ -9,10 +9,10 @@ import java.io.File
  * r 版本号接线的**源码守卫**（build.gradle.kts 与 CI workflow 不是 .kt，走普通文本读取，
  * 不硬套 [com.wotagei.cam.source.KotlinSourceScan] 的 Kotlin 词法遮蔽）。
  *
- * 锁的红线：`-Prbuild` 进 appVersionName 的拼接链（versionName / BuildConfig.VERSION_NAME →
- * 设置页"版本"显示、archivesName → 产物名）与 workflow 的 tag r 段提取/透传（分包与不分包
- * 两遍构建都要带上）。这些线被"顺手清理"删掉时编译照过、CI 照绿（tag 忘带 r 段只会静默退回
- * 纯版本号，谁也发现不了），所以必须在源码层钉死。
+ * 锁的红线：`-Prbuild` 检查点号进 appVersionName 的 `v0.2.2.XY` 拼接链（versionName /
+ * BuildConfig.VERSION_NAME → 设置页"版本"显示、archivesName → 产物名）与 workflow 的 tag
+ * r 段提取/透传（分包与不分包两遍构建都要带上）。这些线被"顺手清理"删掉时编译照过、
+ * CI 照绿（检查点号/后两位忘带只会静默退回纯版本号，谁也发现不了），所以必须在源码层钉死。
  *
  * 「尺子自己能红」：拿同一把尺打删线突变体，防判据空转（见 AudioSourceWiringGuardTest 先例）。
  */
@@ -43,14 +43,16 @@ class RbuildWiringGuardTest {
     /** hay 里 needle 的出现次数（split 计数，免正则转义） */
     private fun countOf(hay: String, needle: String): Int = hay.split(needle).size - 1
 
-    /** gradle 侧判据：真身与突变体都吃这一把尺 */
+    /** gradle 侧判据（2026-12-21 起新分发格式 v0.2.2.XY）：真身与突变体都吃这一把尺 */
     private fun missingGradleWires(text: String): List<String> = listOf(
         text.contains("findProperty(\"rbuild\")") to
-            "-Prbuild 属性读取必须在位（删掉后 CI tag 的 r 段与本地检查点都进不了版本名）",
+            "-Prbuild 检查点属性读取必须在位（删掉后检查点号进不了版本名）",
         text.contains("removePrefix(\"r\")") to
-            "必须归一接受 \"r08\" 形态（removePrefix(\"r\")）",
-        text.contains("\"-r\$rbuildProp\"") to
-            "r 后缀必须拼成 \"-r<r号>\"（形如 -r08）",
+            "必须归一接受 \"r01\"/\"01\" 形态（removePrefix(\"r\")）",
+        text.contains("\"%02d\".format(it)") to
+            "检查点号必须补零到两位（\"%02d\".format(it)）",
+        text.contains("else \".\$rbuildProp\"") to
+            "后缀必须拼成 \".XY\"（形如 .01），不再用旧 -rNN",
         text.contains("val appVersionName = appVersionBase + rSuffix") to
             "appVersionName 必须由 appVersionBase + rSuffix 拼接（versionName/BuildConfig/产物名全靠它连锁）",
         text.contains("versionName = appVersionName") to

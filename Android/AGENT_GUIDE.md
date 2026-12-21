@@ -248,7 +248,7 @@ WotaGeiCam/
 | Media3 | 1.4.1；不是早期说明中的 1.1.1 |
 | Coroutines | 1.8.1 |
 | AI runtime | LiteRT 1.4.2，仅 `fullImplementation`；源码 import 仍使用 `org.tensorflow.lite` API |
-| 基础版本 | `versionCode=12`、`appVersionBase="0.0.12"`；不是从 Git tag 自动推导基础版本 |
+| 基础版本 | `versionCode=12`、`appVersionBase="0.2.2"`；新版本名 `0.2.2.XY`（XY 两位检查点号，如 `0.2.2.01`）；不是从 Git tag 自动推导基础版本 |
 | namespace / applicationId | 均为 `com.wotagei.cam` |
 | ABI | 默认仅 `arm64-v8a`；`-PabiSplits=true` 时另出 `armeabi-v7a` 与 universal |
 
@@ -271,7 +271,7 @@ full / lite 当前**同包名、同 versionCode**；能否保留数据互相覆�
 
 ### 4.3 版本、命名、签名与原生库
 
-- `-Prbuild=05` 或 `-Prbuild=r05` 使版本名带 `-r05`；没有传值则不带 r 后缀。源码只移除前缀 `r`，不会把 `5` 自动补成 `05`。
+- 新版本格式 `v0.2.2.XY`：`-Prbuild=01`（也接受 `1`/`r01`）使版本名带 `.01`（两位检查点号补零）；没有传值则不带检查点后缀。旧 `v0.0.x-rNN` 格式保留在更新器解析兼容中，新包不再用 `-rNN` 后缀。
 - `-PapkBaseName=WotaGeiCam` 才启用含项目名 / 版本的自定义产物名；未传时保持 `app-*`。
 - `-PabiSplits=true` 与普通构建会改变输出集合。两遍构建时，**每一遍完成后立即拷出产物**，不能指望同一 outputs 目录保留上一遍全部文件。
 - Gradle 发现本机签名配置时按配置签名；缺失时 release 回退 debug 签名。**任务名是 release 不代表使用了正式发布证书。** 签名材料由 Fork 维护者自行安全配置，不能从仓库或作者机器获取。

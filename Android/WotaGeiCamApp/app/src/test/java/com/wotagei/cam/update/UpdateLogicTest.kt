@@ -99,6 +99,22 @@ class UpdateLogicTest {
     }
 
     @Test
+    fun `新版本格式_v0_2_2_XY_按检查点比较并兼容旧tag`() {
+        assertEquals(0, CompareVersions.compare("0.2.2.01", "v0.2.2.01"))
+        assertFalse(CompareVersions.isNewerAvailable("0.2.2.01", "v0.2.2.01"))
+        assertTrue(CompareVersions.isNewerAvailable("0.2.2.01", "v0.2.2.02"))
+        assertFalse(CompareVersions.isNewerAvailable("0.2.2.02", "v0.2.2.01"))
+        // 旧 r 版本 → 新四位版本（0.2.2.01 > 0.0.12-r23）提示更新
+        assertTrue(CompareVersions.isNewerAvailable("0.0.12-r23", "v0.2.2.01"))
+        assertTrue(CompareVersions.isNewerAvailable("0.2.2.01-lite", "v0.2.2.02"))
+        assertEquals(0, CompareVersions.compare("0.2.2.01-lite", "v0.2.2.01"))
+        // 第四段必须两位检查点（旧保守口径：单段/三位/带 -r 的新格式一律解析失败）
+        assertNull(CompareVersions.compare("0.2.2.01", "v0.2.2.1"))
+        assertNull(CompareVersions.compare("0.2.2.01", "v0.2.2.001"))
+        assertNull(CompareVersions.compare("0.2.2.01", "v0.2.2.01-r01"))
+    }
+
+    @Test
     fun `D01_lite真实版本经探测编排应返回新版而不是已最新`() {
         val name = "WotaGeiCam-v0.0.12-r08-lite-universal-release-Android.apk"
         val json = """{"tag_name":"v0.0.12-r08","assets":[{"name":"$name","browser_download_url":"https://example.invalid/$name","size":7}]}"""

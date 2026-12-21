@@ -10,26 +10,28 @@ plugins {
     id("androidx.baselineprofile")
 }
 
-// 版本单一来源：defaultConfig 与产物命名共用。
-// r 号 = 本地检查点/CI tag（v0.0.7-r08）的 r 段：命令行/CI 传 -Prbuild=08（也接受 r08），
-// 归一成 "-r08" 后缀拼进 appVersionName → versionName / BuildConfig.VERSION_NAME（设置页显示）
-// / archivesName（产物名 WotaGeiCam-v0.0.7-r08-release.apk）全部连锁携带；
-// versionCode 不含 r，r 变体之间覆盖安装不受影响。属性空白/缺失 → 无后缀，回退纯 appVersionBase。
+// 版本单一来源：defaultConfig 与产物命名共用（2026-12-21 新分发格式）。
+// 版本名 = 基础版本 + 两位检查点号：v0.2.2.01（full）/ v0.2.2.01-lite（lite）。
+// 检查点号经 -Prbuild=01（也接受 1 / r01；旧参数名保留兼容）传入并补零到两位；
+// 拼接进 appVersionName → versionName / BuildConfig.VERSION_NAME（设置页显示）/ archivesName
+// （产物名 WotaGeiCam-v0.2.2.01-full-release.apk）全部连锁携带。versionCode 不含检查点。
+// 旧 v0.0.x-rNN 分发格式停止用于新包；更新器同时兼容旧 tag（旧本机 → 新远端判定为新版）。
 val appVersionCode = 12
-val appVersionBase = "0.0.12"
+val appVersionBase = "0.2.2"
 val rbuildProp = (project.findProperty("rbuild") as? String)?.trim().orEmpty().removePrefix("r")
-val rSuffix = if (rbuildProp.isEmpty()) "" else "-r$rbuildProp"
+    .let { raw -> if (raw.isEmpty()) "" else raw.toIntOrNull()?.let { "%02d".format(it) } ?: raw }
+val rSuffix = if (rbuildProp.isEmpty()) "" else ".$rbuildProp"
 val appVersionName = appVersionBase + rSuffix
 
-// r 包必须带 r 号：更新器把“无 r 号”记为 r=0，会误把旧的 r14 当新版。
+// 检查点包必须带检查点号：无后缀无法区分 v0.2.2.XY 检查点，更新器也会把无号当基础版。
 // 只在请求 packageReleaseWithBuildId 时硬拦，普通 assemble/测试不受影响。
 val packagingWithBuildId = gradle.startParameter.taskNames.any {
     it.substringAfterLast(':') == "packageReleaseWithBuildId"
 }
 if (packagingWithBuildId && rbuildProp.isEmpty()) {
     throw GradleException(
-        "packageReleaseWithBuildId 必须带 -Prbuild=NN（例如 -Prbuild=23）：" +
-            "否则 versionName 没有 -rNN，设置页不显示 r 包号，更新器会把旧 r 包当新版。"
+        "packageReleaseWithBuildId 必须带 -Prbuild=XY（两位检查点号，例如 -Prbuild=01）：" +
+            "否则 versionName 没有 .XY 后缀，设置页/更新器无法区分检查点包。"
     )
 }
 
@@ -358,8 +360,8 @@ dependencies {
  * 复制成带构建身份的文件名。**不改** Gradle 原生产物名（CI/脚本仍按 app-*.apk 路径），
  * 只在 build/outputs/apk/withBuildId/ 下生成副本。
  *
- * 用法：./gradlew :app:packageReleaseWithBuildId -Prbuild=23
- * （必须带 r 号；否则 versionName 无 -rNN，更新器会把旧 r 包当新版）
+ * 用法：./gradlew :app:packageReleaseWithBuildId -Prbuild=01
+ * （必须带检查点号；versionName = v0.2.2.01，另有 -Prbuild=02 等增量检查点）
  */
 tasks.register("packageReleaseWithBuildId") {
     group = "build"
