@@ -67,11 +67,14 @@ import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.automirrored.outlined.RotateLeft
 import androidx.compose.material.icons.outlined.ViewWeek
 import androidx.compose.material.icons.outlined.Splitscreen
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -254,7 +257,10 @@ import com.wotagei.cam.ui.design.HudTopBar
 import com.wotagei.cam.ui.design.WotaTopIconButton
 import com.wotagei.cam.ui.design.WotaNotice
 import com.wotagei.cam.ui.design.WotaSpace
+import com.wotagei.cam.ui.design.WotaGlass
+import com.wotagei.cam.ui.design.WotaShape
 import com.wotagei.cam.ui.design.wotaCard
+import com.wotagei.cam.ui.design.wotaGlass
 import com.wotagei.cam.ui.dialog.CurvePopup
 import com.wotagei.cam.ui.dialog.MediaAccessDialog
 import com.wotagei.cam.ui.dialog.evText
@@ -2251,6 +2257,8 @@ fun CameraScreen(
                                         Text(
                                             text = markerCount.toString(),
                                             style = MaterialTheme.typography.titleLarge.copy(
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
                                                 shadow = Shadow(
                                                     color = Color.Black,
                                                     offset = Offset(1f, 1f),
@@ -2284,7 +2292,13 @@ fun CameraScreen(
                                     // 否则左缘钳制会把右缘顶过右 Dock 槽左缘
                                     modifier = Modifier
                                         .widthIn(max = minOf(220.dp, markerPopupMaxWidth))
-                                        .fillMaxWidth()
+                                        .fillMaxWidth(),
+                                    // 画布 27：轨道 #262626 / 激活 brand / 白色旋钮
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = WotaColor.textHi,
+                                        activeTrackColor = WotaColor.accent,
+                                        inactiveTrackColor = WotaColor.surfaceHigh
+                                    )
                                 )
                             }
                         }
@@ -2320,7 +2334,7 @@ fun CameraScreen(
                                     val selected = c == markerColor
                                     Box(
                                         Modifier
-                                            .size(28.dp)
+                                            .size(24.dp)
                                             .clip(CircleShape)
                                             .background(Color(c.argb.toULong() shl 32))
                                             .let {
@@ -2772,8 +2786,14 @@ private fun SplitPanel(
         Modifier
             .fillMaxHeight()
             .fillMaxWidth(0.5f)
+            // 画布 26：右侧面板按 380 宽设计（窄窗仍可降到半屏以下；fill 外再钳上限）
+            .widthIn(max = 380.dp)
             .padding(WotaSpace.s)
-            .wotaCard()
+            .wotaGlass(
+                tier = WotaGlass.regular,
+                shape = RoundedCornerShape(WotaShape.card),
+                tint = WotaColor.surface,
+            )
             .padding(WotaSpace.l),
         verticalArrangement = Arrangement.spacedBy(WotaSpace.m)
     ) {
@@ -2790,41 +2810,146 @@ private fun SplitPanel(
                 )
                 Text(
                     text = stringResource(R.string.cam_split_compare),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = WotaText
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = WotaColor.textHi,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1
                 )
+                SplitPanelClose(onExit)
             }
             SplitComparePlayer(autoAttachId, Modifier.weight(1f))
         } else {
-            Text(
-                text = stringResource(R.string.cam_split),
-                style = MaterialTheme.typography.titleMedium,
-                color = WotaText
-            )
-            WotaChip(
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.cam_split),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = WotaColor.textHi,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1
+                )
+                SplitPanelClose(onExit)
+            }
+            // 画布 26：三行 88 高 r16（可用 56+ 自适应），另镜头录制不可用时置灰并保留说明；
+            // 实时对比播放为当前模式项（选中 brand 18% + 55% 边）。
+            SplitPanelRow(
                 label = stringResource(R.string.cam_split_lens),
                 selected = false,
-                valueColor = if (lensSupported) null else WotaColor.textLo,
+                enabled = lensSupported,
+                detail = if (!lensSupported) {
+                    stringResource(R.string.cam_split_lens_unsupported)
+                } else {
+                    null
+                },
                 onClick = if (lensSupported) onLensClick else null
             )
-            if (!lensSupported) {
-                Text(
-                    text = stringResource(R.string.cam_split_lens_unsupported),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = WotaColor.textLo
-                )
-            }
-            WotaChip(
+            SplitPanelRow(
                 label = stringResource(R.string.cam_split_compare),
                 selected = false,
+                enabled = true,
                 onClick = { onToggleCompare(true) }
             )
-            // 退出按钮顶到底部，与上面几个"选功能"的模式项在视觉上分开
+            // 退出按钮顶到底部，与上面几个"选功能"的模式项在视觉上分开（画布 44 高 r22）
             Spacer(Modifier.weight(1f))
-            WotaChip(
-                label = stringResource(R.string.cam_split_exit),
-                selected = false,
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .wotaGlass(
+                        tier = WotaGlass.thin,
+                        shape = WotaShape.pill,
+                        tint = WotaColor.surfaceHigh,
+                        tintAlpha = 0.90f,
+                    )
+                    .clickable(onClick = onExit),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = stringResource(R.string.cam_split_exit),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = WotaColor.textHi
+                )
+            }
+        }
+    }
+}
+
+/** 分屏面板右上角关闭（与退出分屏同一动作，保持既有入口语义）。 */
+@Composable
+private fun SplitPanelClose(onExit: () -> Unit) {
+    Box(
+        Modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .clickable(
+                onClickLabel = stringResource(R.string.cam_split_exit),
                 onClick = onExit
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "×",
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
+            color = WotaColor.textMid
+        )
+    }
+}
+
+/** 分屏选项行（画布 26）：r16 glassThin，选中 brand 18% 底 + 55% 边，禁用退 textLo。 */
+@Composable
+private fun SplitPanelRow(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    detail: String? = null,
+    onClick: (() -> Unit)?,
+) {
+    val shape = RoundedCornerShape(WotaShape.level6)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .wotaGlass(
+                tier = WotaGlass.thin,
+                shape = shape,
+                tint = if (selected) WotaColor.accent else Color.White,
+                tintAlpha = if (selected) 0.18f else 0.06f,
+                borderColor = if (selected) WotaColor.accent else Color.White,
+                borderAlpha = if (selected) 0.55f else 0.12f,
+            )
+            .clickable(enabled = enabled && onClick != null) { onClick?.invoke() }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                color = if (enabled) WotaColor.textHi else WotaColor.textLo,
+                maxLines = 1
+            )
+            if (detail != null) {
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    color = WotaColor.textMid,
+                    maxLines = 2
+                )
+            }
+        }
+        if (onClick != null) {
+            Text(
+                text = "›",
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
+                color = WotaColor.textMid
             )
         }
     }
@@ -4749,7 +4874,7 @@ private fun BoxScope.BottomBandChips(
  * +/− 圆钮直径（2026-10-27 二轮定版）：按钮自身与计数文本的同高 Box 共用这一枚常量，
  * 保证 FlowRow 换行时行内三者仍以同一中轴对齐。
  */
-private val MarkerClusterButtonSize = 40.dp
+private val MarkerClusterButtonSize = 32.dp
 
 /**
  * Y55：浮层**内容**宽上限（dp），由实测落点反推。
@@ -4831,7 +4956,8 @@ private fun MarkerClusterButton(
         Modifier
             .size(MarkerClusterButtonSize)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.35f))
+            .background(Color.White.copy(alpha = 0.10f))
+            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -4839,7 +4965,7 @@ private fun MarkerClusterButton(
             image,
             contentDescription = description,
             tint = Color.White,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(14.dp)
         )
     }
 }
