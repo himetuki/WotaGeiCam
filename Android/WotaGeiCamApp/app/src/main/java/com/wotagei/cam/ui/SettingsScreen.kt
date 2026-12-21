@@ -2129,8 +2129,17 @@ private fun SwitchRow(
     sub: String? = null,
     enabled: Boolean = true
 ) {
+    // 105：整行 48dp 可点（点标签/空白与点开关同一份回执/禁用门禁；开关本体仍走 WotaSwitch 手势）。
     Row(
-        modifier.fillMaxWidth().heightIn(min = WotaHit.min).padding(vertical = WotaSpace.xs),
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = WotaHit.min)
+            .clickable(
+                enabled = enabled,
+                role = androidx.compose.ui.semantics.Role.Switch,
+                onClick = { onCheckedChange(!checked) }
+            )
+            .padding(vertical = WotaSpace.xs),
         verticalAlignment = Alignment.CenterVertically
     ) {
         RowLabel(text = label, sub = sub, modifier = Modifier.weight(1f))

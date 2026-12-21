@@ -846,7 +846,13 @@ private fun ShutterPill(
                 val corrAuto by params.exposureCorrectionAuto.observed()
                 val corrManualNs by params.exposureCorrectionManualNs.observed()
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable(enabled = editable) {
+                            params.exposureCorrectionAuto.value = !corrAuto
+                            onPersist()
+                        },
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
