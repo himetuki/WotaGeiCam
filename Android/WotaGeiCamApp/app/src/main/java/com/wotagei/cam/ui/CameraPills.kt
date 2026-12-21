@@ -1311,16 +1311,37 @@ private fun BitratePill(anchor: IntRect, params: WotaParams, editable: Boolean, 
         verticalPadding = 20.dp
     ) {
         if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
-        PillChoices(
-            options = WotaTiers.BITRATES.map { PillOption(it / 1_000_000, bitrateText(it)) },
-            selected = bitrate / 1_000_000,
-            columns = 3,
-            onPick = { opt ->
-                params.bitrate.value = opt.value * 1_000_000
-                onClose()
-            },
-            enabled = editable
+        // 画布 40/41：码率标签 + 5 档 3 列等宽玻璃按钮（5/10/20/35/50 Mbps），20 档示例选中；
+        // 点击仍写 params.bitrate 并关闭，只读走 editable 总闸。
+        Text(
+            text = stringResource(R.string.cam_p_bitrate),
+            style = WotaType.label,
+            color = WotaColor.textMid,
+            maxLines = 1
         )
+        val bitrateOptions = WotaTiers.BITRATES.map {
+            PillOption(it / 1_000_000, "${it / 1_000_000} Mbps")
+        }
+        bitrateOptions.chunked(3).forEach { rowOptions ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                rowOptions.forEach { opt ->
+                    WideChoiceButton(
+                        label = opt.label,
+                        selected = opt.value == bitrate / 1_000_000,
+                        enabled = editable,
+                        onClick = {
+                            params.bitrate.value = opt.value * 1_000_000
+                            onClose()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                repeat(3 - rowOptions.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
     }
 }
 
