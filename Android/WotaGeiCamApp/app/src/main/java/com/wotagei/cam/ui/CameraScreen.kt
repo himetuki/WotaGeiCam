@@ -276,6 +276,7 @@ import com.wotagei.cam.ui.theme.WotaSurface
 import com.wotagei.cam.ui.theme.WotaText
 import com.wotagei.cam.ui.theme.WotaWarn
 import com.wotagei.cam.ui.widget.CameraSurface
+import com.wotagei.cam.ui.widget.AttitudeCard
 import com.wotagei.cam.ui.widget.MarkerLineOverlay
 import com.wotagei.cam.ui.widget.RefLineOverlay
 import kotlinx.coroutines.Dispatchers
@@ -2025,6 +2026,18 @@ fun CameraScreen(
         // 系统栏与挖孔由这一层**按它实际所在的那条边**自动避让，容器自己不再各写一份（也不许再往容器
         // 上补按方向写死的让位量：那 68px 是竖屏顶边居中的挖孔，横屏 90/270 会让它换边，
         // 写死 end 就必错一次。docs/plan/13 §九·补，任务 #68）
+        // 画布 05 §1.3：水平俯仰仪作为右上独立仪表（64×64 位置），不再混在右侧工具轨里。
+        // 仅当 LEVEL 仍在默认 RIGHT 栏位且可见时从右轨渲染列表剔除并叠加；用户把它拖到别的栏位则
+        // 原位渲染、不叠加第二份（纯布局表/锚点/编辑页不受影响）。
+        val levelDockEntry = HudEntry.of(CamPill.LEVEL)
+        val rightRailAll = hudLayout.gridItems(HudZone.RIGHT, gridPlan)
+        val levelFromRightRail = levelDockEntry in visibleEntries &&
+            rightRailAll.any { it.entry == levelDockEntry }
+        val rightRailItems = if (levelFromRightRail) {
+            rightRailAll.filterNot { it.entry == levelDockEntry }
+        } else {
+            rightRailAll
+        }
         // 分屏（用户第 3 项）：把**完整录制页**（预览 + HUD 五容器 + 各覆盖层）压到左半屏。
         // **只做 graphicsLayer 变换，布局参数一个都没动** ⇒ 已调好的参数/参考线/用户摆过的位置
         // 全部结构性保持（什么都没重排，只是整层做了个变换）。splitP 由 animateFloatAsState 驱动，
@@ -2350,6 +2363,22 @@ fun CameraScreen(
                             }
                         }
                     }
+                    // 右上独立水平俯仰仪（画布 05 §1.3 / 15 / 90）：位于顶栏 4 钮下方、右侧安全区。
+                    // 点击切换图示/数值形态的逻辑由 AttitudeCard 自身保留；card=true 走 glassRegular+r16。
+                    if (levelFromRightRail && levelEnabled) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = topBarH.dp + 10.dp, end = 16.dp)
+                        ) {
+                            AttitudeCard(
+                                roll = roll,
+                                pitch = pitch,
+                                enabled = levelEnabled,
+                                card = true
+                            )
+                        }
+                    }
                     // #73 取证钩子生效时的标识：顶栏正中一枚胶囊，写明钉住的进度与时长倍率。
                     // 钩子关着（release / debug / 没带 adb extra）时它**根本不组合**，所以截图里看见它
                     // 就等于这张是钩子态，不会把钉住的中间帧当成正常渲染写进验收结论。
@@ -2464,7 +2493,7 @@ fun CameraScreen(
                     ) {
                         HudDockZone(
                             HudZone.RIGHT,
-                            hudLayout.gridItems(HudZone.RIGHT, gridPlan),
+                            rightRailItems,   // LEVEL 已抽为右上独立仪表（若仍在默认 RIGHT 栏位）
                             hudCtx,
                             zoneBandHeight(HudZone.RIGHT, rightArea),
                             hudLayout.defaultGridOf(HudZone.RIGHT, gridPlan),   // #80 锚定与预留的唯一来源
