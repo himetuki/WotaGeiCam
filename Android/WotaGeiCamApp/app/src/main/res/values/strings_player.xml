@@ -29,6 +29,9 @@
     <string name="player_arc_merge_mode">取亮方式</string>
     <string name="player_arc_merge_select">标准 MEND（带死区）</string>
     <string name="player_arc_merge_max">Max 变亮（无死区）</string>
+    <!-- 画布 30/31/18 的短档名：2 列等宽按钮不省略号，旧长资源保留给其它引用 -->
+    <string name="player_arc_merge_select_short">标准 MEND</string>
+    <string name="player_arc_merge_max_short">Max 变亮</string>
     <string name="player_arc_merge_note">Max 变亮只搬更亮的整像素到后帧，不叠色、不乘；暗场噪点也会被搬进来，静止机位更稳</string>
     <string name="player_arc_deadband">并入门槛</string>
     <string name="player_arc_deadband_note">亮度差不超过它的画面不并入。调大更保守、调小会把噪点也并进去；按住开始修复前设好</string>

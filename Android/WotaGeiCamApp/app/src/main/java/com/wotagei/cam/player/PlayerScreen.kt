@@ -2080,7 +2080,8 @@ private fun ArcRepairProgressCard(
         R.string.player_arc_card_detail,
         stringResource(R.string.player_arc_fps, run.request.dstFps),
         stringResource(
-            if (mergeMode == ArcMergeMode.SELECT) R.string.player_arc_merge_select else R.string.player_arc_merge_max
+            if (mergeMode == ArcMergeMode.SELECT) R.string.player_arc_merge_select_short
+            else R.string.player_arc_merge_max_short
         ),
         stringResource(R.string.player_arc_deadband),
         deadband
@@ -3135,8 +3136,8 @@ private fun ArcRepairPopup(
                     WotaChip(
                         label = stringResource(
                             when (mode) {
-                                ArcMergeMode.SELECT -> R.string.player_arc_merge_select
-                                ArcMergeMode.MAX -> R.string.player_arc_merge_max
+                                ArcMergeMode.SELECT -> R.string.player_arc_merge_select_short
+                                ArcMergeMode.MAX -> R.string.player_arc_merge_max_short
                             }
                         ),
                         selected = mode == mergeMode,
