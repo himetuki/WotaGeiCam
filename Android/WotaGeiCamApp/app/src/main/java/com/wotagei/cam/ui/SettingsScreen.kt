@@ -1506,14 +1506,15 @@ private fun BlockPerm() {
             )
             Text(
                 text = stringResource(R.string.set_open_system_settings),
-                style = MaterialTheme.typography.labelMedium,
-                // 可点动作小字：accent 压 surface 4.48 过不了 AA，改 textHi + 下划线（链接惯例）表达可点
-                color = WotaText,
+                // 设置页规范：画布未画的辅助动作保留为小链接（11sp，不压过 9sp 说明）。
+                // accent 压 surface 4.48 过不了 AA，改 textHi + 下划线（链接惯例）表达可点
+                style = WotaType.label,
+                color = WotaColor.textHi,
                 textDecoration = TextDecoration.Underline,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .clickable { context.openAppSettings() }
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
             )
         }
     }
