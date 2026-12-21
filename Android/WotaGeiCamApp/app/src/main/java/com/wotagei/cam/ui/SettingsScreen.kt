@@ -90,13 +90,16 @@ import com.wotagei.cam.core.mediaReadPermissionFor
 import com.wotagei.cam.ui.anim.MotionMode
 import com.wotagei.cam.ui.dialog.bitrateText
 import com.wotagei.cam.ui.dialog.sampleRateText
+import com.wotagei.cam.ui.design.GlassSurface
 import com.wotagei.cam.ui.design.PillSlider
 import com.wotagei.cam.ui.design.WotaColor
+import com.wotagei.cam.ui.design.WotaGlass
 import com.wotagei.cam.ui.design.WotaShape
 import com.wotagei.cam.ui.design.WotaSpace
 import com.wotagei.cam.ui.design.WotaSwitch
 import com.wotagei.cam.ui.design.WotaType
 import com.wotagei.cam.ui.design.wotaCard
+import com.wotagei.cam.ui.design.wotaGlass
 import com.wotagei.cam.ui.theme.MonoStyle
 import com.wotagei.cam.ui.theme.WotaBg
 import com.wotagei.cam.ui.theme.WotaRec
@@ -1889,19 +1892,22 @@ private fun SettingGroup(text: String) {
     )
 }
 
-/** 分组卡：设置页不压在画面上，用近实底 surface 而不是 25% 透明的 hudScrim */
+/** 分组卡：设置页不压在画面上，按 v2.3 规范走 glassUltra（0.72 / 48vp）+ 大卡圆角 24。 */
 @Composable
 private fun Card(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    Column(
-        Modifier
+    GlassSurface(
+        modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = LocalSettingsCardPad.current)
-            // 接件位档：设置卡属「大卡」类（design-spec §4.2 card=24dp），不用旧的浮层级 radiusLarge
-            .clip(RoundedCornerShape(WotaShape.card))
-            .background(WotaColor.surface)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        content = content
-    )
+            .padding(horizontal = LocalSettingsCardPad.current),
+        tier = WotaGlass.ultra,
+        corner = WotaShape.card,
+        tint = WotaColor.surface,
+    ) {
+        Column(
+            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            content = content
+        )
+    }
 }
 
 /**
@@ -1934,17 +1940,21 @@ private fun ChipCell(text: String, selected: Boolean, modifier: Modifier = Modif
     val pressed by interaction.collectIsPressedAsState()
     // 选中底色与文字色**即时切换**（#81 第 1 条定版：只动画 alpha 与 scale，禁动画颜色）；
     // 按压缩放保留（scale 在允许档）。两枚值同帧一起换，不存在"底还在渐变、字先跳"的分叉
-    // 选中底走 accentSurface：这里是 bodyMedium 白字小字的承载面，白字对 #007DFF(accent)
-    // 只有 3.91:1 不过 AA 正文，对 #0A59F7 5.55:1 过（见 WotaColor.accentSurface 注）
-    val fill = if (selected) WotaColor.accentSurface else Color.Transparent
-    val labelColor = if (selected) WotaColor.onAccent else WotaColor.textHi
+    // 2026-12-21 液态玻璃：设置页多选 chip 走 glassThin（选中 brand 18% 洗底 + accent 55% 描边），
+    // 不再用实心 accentSurface；文字选中/常态用白色（对比度足够）。
+    val labelColor = WotaColor.textHi
     val scale by animateFloatAsState(if (pressed) motion.pressScale else 1f, motion.press)
     Box(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .wotaCard(WotaShape.pill)
-            .background(fill)
-            .clip(WotaShape.pill)
+            .wotaGlass(
+                tier = WotaGlass.thin,
+                shape = WotaShape.pill,
+                tint = if (selected) WotaColor.accent else WotaColor.surface,
+                tintAlpha = if (selected) 0.18f else null,
+                borderColor = if (selected) WotaColor.accent else Color.White,
+                borderAlpha = if (selected) 0.55f else WotaGlass.BORDER_ALPHA,
+            )
             .clickable(
                 interactionSource = interaction,
                 indication = null,

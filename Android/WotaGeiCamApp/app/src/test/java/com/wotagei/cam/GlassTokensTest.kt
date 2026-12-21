@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import com.wotagei.cam.ui.anim.LiquidSpring
 import com.wotagei.cam.ui.anim.WotaSpring
+import com.wotagei.cam.ui.design.NoticeTone
 import com.wotagei.cam.ui.design.Popups
 import com.wotagei.cam.ui.design.WotaColor
 import com.wotagei.cam.ui.design.WotaDock
@@ -85,6 +86,16 @@ class GlassTokensTest {
         val spec = WotaSpring.spec<Float>(WotaSpring.float)
         assertEquals(0.65f, spec.dampingRatio, 0.0001f)
         assertEquals(LiquidSpring.stiffnessOf(0.32f), spec.stiffness, 0.5f)
+    }
+
+    @Test
+    fun `提示条语义色按画布14取色`() {
+        fun hex(c: androidx.compose.ui.graphics.Color) = c.toArgb()
+        assertEquals(0xFFED6F21.toInt(), hex(NoticeTone.Warn.dotColor))
+        assertEquals(0xFF64BB5C.toInt(), hex(NoticeTone.Success.dotColor))
+        assertEquals(0xFFE84026.toInt(), hex(NoticeTone.Error.dotColor))
+        assertEquals(0xFFA6A6A6.toInt(), hex(NoticeTone.Neutral.dotColor))
+        assertEquals(0xFF1F71FF.toInt(), hex(NoticeTone.Info.dotColor))
     }
 
     @Test

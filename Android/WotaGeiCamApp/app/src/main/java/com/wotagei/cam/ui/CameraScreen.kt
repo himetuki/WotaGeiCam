@@ -249,6 +249,7 @@ import com.wotagei.cam.ui.design.WotaColor
 import com.wotagei.cam.ui.design.WotaType
 import com.wotagei.cam.ui.design.WotaHit
 import com.wotagei.cam.ui.design.WotaIconButton
+import com.wotagei.cam.ui.design.WotaNotice
 import com.wotagei.cam.ui.design.WotaSpace
 import com.wotagei.cam.ui.design.wotaCard
 import com.wotagei.cam.ui.dialog.CurvePopup
@@ -3153,29 +3154,17 @@ private fun HintBar(text: String, shown: Boolean, modifier: Modifier = Modifier)
     // 等动画跑完再真正撤掉 Popup（见 CameraScreen 里 hintShown 那段两阶段计时）
     val mtn = LocalMotion.current
     val appear = remember { androidx.compose.animation.core.Animatable(0f) }
-    val slidePx = with(androidx.compose.ui.platform.LocalDensity.current) { 10.dp.toPx() }
+    // 画布 13/14：上移 8vp + 淡入；动效走当前 MotionMode（§9），不写死旧 §5 spring 值
+    val slidePx = with(androidx.compose.ui.platform.LocalDensity.current) { 8.dp.toPx() }
     LaunchedEffect(shown) { appear.animateTo(if (shown) 1f else 0f, mtn.float) }
-    Box(
-        modifier
-            .graphicsLayer {
-                alpha = appear.value
-                translationY = -(1f - appear.value) * slidePx
-            }
-            .clip(RoundedCornerShape(10.dp))
-            .background(WotaSurface.copy(alpha = 0.94f))
-            .border(1.dp, WotaDivider, RoundedCornerShape(10.dp))
-            .padding(horizontal = 12.dp, vertical = 7.dp)
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = WotaText,
-            // 三行：组合文案（原因句 + 附注后缀，P3-1 起可叠加）两行放不下会被省略号吃掉尾巴，
-            // 而这条提示就是告警通道本身——短文案观感不变，多余行只在长文案时出现
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
+    WotaNotice(
+        text = text,
+        maxLines = 3,
+        modifier = modifier.graphicsLayer {
+            alpha = appear.value
+            translationY = -(1f - appear.value) * slidePx
+        }
+    )
 }
 
 /** 预览未就绪时的遮罩：只给重试与去设置，不遮挡录制条 */
