@@ -810,8 +810,8 @@ private fun BlockDefault(prefs: SharedPreferences) {
             collapsedRow = true,
             label = stringResource(R.string.set_default_bitrate),
             selected = defaultBitrate / 1_000_000,
-            items = WotaTiers.BITRATES.map { TierItem(it / 1_000_000, bitrateText(it)) },
-            format = { "${it}M" },
+            items = WotaTiers.BITRATES.map { TierItem(it / 1_000_000, "${it / 1_000_000} Mbps") },
+            format = { "$it Mbps" },
             onPick = {
                 defaultBitrate = it * 1_000_000
                 prefs.edit().putInt(WotaSettings.KEY_DEFAULT_BITRATE, defaultBitrate).apply()
@@ -821,8 +821,8 @@ private fun BlockDefault(prefs: SharedPreferences) {
             collapsedRow = true,
             label = stringResource(R.string.set_default_sample),
             selected = defaultSampleRate,
-            items = WotaTiers.SAMPLE_RATES.map { TierItem(it, sampleRateText(it)) },
-            format = { sampleRateText(it) },
+            items = WotaTiers.SAMPLE_RATES.map { TierItem(it, sampleRateKhzLabel(it)) },
+            format = { sampleRateKhzLabel(it) },
             onPick = {
                 defaultSampleRate = it
                 prefs.edit().putInt(WotaSettings.KEY_DEFAULT_SAMPLE_RATE, it).apply()
@@ -836,7 +836,8 @@ private fun BlockDefault(prefs: SharedPreferences) {
             label = stringResource(R.string.set_default_render),
             selected = defaultRender.ordinal,
             items = RenderMode.values().map { TierItem(it.ordinal, renderNames.getOrElse(it.ordinal) { "" }) },
-            format = { renderNames.getOrElse(it) { "" } },
+            // 画布 03 行右值为短值 GPU / DIRECT；展开后的选项仍用现有「使用 GPU / 不使用 GPU」资源
+            format = { idx -> if (idx == RenderMode.DIRECT.ordinal) "DIRECT" else "GPU" },
             onPick = { idx ->
                 val mode = if (idx == RenderMode.DIRECT.ordinal) RenderMode.DIRECT else RenderMode.GPU
                 defaultRender = mode
@@ -968,37 +969,75 @@ private fun BlockMotion(prefs: SharedPreferences) {
     var motionMode by remember { mutableStateOf(WotaSettings.motionMode(prefs)) }
 
     SettingGroup(stringResource(R.string.set_group_motion))
-    Card {
-        val plainLabel = stringResource(R.string.set_motion_plain)
-        val fluentLabel = stringResource(R.string.set_motion_fluent)
-        val liquidLabel = stringResource(R.string.set_motion_liquid)
-        val modes = listOf(MotionMode.LIQUID, MotionMode.FLUENT, MotionMode.PLAIN) // 展示顺序以设计稿为准
-        // 名称按枚举本身取，不用 ordinal 去索引定长列表：加档位时曾因此显示空标签并把 FLUENT 选回 PLAIN
-        val nameOf = { m: MotionMode ->
-            when (m) {
-                MotionMode.PLAIN -> plainLabel
-                MotionMode.FLUENT -> fluentLabel
-                MotionMode.LIQUID -> liquidLabel
+    // 画布 03：动画风格为常显分段（300×52 外卡，三等分 r8 分段；液态 Q 弹→流畅→无动画），
+    // 不再折叠成一行；点击即调既有 setMotionMode，键/枚举/默认值不变。
+    val modes = listOf(MotionMode.LIQUID, MotionMode.FLUENT, MotionMode.PLAIN)
+    val liquidLabel = stringResource(R.string.set_motion_liquid)
+    val fluentLabel = stringResource(R.string.set_motion_fluent)
+    val plainLabel = stringResource(R.string.set_motion_plain)
+    val labels = mapOf(
+        MotionMode.LIQUID to liquidLabel,
+        MotionMode.FLUENT to fluentLabel,
+        MotionMode.PLAIN to plainLabel,
+    )
+    Row(
+        Modifier
+            .widthIn(max = 300.dp)
+            .fillMaxWidth()
+            .height(52.dp)
+            .wotaGlass(
+                tier = WotaGlass.regular,
+                shape = RoundedCornerShape(WotaShape.card),
+                tint = WotaColor.surface,
+                borderColor = Color.White,
+                borderAlpha = 0.12f,
+            )
+            .padding(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        modes.forEach { mode ->
+            val selected = mode == motionMode
+            val shape = RoundedCornerShape(WotaShape.chip)
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(36.dp)
+                    .wotaGlass(
+                        tier = WotaGlass.thin,
+                        shape = shape,
+                        tint = if (selected) WotaColor.brand else WotaColor.surface,
+                        tintAlpha = if (selected) 0.18f else 0.06f,
+                        borderColor = if (selected) WotaColor.brand else Color.White,
+                        borderAlpha = if (selected) 0.60f else 0.12f,
+                    )
+                    .clip(shape)
+                    .clickable {
+                        motionMode = mode
+                        WotaSettings.setMotionMode(prefs, mode)
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = labels.getValue(mode),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                    ),
+                    color = if (selected) WotaColor.brand else WotaColor.textMid,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
-        // TierPicker 的 selected/format/onPick 都吃 TierItem.value；展示顺序不再等于枚举 ordinal，
-        // 所以 key 用展示索引，避免表头与点击映射错位
-        val selectedIndex = modes.indexOf(motionMode).coerceAtLeast(0)
-        TierPicker(
-            collapsedRow = true,
-            label = stringResource(R.string.set_motion_style),
-            selected = selectedIndex,
-            items = modes.mapIndexed { i, m -> TierItem(i, nameOf(m)) },
-            format = { nameOf(modes.getOrElse(it) { MotionMode.FLUENT }) },
-            onPick = { idx ->
-                val mode = modes.getOrElse(idx) { MotionMode.FLUENT }
-                motionMode = mode
-                WotaSettings.setMotionMode(prefs, mode)
-            },
-            note = stringResource(R.string.set_motion_note)
-        )
     }
 }
+
+/** 设置页默认采样率展示：48 kHz（画布 03）；录制页/弹窗自己的 48k 短式保持原样。 */
+private fun sampleRateKhzLabel(sr: Int): String =
+    if (sr % 1000 == 0) "${sr / 1000} kHz"
+    else String.format(Locale.US, "%.1f kHz", sr / 1000f)
 
 @Composable
 private fun BlockBrightness(prefs: SharedPreferences) {
