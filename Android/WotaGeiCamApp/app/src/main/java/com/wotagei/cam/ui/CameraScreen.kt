@@ -160,6 +160,7 @@ import com.wotagei.cam.core.forcedShutterOutOfRange
 import com.wotagei.cam.core.segmentCapApproached
 import com.wotagei.cam.core.AfMode
 import com.wotagei.cam.core.FrameEffect
+import com.wotagei.cam.core.WbPreset
 import com.wotagei.cam.core.DisplayScale
 import com.wotagei.cam.core.displayScaleReadoutLabel
 import com.wotagei.cam.core.CamPill
@@ -1902,12 +1903,19 @@ fun CameraScreen(
                         if (forced) stringResource(R.string.approx_mark) else ""
                 }
                 HudItem.ISO -> if (aeAuto) "AUTO" else "${iso.value}"
+                // 画布 05 §1.4：EV 读数只显示 `+0.3`（EV 已在标签列），不重复 EV 后缀
                 HudItem.EV ->
                     // 补 ev.enabled 判据（EV 闪退诊断 P3 同类）：EV 能力缺失的机器上 applyEv 给
                     // range=null+enabled=false，只判 aeMode 会显示假 "+0.0EV"
                     // （enabled 由 applyAbility 从 ability.evRange.ok() 写入，range 单一真源）
-                    if (aeMode == AeMode.AUTO && ev.enabled) evText(ev.value, ability?.evStep ?: 1f) else null
-                HudItem.WB -> wbShort(wbMode, kelvin.value)
+                    if (aeMode == AeMode.AUTO && ev.enabled) {
+                        evText(ev.value, ability?.evStep ?: 1f).removeSuffix("EV")
+                    } else {
+                        null
+                    }
+                HudItem.WB ->
+                    // 画布 05 读数：自动档显示 AUTO（弹窗/预设名仍走 wbShort 的资源名）
+                    if (wbMode == WbPreset.AUTO) "AUTO" else wbShort(wbMode, kelvin.value)
                 HudItem.ZOOM -> String.format(java.util.Locale.US, "%.1fx", zoom.value)
                 HudItem.FPS ->
                     fps.value.toString() + if (!fps.exact) stringResource(R.string.approx_mark) else ""
@@ -2464,7 +2472,7 @@ fun CameraScreen(
                         area = baseArea,
                         modifier = Modifier
                             .widthIn(max = topBarMaxWidthDp)
-                            .padding(start = 24.dp),
+                            .padding(start = 16.dp),
                         nativeTopMinDp = 26,
                         onCardRect = { putCardRect(HudZone.TOP, it) }
                     ) {
