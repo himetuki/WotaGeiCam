@@ -26,9 +26,9 @@
     <string name="set_group_motion">动画风格</string>
     <string name="set_motion_style">交互动画</string>
     <string name="set_motion_plain">无动画</string>
-    <string name="set_motion_fluent">Fluent（默认）</string>
+    <string name="set_motion_fluent">流畅（默认）</string>
     <string name="set_motion_liquid">液态 Q 弹</string>
-    <string name="set_motion_note">只作用于面板与按钮的位移、缩放与淡入淡出</string>
+    <string name="set_motion_note">只作用于位移、缩放与淡入淡出</string>
 
     <!-- 亮度（2026-10-28：取景器跟随系统 + 启动亮屏/起播渐亮两条一次性渐变） -->
     <string name="set_group_brightness">亮度</string>

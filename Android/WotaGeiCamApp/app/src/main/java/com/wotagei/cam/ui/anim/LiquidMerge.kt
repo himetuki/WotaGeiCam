@@ -610,7 +610,7 @@ fun Modifier.mergeAnchor(scene: MergeScene, target: Int): Modifier =
  * ## 每帧成本（诚实记账）
  * [Stroke] 在**组合期** remember；绘制期只读 `progress()` 与 `size`，构造 `Offset`/`Size`/`CornerRadius`
  * 各两枚（填充一枚、描边内缩半线宽再一枚）给 `drawRoundRect` —— 这是该基元的入参形态，本仓允许清单内。
- * **不构造 Path、不构造 Rect、不构造 Shape**；一次收拢动画（750ms × 60fps）总共约 540 枚 8 字节量级的
+ * **不构造 Path、不构造 Rect、不构造 Shape**；一次收拢动画（415ms × 60fps）总共约 300 枚 8 字节量级的
  * 短命对象，落在 young-gen，量级与 `drawWithCache` 外块重跑那枚 lambda 同一档。
  * 真机 profiler 的运行时计数仍列「未验」。
  *

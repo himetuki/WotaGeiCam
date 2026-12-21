@@ -279,13 +279,13 @@ object WotaStroke {
     val hairline: Dp = 1.dp
 }
 
-/** 动效时长：FLUENT 档沿用，参考图本身是静态图，动效按原规范不劣化即可 */
+/** 动效时长：FLUENT 档收尾 415ms（设计 v2.3，float/offset/durationMs 共用）；enter/interact/exit 为三档一致项 */
 object WotaMotion {
-    /** 按压反馈不跟着放长：按下必须即时，只有状态变化的收尾按用户定的 0.75 秒走 */
+    /** 按压反馈不跟着放长：按下必须即时，只有状态变化的收尾按用户定的 415ms 走 */
     const val PRESS_MS = 120
 
-    /** FLUENT 档收尾时长：用户 2026-09-28 定「0.75 秒完成」 */
-    const val COMMIT_MS = 750
+    /** FLUENT 档收尾时长：设计 v2.3（2026-12-21）定稿 415ms，float / offset / durationMs 共用 */
+    const val COMMIT_MS = 415
     const val ENTER_MS = 750
 
     /**

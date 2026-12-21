@@ -24,7 +24,7 @@ import com.wotagei.cam.ui.design.wotaCard
  * ## 为什么必须有
  * 这台华为测试机没有 `screenrecord` 二进制（实测 `inaccessible or not found`），
  * `adb exec-out screencap -p` 单张 464–541ms，而 FLUENT 档时长是 [com.wotagei.cam.ui.design.WotaMotion.COMMIT_MS]
- * = 750ms ⇒ 整个动画窗口只够拍 1 帧。"看得出连续收拢"的动画无法靠截屏验收，
+ * = 415ms ⇒ 整个动画窗口只够拍 1 帧。"看得出连续收拢"的动画无法靠截屏验收，
  * 只能让应用自己把进度**钉死在指定值**（或把时长放长）再逐档截图。
  *
  * ## 为什么不是 BuildConfig.DEBUG
@@ -58,7 +58,7 @@ const val EXTRA_MERGE_HOOK = "wota_merge_hook"
 
 /**
  * 钩子参数。[pinned] = 把融合进度钉死在该值（null = 不钉）；
- * [timeScale] = 动效时长倍率（1f = 不放长；×20 时 FLUENT 的 750ms 变 15s，连拍可覆盖中间态）。
+ * [timeScale] = 动效时长倍率（1f = 不放长；×20 时 FLUENT 的 415ms 变 8.3s，连拍可覆盖中间态）。
  */
 data class MergeHookArgs(
     val pinned: Float?,

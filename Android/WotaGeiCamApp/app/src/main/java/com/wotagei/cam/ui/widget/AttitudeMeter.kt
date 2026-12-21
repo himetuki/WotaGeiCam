@@ -50,7 +50,7 @@ private const val HORIZON_SIZE = 46
  * 只画不判：容差带、到水平震动等判定仍在 `LevelSensor` 与上层开关里。
  *
  * **直接画、不叠动画**（2026-10-04「仪表更新延迟过高」修复）：数据源已是 50Hz+低通的平滑流，
- * 原来在之上再套 animateFloatAsState（FLUENT 档 750ms tween / LIQUID 档低刚度弹簧）——
+ * 原来在之上再套 animateFloatAsState（FLUENT 档 415ms tween / LIQUID 档低刚度弹簧）——
  * 每次数值更新都重启一枚长缓动，仪表永远在"追"，叠加传感器低通后视觉滞后超过半秒。
  * 实时仪表的数据链自带平滑，交互动画档只该管界面过渡，不该管数据跟随。
  */

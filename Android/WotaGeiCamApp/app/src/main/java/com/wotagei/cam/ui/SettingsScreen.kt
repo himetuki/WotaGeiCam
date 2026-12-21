@@ -921,7 +921,7 @@ private fun BlockMotion(prefs: SharedPreferences) {
         val plainLabel = stringResource(R.string.set_motion_plain)
         val fluentLabel = stringResource(R.string.set_motion_fluent)
         val liquidLabel = stringResource(R.string.set_motion_liquid)
-        val modes = MotionMode.values()
+        val modes = listOf(MotionMode.LIQUID, MotionMode.FLUENT, MotionMode.PLAIN) // 展示顺序以设计稿为准
         // 名称按枚举本身取，不用 ordinal 去索引定长列表：加档位时曾因此显示空标签并把 FLUENT 选回 PLAIN
         val nameOf = { m: MotionMode ->
             when (m) {
@@ -930,10 +930,13 @@ private fun BlockMotion(prefs: SharedPreferences) {
                 MotionMode.LIQUID -> liquidLabel
             }
         }
+        // TierPicker 的 selected/format/onPick 都吃 TierItem.value；展示顺序不再等于枚举 ordinal，
+        // 所以 key 用展示索引，避免表头与点击映射错位
+        val selectedIndex = modes.indexOf(motionMode).coerceAtLeast(0)
         TierPicker(
             label = stringResource(R.string.set_motion_style),
-            selected = motionMode.ordinal,
-            items = modes.map { TierItem(it.ordinal, nameOf(it)) },
+            selected = selectedIndex,
+            items = modes.mapIndexed { i, m -> TierItem(i, nameOf(m)) },
             format = { nameOf(modes.getOrElse(it) { MotionMode.FLUENT }) },
             onPick = { idx ->
                 val mode = modes.getOrElse(idx) { MotionMode.FLUENT }
