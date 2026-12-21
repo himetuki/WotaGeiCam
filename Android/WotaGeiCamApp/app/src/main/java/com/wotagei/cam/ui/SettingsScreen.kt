@@ -2098,17 +2098,11 @@ private fun ChipCell(text: String, selected: Boolean, modifier: Modifier = Modif
     // 三枚动作钮（selected 固定），所以由点击触发而非 selected 变化；只动 graphicsLayer transform。
     val pop = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
+    // 画布 105：视觉仍为 HDS 小件 28dp 高胶囊，外层加 48dp 透明命中容器（整 chip 可点，
+    // 按压/字弹/颜色/宽度约束不变；只增加外层高度，胶囊居中不拉伸）。
     Box(
         modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .wotaGlass(
-                tier = WotaGlass.thin,
-                shape = WotaShape.pill,
-                tint = if (selected) WotaColor.accent else WotaColor.surface,
-                tintAlpha = if (selected) 0.18f else null,
-                borderColor = if (selected) WotaColor.accent else Color.White,
-                borderAlpha = if (selected) 0.55f else WotaGlass.BORDER_ALPHA,
-            )
+            .heightIn(min = WotaHit.min)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -2119,28 +2113,42 @@ private fun ChipCell(text: String, selected: Boolean, modifier: Modifier = Modif
                         pop.animateTo(1f, motion.float)
                     }
                 }
-            )
-            // 高 28dp = HDS 小件档（ohos_id_piece_height，见上注）：bodyMedium 的自然高只有 26dp
-            // （18sp 行高 + 2×4dp 内边距），28 是下面这道 min 托上去的，**不是**行高自己凑出来的；
-            // heightIn(min=) 兜住「文本高度」缩到 80% 时自然高只剩 ≈22dp 的情形（与 WotaChipImpl 同一手法）
-            .heightIn(min = 28.dp)
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            ),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = text,
-            modifier = Modifier
-                .widthIn(min = threeCharsMin)
-                .graphicsLayer {
-                    scaleX = pop.value
-                    scaleY = pop.value
-                },
-            style = style,
-            color = labelColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
-        )
+        Box(
+            Modifier
+                .graphicsLayer { scaleX = scale; scaleY = scale }
+                .wotaGlass(
+                    tier = WotaGlass.thin,
+                    shape = WotaShape.pill,
+                    tint = if (selected) WotaColor.accent else WotaColor.surface,
+                    tintAlpha = if (selected) 0.18f else null,
+                    borderColor = if (selected) WotaColor.accent else Color.White,
+                    borderAlpha = if (selected) 0.55f else WotaGlass.BORDER_ALPHA,
+                )
+                // 高 28dp = HDS 小件档（ohos_id_piece_height，见上注）：bodyMedium 的自然高只有 26dp
+                // （18sp 行高 + 2×4dp 内边距），28 是下面这道 min 托上去的，**不是**行高自己凑出来的；
+                // heightIn(min=) 兜住「文本高度」缩到 80% 时自然高只剩 ≈22dp 的情形（与 WotaChipImpl 同一手法）
+                .heightIn(min = 28.dp)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = text,
+                modifier = Modifier
+                    .widthIn(min = threeCharsMin)
+                    .graphicsLayer {
+                        scaleX = pop.value
+                        scaleY = pop.value
+                    },
+                style = style,
+                color = labelColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }
 
