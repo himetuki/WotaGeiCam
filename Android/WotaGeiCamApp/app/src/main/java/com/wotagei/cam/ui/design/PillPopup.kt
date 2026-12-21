@@ -1,5 +1,6 @@
 package com.wotagei.cam.ui.design
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -34,6 +36,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.graphics.Color
@@ -437,31 +442,101 @@ fun PillSlider(
                 .widthIn(max = PILL_SLIDER_MAX_WIDTH),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Slider(
-                value = sliderValue,
-                onValueChange = { raw ->
-                    if (ticks != null) {
-                        val i = raw.roundToInt().coerceIn(0, ticks.lastIndex)
-                        // 梯值也必须落在参数域内：梯构造一般已按 range 过滤，这里是最后一道闸
-                        // （少数镜头的最小屈光度不为 0 这类情形，不能让滑杆造出域外刻度）
-                        onValueChange(if (usable) ticks[i].coerceIn(lo, hi) else ticks[i])
-                    } else if (usable) {
-                        val v = raw.coerceIn(lo, hi)
-                        onValueChange(com.wotagei.cam.ui.widget.snap(v, step, lo, hi))
+            // 画布 28–65 滑杆：3dp 细轨道 #262626 / 激活 brand / 12dp 白旋钮。
+            // M3 Slider 仍负责触摸、吸附与刻度索引（enabled 读同一枚 interactive），
+            // 其默认 4dp 轨道/20dp 旋钮透明化，由下层 Canvas 精确绘制设计规格；
+            // 唯一裸 weight(1f) 保留在此 Box 上（PopupCompactGuard 钉死恰 1 处）。
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(40.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                val span = tickRange.endInclusive - tickRange.start
+                val fraction = if (span > 0f) {
+                    ((sliderValue - tickRange.start) / span).coerceIn(0f, 1f)
+                } else 0f
+                Canvas(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(16.dp)
+                ) {
+                    val inset = 10.dp.toPx()
+                    val trackLen = (size.width - inset * 2f).coerceAtLeast(1f)
+                    val cy = size.height / 2f
+                    val trackH = 3.dp.toPx()
+                    val thumbR = 6.dp.toPx()
+                    val x0 = inset
+                    val thumbX = x0 + trackLen * fraction
+                    // 未激活轨（禁用时一起压暗）
+                    drawRoundRect(
+                        color = if (interactive) WotaColor.surfaceHigh else WotaColor.surfaceHigh.copy(alpha = 0.55f),
+                        topLeft = Offset(x0, cy - trackH / 2f),
+                        size = Size(trackLen, trackH),
+                        cornerRadius = CornerRadius(trackH / 2f)
+                    )
+                    // 已激活轨
+                    drawRoundRect(
+                        color = if (interactive) WotaColor.accent else WotaColor.textLo.copy(alpha = 0.45f),
+                        topLeft = Offset(x0, cy - trackH / 2f),
+                        size = Size((thumbX - x0).coerceAtLeast(0f), trackH),
+                        cornerRadius = CornerRadius(trackH / 2f)
+                    )
+                    // 梯刻度点（有梯时；禁用同样退暗）
+                    if (ticks != null && ticks.size >= 2) {
+                        val dotR = 1.2.dp.toPx()
+                        for (i in ticks.indices) {
+                            val tx = x0 + trackLen * (i.toFloat() / (ticks.size - 1))
+                            drawCircle(
+                                color = if (interactive) Color.White.copy(alpha = 0.28f)
+                                else WotaColor.textLo.copy(alpha = 0.30f),
+                                radius = dotR,
+                                center = Offset(tx, cy)
+                            )
+                        }
                     }
-                },
-                valueRange = tickRange,
-                steps = if (ticks != null) ticks.size - 2 else 0,
-                enabled = interactive,
-                onValueChangeFinished = onValueChangeFinished,
-                modifier = Modifier.weight(1f),
-                colors = SliderDefaults.colors(
-                    // 画布 28–65 滑杆：3dp 轨道 #262626 / 激活 brand / 旋钮白
-                    thumbColor = WotaColor.textHi,
-                    activeTrackColor = WotaColor.accent,
-                    inactiveTrackColor = WotaColor.surfaceHigh
+                    // 12dp 旋钮（白；禁用退暗）
+                    drawCircle(
+                        color = if (interactive) WotaColor.textHi else WotaColor.textLo.copy(alpha = 0.70f),
+                        radius = thumbR,
+                        center = Offset(thumbX, cy)
+                    )
+                }
+                Slider(
+                    value = sliderValue,
+                    onValueChange = { raw ->
+                        if (ticks != null) {
+                            val i = raw.roundToInt().coerceIn(0, ticks.lastIndex)
+                            // 梯值也必须落在参数域内：梯构造一般已按 range 过滤，这里是最后一道闸
+                            // （少数镜头的最小屈光度不为 0 这类情形，不能让滑杆造出域外刻度）
+                            onValueChange(if (usable) ticks[i].coerceIn(lo, hi) else ticks[i])
+                        } else if (usable) {
+                            val v = raw.coerceIn(lo, hi)
+                            onValueChange(com.wotagei.cam.ui.widget.snap(v, step, lo, hi))
+                        }
+                    },
+                    valueRange = tickRange,
+                    steps = if (ticks != null) ticks.size - 2 else 0,
+                    enabled = interactive,
+                    onValueChangeFinished = onValueChangeFinished,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(40.dp),
+                    colors = SliderDefaults.colors(
+                        // 真实视觉全部由下层 Canvas 画；这里让 M3 默认图形透明，仅保留触摸层
+                        thumbColor = Color.Transparent,
+                        activeTrackColor = Color.Transparent,
+                        inactiveTrackColor = Color.Transparent,
+                        activeTickColor = Color.Transparent,
+                        inactiveTickColor = Color.Transparent,
+                        disabledThumbColor = Color.Transparent,
+                        disabledActiveTrackColor = Color.Transparent,
+                        disabledInactiveTrackColor = Color.Transparent,
+                        disabledActiveTickColor = Color.Transparent,
+                        disabledInactiveTickColor = Color.Transparent
+                    )
                 )
-            )
+            }
             Text(
                 text = format(shown),
                 style = WotaType.mono.copy(fontSize = 12.sp, lineHeight = 15.sp),
