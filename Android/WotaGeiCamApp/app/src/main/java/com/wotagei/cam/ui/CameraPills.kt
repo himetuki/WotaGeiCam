@@ -25,6 +25,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import com.wotagei.cam.R
@@ -85,6 +87,9 @@ import com.wotagei.cam.ui.design.WotaColor
 import com.wotagei.cam.ui.design.WotaSwitch
 import com.wotagei.cam.ui.design.WotaPillPopup
 import com.wotagei.cam.ui.design.WotaType
+import com.wotagei.cam.ui.design.WotaGlass
+import com.wotagei.cam.ui.design.WotaShape
+import com.wotagei.cam.ui.design.wotaGlass
 import com.wotagei.cam.ui.widget.SliderKey
 import com.wotagei.cam.ui.widget.deadbandLadder
 import com.wotagei.cam.ui.widget.diopterLadder
@@ -1042,6 +1047,41 @@ private fun ZoomPill(
     }
 }
 
+/** 画布 46/47 对焦弹窗的 2 列等宽玻璃按钮（r8；内容定宽约束由调用方 weight(1f) 填充整行）。 */
+@Composable
+private fun FocusWideChoice(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(WotaShape.chip)
+    Box(
+        modifier
+            .heightIn(min = 36.dp)
+            .wotaGlass(
+                tier = WotaGlass.thin,
+                shape = shape,
+                tint = if (selected) WotaColor.accent else Color.White,
+                tintAlpha = if (selected) 0.18f else 0.06f,
+                borderColor = if (selected) WotaColor.accent else Color.White,
+                borderAlpha = if (selected) 0.55f else 0.12f,
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = WotaType.chip,
+            color = if (!enabled) WotaColor.textLo else WotaColor.textHi,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
 @Composable
 private fun FocusPill(
     anchor: IntRect,
@@ -1075,31 +1115,49 @@ private fun FocusPill(
         contentPadding = 20.dp,
         verticalPadding = 20.dp
     ) {
-        PillChoices(
-            options = AfMode.values().mapIndexed { i, m ->
-                PillOption(m.ordinal, names[i], ability?.afModes?.contains(m.cam2Mode) != false)
-            },
-            selected = afMode.ordinal,
-            columns = 2,
-            onPick = { opt ->
-                when {
-                    !opt.enabled -> onUnsupported()
-                    else -> {
-                        // 切换 AF 模式 = 隐式解锁（用户明确要求换策略，锁必须先让位；解除路径之三）
-                        if (params.focusLocked.value) params.focusLocked.value = false
-                        params.afMode.value = AfMode.values()[opt.value]
-                    }
-                }
-            },
-            enabled = editable
+        // 画布 46/47：对焦模式分组标签 + 2×2 等宽玻璃按钮（不再内容宽小胶囊）
+        Text(
+            text = stringResource(R.string.cam_p_af),
+            style = WotaType.label,
+            color = WotaColor.textMid,
+            maxLines = 1
         )
+        val modeOptions = AfMode.values().mapIndexed { i, m ->
+            PillOption(m.ordinal, names[i], ability?.afModes?.contains(m.cam2Mode) != false)
+        }
+        modeOptions.chunked(2).forEach { rowOptions ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                rowOptions.forEach { opt ->
+                    FocusWideChoice(
+                        label = opt.label,
+                        selected = opt.value == afMode.ordinal,
+                        enabled = opt.enabled && editable,
+                        onClick = {
+                            when {
+                                !opt.enabled -> onUnsupported()
+                                else -> {
+                                    // 切换 AF 模式 = 隐式解锁（用户明确要求换策略，锁必须先让位；解除路径之三）
+                                    if (params.focusLocked.value) params.focusLocked.value = false
+                                    params.afMode.value = AfMode.values()[opt.value]
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                repeat(2 - rowOptions.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
         if (afMode == AfMode.MANUAL) {
             if (hi > lo) {
                 PillSlider(
                     value = mf.value,
                     lo = lo,
                     hi = hi,
-                    label = stringResource(R.string.cam_p_mf),
+                    label = stringResource(R.string.cam_focus_diopter),
                     enabled = editable,
                     onValueChange = { params.manualFocusDiopter.value = mf.copy(value = it) },
                     format = { String.format(Locale.US, "%.2fD", it) },
@@ -1113,29 +1171,44 @@ private fun FocusPill(
                 Note(R.string.cam_af_fixed_focus)
             }
         }
+        // 画布 46/47：快捷分组标签 + 两枚等宽玻璃按钮（中心点按对焦 / 锁定对焦）。
         // 底部行两枚（用户反馈第 2 条）：中心点按对焦（合同不变）+ 锁定对焦/解除锁定（副控制，
         // 以最近点按处/中心对焦一次并保持；selected 反映锁态）。
         // A4：录制中未锁时锁定条目禁用（已锁则可点解除），其余对焦控件照常可用。
-        PillChoices(
-            options = listOf(
-                PillOption(0, stringResource(R.string.cam_tap_center)),
-                PillOption(
-                    1,
-                    stringResource(if (focusLocked) R.string.cam_focus_unlock else R.string.cam_focus_lock),
-                    enabled = lockUsable && (!recording || focusLocked)
-                )
-            ),
-            selected = if (focusLocked) 1 else -1,
-            columns = 2,
-            onPick = { opt ->
-                when {
-                    opt.value == 0 -> onFocusCenter()
-                    !lockUsable -> onUnsupported()
-                    else -> onToggleFocusLock()
-                }
-            },
-            enabled = editable
+        Text(
+            text = stringResource(R.string.cam_focus_quick),
+            style = WotaType.label,
+            color = WotaColor.textMid,
+            maxLines = 1
         )
+        val quickOptions = listOf(
+            PillOption(0, stringResource(R.string.cam_tap_center)),
+            PillOption(
+                1,
+                stringResource(if (focusLocked) R.string.cam_focus_unlock else R.string.cam_focus_lock),
+                enabled = lockUsable && (!recording || focusLocked)
+            )
+        )
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            quickOptions.forEach { opt ->
+                FocusWideChoice(
+                    label = opt.label,
+                    selected = opt.value == 1 && focusLocked,
+                    enabled = opt.enabled && editable,
+                    onClick = {
+                        when {
+                            opt.value == 0 -> onFocusCenter()
+                            !lockUsable -> onUnsupported()
+                            else -> onToggleFocusLock()
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
         when {
             afMode == AfMode.MANUAL -> Note(R.string.cam_focus_manual_locked)
             !autoFocusSupported -> Note(R.string.cam_focus_lock_unsupported)
