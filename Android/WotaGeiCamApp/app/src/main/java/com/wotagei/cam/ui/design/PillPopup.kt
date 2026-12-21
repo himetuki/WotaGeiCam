@@ -183,20 +183,73 @@ fun PillToggles(
     label: String? = null,
     enabled: Boolean = true
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         if (label != null) PillGroupLabel(label)
         options.chunked(columns).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEach { opt ->
+                    // 只读总闸：能力与 editable 取与（守卫钉住本行 token）
                     val on = opt.enabled && enabled
-                    PillSegment(
-                        label = opt.label,
-                        selected = isOn(opt),
-                        enabled = on,
-                        onClick = { onToggle(opt) },
-                        // fill = false：与 PillChoices 同一条紧凑化裁决，行宽由内容决定
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
+                    // 画布 44/45：14×14 r4 复选框 + 11–12sp 标签，两列行式；整行 48dp 命中。
+                    // 仍用 weight(1f, fill = false) 保持弹窗「内容定宽」紧凑口径（不新增裸 weight）。
+                    Row(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .widthIn(min = 128.dp)
+                            .heightIn(min = WotaHit.min)
+                            .clickable(enabled = on) { onToggle(opt) }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val checked = isOn(opt)
+                        val boxShape = RoundedCornerShape(WotaShape.level2)
+                        Box(
+                            Modifier
+                                .size(14.dp)
+                                .clip(boxShape)
+                                .background(
+                                    when {
+                                        !on -> WotaColor.textLo.copy(alpha = 0.18f)
+                                        checked -> WotaColor.accent
+                                        else -> Color.White.copy(alpha = 0.06f)
+                                    }
+                                )
+                                .border(
+                                    1.dp,
+                                    when {
+                                        !on -> WotaColor.textLo.copy(alpha = 0.45f)
+                                        checked -> WotaColor.accent
+                                        else -> Color.White.copy(alpha = 0.25f)
+                                    },
+                                    boxShape,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (checked) {
+                                Text(
+                                    text = "✓",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        lineHeight = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = if (on) WotaColor.textHi else WotaColor.textLo,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        Text(
+                            text = opt.label,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                            ),
+                            color = if (on) WotaColor.textHi else WotaColor.textLo,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
                 }
                 repeat(max(0, columns - row.size)) { Box(Modifier.weight(1f, fill = false)) }
             }
