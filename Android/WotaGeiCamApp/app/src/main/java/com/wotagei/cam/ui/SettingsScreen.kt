@@ -127,6 +127,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -2049,6 +2050,19 @@ private fun ChipCell(text: String, selected: Boolean, modifier: Modifier = Modif
     // 不再用实心 accentSurface；文字选中/常态用白色（对比度足够）。
     val labelColor = WotaColor.textHi
     val scale by animateFloatAsState(if (pressed) motion.pressScale else 1f, motion.press)
+    // 画布 96/98「字弹 1.18」：仅选中瞬态把文字 scale 从 1.18 弹回 1.0（motion.float：
+    // 液态 spring .32/.65、流畅 415、无动画 120、reduced 0 直达）；首帧/取消不弹，
+    // 底/描边仍即时切换，只动 graphicsLayer transform（不触发布局/颜色动画）。
+    val pop = remember { Animatable(1f) }
+    var firstPop by remember { mutableStateOf(true) }
+    LaunchedEffect(selected) {
+        if (firstPop) {
+            firstPop = false
+            return@LaunchedEffect
+        }
+        if (selected) pop.snapTo(1.18f)
+        pop.animateTo(1f, motion.float)
+    }
     Box(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
@@ -2074,7 +2088,12 @@ private fun ChipCell(text: String, selected: Boolean, modifier: Modifier = Modif
     ) {
         Text(
             text = text,
-            modifier = Modifier.widthIn(min = threeCharsMin),
+            modifier = Modifier
+                .widthIn(min = threeCharsMin)
+                .graphicsLayer {
+                    scaleX = pop.value
+                    scaleY = pop.value
+                },
             style = style,
             color = labelColor,
             maxLines = 1,
