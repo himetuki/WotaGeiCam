@@ -6,8 +6,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -89,6 +87,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -135,6 +134,7 @@ import com.wotagei.cam.ui.anim.LocalMotion
 import com.wotagei.cam.ui.anim.MotionMode
 import com.wotagei.cam.ui.design.GlassSurface
 import com.wotagei.cam.ui.design.LikeHeart
+import com.wotagei.cam.ui.design.NoticeTone
 import com.wotagei.cam.ui.design.Popups
 import com.wotagei.cam.ui.design.WotaColor
 import com.wotagei.cam.ui.design.WotaGlass
@@ -142,7 +142,8 @@ import com.wotagei.cam.ui.design.WotaHit
 import com.wotagei.cam.ui.design.WotaIconButton
 import com.wotagei.cam.ui.design.WotaMenuEntry
 import com.wotagei.cam.ui.design.WotaMenuPopup
-import com.wotagei.cam.ui.design.WotaNotice
+import com.wotagei.cam.ui.design.WotaNoticeData
+import com.wotagei.cam.ui.design.WotaNoticeStack
 import com.wotagei.cam.ui.design.WotaShape
 import com.wotagei.cam.ui.design.WotaStroke
 import com.wotagei.cam.ui.design.wotaGlass
@@ -237,6 +238,35 @@ private val SUBTAB_CONTAINER_HEIGHT = 54.dp
 private val SUBTAB_LINE_GAP = 8.dp
 
 /**
+ * 相册操作回执 Toast 的待展示项（画布 82 D / 13/14）：只存资源 id，组合内再用 `stringResource`
+ * 解析文案（不改/不新增文案资源），随配置变化跟着重解析。
+ */
+private data class GalleryNotice(val key: Long, val textRes: Int)
+
+/**
+ * 操作回执资源 → Toast 语义点（画布 13/14 语义规则与 `tmp/p3-exception-spec.md` C-12）：
+ * - 失败（含未获授权的失败兜底、同号无法判定导致的取消）→ Error（红）；
+ * - 缺「所有文件访问」的去设置引导 → Warn（橙）；
+ * - 输入校验、回收站分享前置说明、无可用分享应用等中性说明 → Neutral（灰）。
+ * 覆盖 `MediaActions`/`MediaOps` 经 `onMessage` 可能回传的全部资源；未知资源保持中性。
+ */
+internal fun galleryNoticeTone(textRes: Int): NoticeTone = when (textRes) {
+    R.string.media_rename_failed,
+    R.string.media_trash_failed,
+    R.string.media_restore_failed,
+    R.string.media_delete_failed,
+    R.string.media_share_failed,
+    R.string.media_op_failed,
+    R.string.gallery_row_ambiguous -> NoticeTone.Error
+    R.string.media_need_all_files -> NoticeTone.Warn
+    R.string.media_tag_invalid,
+    R.string.media_name_empty,
+    R.string.media_share_trashed,
+    R.string.media_share_no_app -> NoticeTone.Neutral
+    else -> NoticeTone.Neutral
+}
+
+/**
  * 媒体库页（需求 29 行）：收藏 / 分享 / 删除 / 回收站 / tag（无数量限制 + 分类标签页）
  * 与时间线 / 网格 / 全屏滑动三种形态。
  */
@@ -257,6 +287,10 @@ fun GalleryScreen(
     var filter by remember { mutableStateOf<ClipFilter>(ClipFilter.All) }
     var tabIndex by remember { mutableIntStateOf(0) }
     var banner by remember { mutableStateOf<Int?>(null) }
+    // 操作回执 Toast（画布 82 D / 13/14）：最多纵向叠 2 条（新到替换最旧），每条独立驻留 2600ms。
+    // `banner` 保留原「最新一条回执资源 id」写入与 2.6s 清空路径；`notices` 是实际渲染栈。
+    var noticeSeq by remember { mutableLongStateOf(0L) }
+    var notices by remember { mutableStateOf<List<GalleryNotice>>(emptyList()) }
     // 菜单作用域：存的是「这次要真正动到的片」的**展开结果**，不是那一枚代表段
     var menuTargets by remember { mutableStateOf<List<VideoClip>?>(null) }
     // 网格组卡展开的子段弹层：只钉 seriesId，面板自己按当前 clips 重新解析（理由同 menuTargets）
@@ -351,7 +385,12 @@ fun GalleryScreen(
     val liveByKey = remember(clips) { clips.associateBy { rowKeyOf(it) } }
 
     DisposableEffect(ops) {
-        ops.onMessage = { res -> banner = res }
+        ops.onMessage = { res ->
+            banner = res
+            noticeSeq += 1
+            // 新回执进渲染栈：最多 2 条（后到替换最旧）；每条驻留 2600ms 由 WotaNoticeStack 独立计时。
+            notices = (notices + GalleryNotice(noticeSeq, res)).takeLast(2)
+        }
         onDispose { ops.onMessage = null }
     }
     LaunchedEffect(banner) {
@@ -533,29 +572,26 @@ fun GalleryScreen(
                     )
                 }
 
-                // 操作反馈条：出现/2.6s 后消失都走动画。它在 Column 里，出现/消失会占/让高度，
-                // 上方 weight(1f) 的内容随之瞬移一帧——expandIn/shrinkOut 是**布局尺寸动画**（#81 第 1 条
-                // 定版禁掉），换 alpha+scale（允许档）后瞬移仍在；要免掉得给这行常驻高度槽，观感取舍
-                // 留真机看过再定，别悄悄把尺寸动画加回来
-                val msg = banner
-                var msgSnapshot by remember { mutableStateOf<Int?>(null) }
-                if (msg != null) msgSnapshot = msg
-                AnimatedVisibility(
-                    visible = msg != null,
-                    enter = fadeIn(motion.float) + scaleIn(motion.float, initialScale = 0.9f),
-                    exit = fadeOut(motion.float) + scaleOut(motion.float, targetScale = 0.9f)
-                ) {
-                    // P0 统一提示条（glassRegular / r16 / min40 / 上限 420）；语义点默认中性，
-                    // 不臆造错误等级（tmp/p1-gallery-spec.md §6-11）。
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        WotaNotice(text = stringResource(msgSnapshot ?: 0))
-                    }
-                }
+            }
+
+            // 操作回执 Toast（画布 82 D / 13/14）：浮在页面顶部安全区内水平居中，不占网格/列表布局
+            // 高度；最多 2 条纵向堆叠（间距 8 由 WotaNoticeStack 提供），新到替换最旧；每条独立驻留
+            // 2600ms（进出场按当前 MotionMode）。纯展示、不挂点击入口，不拦截触摸；
+            // 层级在页面内容之上、底部弹层（seriesSheet，层 3）之下。
+            if (notices.isNotEmpty()) {
+                WotaNoticeStack(
+                    items = notices.map { notice ->
+                        WotaNoticeData(
+                            key = notice.key,
+                            text = stringResource(notice.textRes),
+                            tone = galleryNoticeTone(notice.textRes),
+                        )
+                    },
+                    onExpire = { key -> notices = notices.filterNot { it.key == key } },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .safeDrawingPadding(),
+                )
             }
 
         // 网格组卡的子段弹层（#5 第 2 轮返修·乙）：整组操作走扇出，子段自己的 [⋯] 只管那一段。
