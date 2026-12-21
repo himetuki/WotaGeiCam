@@ -22,6 +22,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -118,6 +119,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -178,6 +180,7 @@ import com.wotagei.cam.ui.WotaColorWheel
 import com.wotagei.cam.ui.design.GlassSurface
 import com.wotagei.cam.ui.design.GlassTier
 import com.wotagei.cam.ui.design.LikeHeart
+import com.wotagei.cam.ui.design.isNarrowPlayerWidth
 import com.wotagei.cam.ui.design.PillChoices
 import com.wotagei.cam.ui.design.PillOption
 import com.wotagei.cam.ui.design.PillSlider
@@ -587,6 +590,17 @@ fun PlayerScreen(
     //（prefs 已在上方光弧段声明，直接复用同一份）
     var topBarCollapsed by remember { mutableStateOf(WotaSettings.playerTopBarCollapsed(prefs)) }
     val chrome = playerChromeOf(controlsVisible, topBarCollapsed)
+    // 2026-12-21 响应式：侧 Dock 按实测顶/底栏高度避让，避免 800×360 横屏时底部项被进度卡/运输组盖住；
+    // 首帧未量到用保守兜底（顶栏 56 / 底栏 84），真实高度下一帧接管。
+    val playerDensity = LocalDensity.current
+    var topChromePx by remember { mutableIntStateOf(0) }
+    var bottomChromePx by remember { mutableIntStateOf(0) }
+    val dockTopReserve = if (chrome.topBar) {
+        with(playerDensity) { topChromePx.toDp() }.takeIf { it > 0.dp } ?: 56.dp
+    } else if (chrome.floatingBack) 56.dp else 0.dp
+    val dockBottomReserve = if (chrome.dock) {
+        with(playerDensity) { bottomChromePx.toDp() }.takeIf { it > 0.dp } ?: 84.dp
+    } else 0.dp
     var banner by remember { mutableStateOf<Int?>(null) }
     val zoom = remember { mutableFloatStateOf(1f) }
     // 双指平移（2026-10-04）：与缩放同一手势，域由 pinchZoom 内 clampPan 夹住，捏回 1x 自动归零
@@ -789,6 +803,7 @@ fun PlayerScreen(
                     .align(Alignment.CenterStart)
                     .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout))
                     .padding(start = 16.dp)
+                    .padding(top = dockTopReserve, bottom = dockBottomReserve)
             ) {
                 SideDock(
                     side = DockSide.Left,
@@ -864,6 +879,7 @@ fun PlayerScreen(
                     .align(Alignment.CenterEnd)
                     .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout))
                     .padding(end = 16.dp)
+                    .padding(top = dockTopReserve, bottom = dockBottomReserve)
             ) {
                 SideDock(
                     side = DockSide.Right,
@@ -979,39 +995,64 @@ fun PlayerScreen(
                 exit = fadeOut(cm.float) + slideOutVertically(cm.offset) { it },
                 modifier = Modifier.align(Alignment.BottomCenter)
             ) {
-                Row(
+                BoxWithConstraints(
                     Modifier
                         .fillMaxWidth()
+                        .onSizeChanged { bottomChromePx = it.height }
                         .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout))
-                        .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
                 ) {
-                    ProgressCard(
-                        modifier = Modifier.weight(1f).height(ProgressCardHeight),
-                        pos = pos,
-                        duration = duration,
-                        fraction = fraction,
-                        aFrac = aFrac,
-                        bFrac = bFrac,
-                        chrome = chrome,
-                        onDrag = { dragFrac = it },
-                        onDragEnd = { frac ->
-                            engine.seekTo((frac * duration).toLong())
-                            dragFrac = null
-                        },
-                        onPullOut = {
-                            topBarCollapsed = false
-                            WotaSettings.setPlayerTopBarCollapsed(prefs, false)
+                    val narrow = isNarrowPlayerWidth(maxWidth.value)
+                    val availableW = maxWidth
+                    val progressCardContent: @Composable (Modifier) -> Unit = { m ->
+                        ProgressCard(
+                            modifier = m,
+                            pos = pos,
+                            duration = duration,
+                            fraction = fraction,
+                            aFrac = aFrac,
+                            bFrac = bFrac,
+                            chrome = chrome,
+                            onDrag = { dragFrac = it },
+                            onDragEnd = { frac ->
+                                engine.seekTo((frac * duration).toLong())
+                                dragFrac = null
+                            },
+                            onPullOut = {
+                                topBarCollapsed = false
+                                WotaSettings.setPlayerTopBarCollapsed(prefs, false)
+                            }
+                        )
+                    }
+                    val transportContent: @Composable (Modifier) -> Unit = { m ->
+                        TransportGroup(
+                            modifier = m,
+                            playing = playing,
+                            onStepBack = { engine.stepFrame(false) },
+                            onPlayPause = { engine.softPause(playing) },
+                            onStepFwd = { engine.stepFrame(true) }
+                        )
+                    }
+                    if (narrow) {
+                        // 竖屏/小屏（<560dp）：进度卡独占一行，运输组居中另起一行；避免卡片被 220dp 运输组挤成 104dp 以下
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            progressCardContent(Modifier.fillMaxWidth().height(ProgressCardHeight))
+                            transportContent(Modifier.width(minOf(TransportGroupWidth, availableW)).height(ProgressCardHeight))
                         }
-                    )
-                    TransportGroup(
-                        modifier = Modifier.width(TransportGroupWidth).height(ProgressCardHeight),
-                        playing = playing,
-                        onStepBack = { engine.stepFrame(false) },
-                        onPlayPause = { engine.softPause(playing) },
-                        onStepFwd = { engine.stepFrame(true) }
-                    )
+                    } else {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            progressCardContent(Modifier.weight(1f).height(ProgressCardHeight))
+                            transportContent(Modifier.width(TransportGroupWidth).height(ProgressCardHeight))
+                        }
+                    }
                 }
             }
 
@@ -1023,7 +1064,7 @@ fun PlayerScreen(
                 exit = fadeOut(cm.float) + slideOutVertically(cm.offset) { -it },
                 modifier = Modifier.align(Alignment.TopStart)
             ) {
-                Column(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().onSizeChanged { topChromePx = it.height }) {
                     PlayerTopBar(
                         modifier = Modifier,
                         clip = clip,
@@ -3261,91 +3302,147 @@ private fun PlayerTopBar(
     onCompare: () -> Unit,
     onCollapse: () -> Unit
 ) {
+    // 动作图标组（窄屏放第二行横向滚动；宽屏仍在主行）→ 功能一个不删
+    val actionIcons: @Composable () -> Unit = {
+        LikeHeart(
+            liked = clip.liked,
+            onToggle = onLike,
+            contentDescription = stringResource(
+                if (clip.liked) R.string.gallery_desc_liked else R.string.gallery_desc_unliked
+            )
+        )
+        PlayerTopBarIcon(
+            Icons.AutoMirrored.Outlined.CompareArrows,
+            stringResource(R.string.gallery_menu_compare),
+            onClick = onCompare
+        )
+        if (clip.isTrashed) {
+            PlayerTopBarIcon(
+                Icons.Outlined.Restore,
+                stringResource(R.string.gallery_menu_restore),
+                onClick = onTrash
+            )
+        } else {
+            PlayerTopBarIcon(
+                Icons.Outlined.Delete,
+                stringResource(R.string.gallery_menu_trash),
+                onClick = onTrash
+            )
+        }
+        PlayerTopBarIcon(Icons.Outlined.Share, stringResource(R.string.gallery_menu_share), onClick = onShare)
+        PlayerTopBarIcon(Icons.Outlined.Tune, stringResource(R.string.gallery_menu_tags), onClick = onTag)
+        PlayerTopBarIcon(
+            Icons.Outlined.DeleteForever,
+            stringResource(R.string.gallery_menu_purge),
+            tint = WotaRec,
+            onClick = onPurge
+        )
+    }
+    val collapseAction: @Composable () -> Unit = {
+        PlayerTopBarIcon(
+            Icons.Outlined.KeyboardArrowUp,
+            stringResource(R.string.player_top_bar_collapse),
+            onClick = onCollapse
+        )
+    }
     Column(modifier.fillMaxWidth()) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val narrow = isNarrowPlayerWidth(maxWidth.value)
         GlassSurface(
             modifier = Modifier.fillMaxWidth(),
             tier = WotaGlass.thick,
             corner = 0.dp,
             tint = WotaColor.surface
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    // 29 §6.2-2：保留 statusBars ∪ displayCutout 内边距（状态栏隐藏后 inset 自然归 0，
-                    // 顶栏贴到顶；下滑临时呼出时随之下移）
-                    .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
-                    .height(TopBarHeight)
-                    .padding(horizontal = 4.dp)
-                    // 控件条容器必须自己是命中目标：文件名 Text 与四周空当这些"裸区"的点按不能穿透到
-                    // 底下画面手势区（误切显隐/误启停）。空 pointerInput 只改命中归属，栏内按钮照旧先收事件。
-                    .pointerInput(Unit) {},
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                PlayerTopBarIcon(
-                    image = Icons.AutoMirrored.Outlined.ArrowBack,
-                    description = stringResource(R.string.gallery_desc_back),
-                    glyph = TopBarBackGlyphSize,
-                    onClick = onBack
-                )
-                Text(
-                    clip.name,
-                    style = PlayerTopBarTitleStyle,
-                    color = WotaColor.textHi,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
-                )
-                // fps 读数（画布 02 x=1182 24sp 白）：fpsStepLabelRes 原口径不动
-                Text(
-                    stringResource(fpsStepLabelRes(fps), fps),
-                    style = PlayerFpsStyle,
-                    color = WotaColor.textHi,
-                    maxLines = 1,
-                    modifier = Modifier.padding(end = 8.dp)
-                )
-                // 收藏红心（2026-10-30 用户需求）：Bencho "Like" 的红心动画（绽放环 + 七对彩点 +
-                // 红心弹出，无数字滚动）。图标已经分状态、标签也必须跟着分——原来恒报「已收藏」，
-                // 未收藏的成片读屏也说成已收藏。LikeHeart 自带 48dp 命中盒。
-                LikeHeart(
-                    liked = clip.liked,
-                    onToggle = onLike,
-                    contentDescription = stringResource(
-                        if (clip.liked) R.string.gallery_desc_liked else R.string.gallery_desc_unliked
-                    )
-                )
-                PlayerTopBarIcon(
-                    Icons.AutoMirrored.Outlined.CompareArrows,
-                    stringResource(R.string.gallery_menu_compare),
-                    onClick = onCompare
-                )
-                if (clip.isTrashed) {
-                    PlayerTopBarIcon(
-                        Icons.Outlined.Restore,
-                        stringResource(R.string.gallery_menu_restore),
-                        onClick = onTrash
-                    )
-                } else {
-                    PlayerTopBarIcon(
-                        Icons.Outlined.Delete,
-                        stringResource(R.string.gallery_menu_trash),
-                        onClick = onTrash
-                    )
+            if (narrow) {
+                // 窄屏（<560dp）：主行只留 返回/标题/fps/收起，其余动作进第二行横向滚动，避免 8×48dp 把标题挤成 0
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
+                        .pointerInput(Unit) {}
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().height(TopBarHeight),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PlayerTopBarIcon(
+                            image = Icons.AutoMirrored.Outlined.ArrowBack,
+                            description = stringResource(R.string.gallery_desc_back),
+                            glyph = TopBarBackGlyphSize,
+                            onClick = onBack
+                        )
+                        Text(
+                            clip.name,
+                            style = PlayerTopBarTitleStyle,
+                            color = WotaColor.textHi,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
+                        )
+                        Text(
+                            stringResource(fpsStepLabelRes(fps), fps),
+                            style = PlayerFpsStyle,
+                            color = WotaColor.textHi,
+                            maxLines = 1,
+                            modifier = Modifier.padding(end = 8.dp)
+                        )
+                        collapseAction()
+                    }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .height(44.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Spacer(Modifier.width(4.dp))
+                        actionIcons()
+                        Spacer(Modifier.width(4.dp))
+                    }
                 }
-                PlayerTopBarIcon(Icons.Outlined.Share, stringResource(R.string.gallery_menu_share), onClick = onShare)
-                PlayerTopBarIcon(Icons.Outlined.Tune, stringResource(R.string.gallery_menu_tags), onClick = onTag)
-                // 彻底删除（危险专色 WotaRec）与收起顶栏（KeyboardArrowUp）按同款裸图标追加在最右
-                PlayerTopBarIcon(
-                    Icons.Outlined.DeleteForever,
-                    stringResource(R.string.gallery_menu_purge),
-                    tint = WotaRec,
-                    onClick = onPurge
-                )
-                PlayerTopBarIcon(
-                    Icons.Outlined.KeyboardArrowUp,
-                    stringResource(R.string.player_top_bar_collapse),
-                    onClick = onCollapse
-                )
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        // 29 §6.2-2：保留 statusBars ∪ displayCutout 内边距（状态栏隐藏后 inset 自然归 0，
+                        // 顶栏贴到顶；下滑临时呼出时随之下移）
+                        .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
+                        .height(TopBarHeight)
+                        .padding(horizontal = 4.dp)
+                        // 控件条容器必须自己是命中目标：文件名 Text 与四周空当这些"裸区"的点按不能穿透到
+                        // 底下画面手势区（误切显隐/误启停）。空 pointerInput 只改命中归属，栏内按钮照旧先收事件。
+                        .pointerInput(Unit) {},
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PlayerTopBarIcon(
+                        image = Icons.AutoMirrored.Outlined.ArrowBack,
+                        description = stringResource(R.string.gallery_desc_back),
+                        glyph = TopBarBackGlyphSize,
+                        onClick = onBack
+                    )
+                    Text(
+                        clip.name,
+                        style = PlayerTopBarTitleStyle,
+                        color = WotaColor.textHi,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
+                    )
+                    // fps 读数（画布 02 x=1182 24sp 白）：fpsStepLabelRes 原口径不动
+                    Text(
+                        stringResource(fpsStepLabelRes(fps), fps),
+                        style = PlayerFpsStyle,
+                        color = WotaColor.textHi,
+                        maxLines = 1,
+                        modifier = Modifier.padding(end = 8.dp)
+                    )
+                    actionIcons()
+                    collapseAction()
+                }
             }
+        }
         }
         // 底 1vp 白 12% 分隔线（画布 02：顶栏 55 + 1）
         Box(

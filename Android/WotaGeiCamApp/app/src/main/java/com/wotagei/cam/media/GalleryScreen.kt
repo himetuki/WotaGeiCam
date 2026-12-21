@@ -281,9 +281,22 @@ fun GalleryScreen(
     val app = LocalContext.current.applicationContext
     // 列数是用户选择，必须跨进程活：以前是 remember(2)，看个视频退回来就重置了
     val prefs = remember(app) { WotaSettings.of(app) }
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     var scope by remember { mutableStateOf(MediaScope.WotaLibrary) }
     var mode by remember { mutableStateOf(ListMode.Grid) }
-    var gridColumns by remember { mutableIntStateOf(WotaSettings.galleryColumns(prefs)) }
+    // 未显式设置过列数时按屏宽自适应（360dp→2 / 800dp→4 / 1600dp→4）；点过列数 chip 后写 pref 覆盖
+    var columnsExplicit by remember(prefs) { mutableStateOf(prefs.contains(WotaSettings.KEY_GALLERY_COLUMNS)) }
+    var gridColumns by remember {
+        mutableIntStateOf(
+            if (columnsExplicit) WotaSettings.galleryColumns(prefs)
+            else com.wotagei.cam.ui.design.galleryAutoColumns(configuration.screenWidthDp.toFloat())
+        )
+    }
+    LaunchedEffect(configuration.screenWidthDp, columnsExplicit) {
+        if (!columnsExplicit) {
+            gridColumns = com.wotagei.cam.ui.design.galleryAutoColumns(configuration.screenWidthDp.toFloat())
+        }
+    }
     var filter by remember { mutableStateOf<ClipFilter>(ClipFilter.All) }
     var tabIndex by remember { mutableIntStateOf(0) }
     var banner by remember { mutableStateOf<Int?>(null) }
@@ -429,6 +442,7 @@ fun GalleryScreen(
                     onScope = { scope = it },
                     onMode = { mode = it },
                     onColumns = { n ->
+                        columnsExplicit = true
                         gridColumns = n
                         prefs.edit().putInt(WotaSettings.KEY_GALLERY_COLUMNS, n).apply()
                     },

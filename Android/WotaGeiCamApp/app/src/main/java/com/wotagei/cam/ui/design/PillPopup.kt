@@ -483,6 +483,11 @@ fun WotaPillPopup(
     var popupSize by remember { mutableStateOf(IntSize.Zero) }
     val area = IntSize(max(1, root.width), max(1, root.height))
     val placed = PillAnchor.place(anchor, popupSize, area, gapPx, marginPx)
+    val effectiveMaxWidth = clampPopupWidthDp(
+        designWidthDp = maxWidth.value,
+        availableWidthPx = area.width,
+        density = density.density
+    ).dp
     val measured = popupSize.width > 0 && popupSize.height > 0
     /**
      * 量到真实尺寸之后才淡入+从 0.94 长开。
@@ -513,9 +518,9 @@ fun WotaPillPopup(
         // 1vp 顶部高光（白 30%）+ 1vp 描边（白 20%）由 GlassSurface 统一绘制；深色层级用明度差，不用投影。
         GlassSurface(
             modifier = modifier
-                // 最大宽 400dp 封顶：上限只是 max，内容一律内容定宽（weight(fill=false) / 行不撑满），
-                // 弹窗面积由最宽的行决定（2026-10-05 紧凑化裁决）。
-                .widthIn(max = maxWidth)
+                // 最大宽按窗口实际可用宽钳制：360dp 竖屏上 380/400/420dp 设计宽自动收窄，不溢出；
+                // 仍保留「上限只是 max、内容定宽」的紧凑口径（2026-10-05 裁决）。
+                .widthIn(max = effectiveMaxWidth)
                 .onSizeChanged { popupSize = it }
                 .graphicsLayer {
                     alpha = appearAlpha
