@@ -682,6 +682,7 @@ private fun GalleryTopBar(
     onBack: () -> Unit
 ) {
     val backDesc = stringResource(R.string.gallery_desc_back)
+    val compactChips = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 520
     val titleStyle = TextStyle(
         fontSize = 18.sp,
         lineHeight = 25.sp,
@@ -710,44 +711,50 @@ private fun GalleryTopBar(
             label = stringResource(R.string.gallery_scope_wota),
             role = GalleryChipRole.Scope,
             selected = scope == MediaScope.WotaLibrary,
+            compact = compactChips,
             onClick = { onScope(MediaScope.WotaLibrary) }
         )
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(if (compactChips) 12.dp else 16.dp))
         GalleryNavChip(
             label = stringResource(R.string.gallery_scope_album),
             role = GalleryChipRole.Scope,
             selected = scope == MediaScope.AllVideos,
+            compact = compactChips,
             onClick = { onScope(MediaScope.AllVideos) }
         )
-        Spacer(Modifier.width(if (mode == ListMode.Grid && maxColumns > 2) 28.dp else 20.dp))
+        Spacer(Modifier.width(if (mode == ListMode.Grid && maxColumns > 2) (if (compactChips) 20.dp else 28.dp) else 16.dp))
         // 竖屏只允许 2 列时不显示无效列数 chip（避免点了不变）；其余宽度在可用列数内循环
         if (mode == ListMode.Grid && maxColumns > 2) {
             GalleryNavChip(
                 label = stringResource(R.string.gallery_cols_fmt, gridColumns),
                 role = GalleryChipRole.Columns,
                 selected = false,
+                compact = compactChips,
                 onClick = { onColumns(nextGalleryColumnsWithin(gridColumns, maxColumns)) }
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(if (compactChips) 6.dp else 8.dp))
         }
         GalleryNavChip(
             label = stringResource(R.string.gallery_mode_timeline),
             role = GalleryChipRole.Mode,
             selected = mode == ListMode.Timeline,
+            compact = compactChips,
             onClick = { onMode(ListMode.Timeline) }
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(if (compactChips) 6.dp else 8.dp))
         GalleryNavChip(
             label = stringResource(R.string.gallery_mode_grid),
             role = GalleryChipRole.Mode,
             selected = mode == ListMode.Grid,
+            compact = compactChips,
             onClick = { onMode(ListMode.Grid) }
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(if (compactChips) 6.dp else 8.dp))
         GalleryNavChip(
             label = stringResource(R.string.gallery_mode_full),
             role = GalleryChipRole.Mode,
             selected = mode == ListMode.Fullscreen,
+            compact = compactChips,
             onClick = { onMode(ListMode.Fullscreen) }
         )
     }
@@ -926,9 +933,12 @@ private fun GalleryNavChip(
     label: String,
     role: GalleryChipRole,
     selected: Boolean,
+    compact: Boolean = false,
     onClick: () -> Unit
 ) {
     val look = galleryChipLook(role, selected)
+    val chipMinWidth = if (compact) minOf(look.minWidth, 48.dp) else look.minWidth
+    val chipHPad = if (compact) 7.dp else look.horizontalPadding
     Box(
         Modifier
             .heightIn(min = WotaHit.min)
@@ -939,7 +949,7 @@ private fun GalleryNavChip(
         Box(
             Modifier
                 .height(28.dp)
-                .widthIn(min = look.minWidth)
+                .widthIn(min = chipMinWidth)
                 .wotaGlass(
                     tier = WotaGlass.thin,
                     shape = WotaShape.pill,
@@ -948,7 +958,7 @@ private fun GalleryNavChip(
                     borderColor = look.borderColor,
                     borderAlpha = look.borderAlpha,
                 )
-                .padding(horizontal = look.horizontalPadding),
+                .padding(horizontal = chipHPad),
             contentAlignment = Alignment.Center
         ) {
             Text(
