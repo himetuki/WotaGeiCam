@@ -2186,6 +2186,14 @@ private fun CheckCell(
     onClick: () -> Unit
 ) {
     val boxShape = RoundedCornerShape(WotaShape.check)
+    // 画布 96「复选 Check key」：勾选/取消时 ✓ 走 alpha+scale 弹出（只动 transform，
+    // 颜色与 13×13 盒布局保持瞬时；reduced 由 MotionSpec 0ms 直达）。
+    val motion = LocalMotion.current
+    val checkKey by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = motion.float,
+        label = "checkCellKey"
+    )
     Row(
         modifier
             .heightIn(min = WotaHit.min)
@@ -2206,17 +2214,21 @@ private fun CheckCell(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            if (checked) {
-                Text(
-                    text = "✓",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
-                        lineHeight = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = Color(0xFF14100D)
-                )
-            }
+            Text(
+                text = "✓",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    lineHeight = 10.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = Color(0xFF14100D),
+                modifier = Modifier.graphicsLayer {
+                    alpha = checkKey.coerceIn(0f, 1f)
+                    val s = 0.65f + 0.35f * checkKey
+                    scaleX = if (checkKey <= 0.001f) 0.65f else s
+                    scaleY = if (checkKey <= 0.001f) 0.65f else s
+                }
+            )
         }
         Spacer(Modifier.width(WotaSpace.xs))
         Text(
