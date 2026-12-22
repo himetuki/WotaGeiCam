@@ -2044,16 +2044,9 @@ private fun MagneticPress(content: @Composable () -> Unit) {
     val motion = LocalMotion.current
     val dx = remember { Animatable(0f) }
     val dy = remember { Animatable(0f) }
-    var magnetActive by remember { mutableStateOf(false) }
-    var magnetTarget by remember { mutableStateOf(Offset.Zero) }
-    LaunchedEffect(magnetActive, magnetTarget) {
-        val tx = if (magnetActive) magnetTarget.x else 0f
-        val ty = if (magnetActive) magnetTarget.y else 0f
-        coroutineScope {
-            launch { dx.animateTo(tx, motion.magnetic) }
-            launch { dy.animateTo(ty, motion.magnetic) }
-        }
-    }
+    // 动画协程挂在 composition scope，不在 pointerInput 内写状态（写状态会触发重组并重启
+    // pointerInput 块，打断长按观察和子点击）；指针循环只读事件、不消费，确保 IconButton 原点击不变。
+    val scope = rememberCoroutineScope()
     val observer = if (motion.magneticEnabled) {
         Modifier.pointerInput(motion) {
             awaitEachGesture {
@@ -2065,12 +2058,15 @@ private fun MagneticPress(content: @Composable () -> Unit) {
                 val dist = kotlin.math.sqrt(vx * vx + vy * vy)
                 val maxPx = 4.dp.toPx()
                 val k = if (dist > 0.001f) minOf(1f, maxPx / dist) else 0f
-                magnetTarget = Offset(vx * k, vy * k)
-                magnetActive = true
+                val jx = scope.launch { dx.animateTo(vx * k, motion.magnetic) }
+                val jy = scope.launch { dy.animateTo(vy * k, motion.magnetic) }
                 do {
                     val ev = awaitPointerEvent()
                 } while (ev.changes.any { it.pressed })
-                magnetActive = false
+                jx.cancel()
+                jy.cancel()
+                scope.launch { dx.animateTo(0f, motion.magnetic) }
+                scope.launch { dy.animateTo(0f, motion.magnetic) }
             }
         }
     } else {
