@@ -3019,6 +3019,11 @@ fun CameraScreen(
             // 贴右换算要**窗口像素宽**：与锚点同一坐标系（pillAnchorReport 是 boundsInWindow）。
             // 弹窗挂在压图层之外（见上），这里自取 rootView，别拿布局层的什么宽度来折算
             val windowWidthPx = LocalView.current.rootView.width
+            // PillHost 挂在主 Provider 之外：显式提供当前场景明暗，供 19 个录制页无背景弹窗
+            // 按背景即时选择深/浅控件（Popup 子组合另行再 Provide 一次）。
+            CompositionLocalProvider(
+                LocalHudBright provides hudBright
+            ) {
             PillHost(
                 key = popped,
                 anchor = if (snap?.second == true) {
@@ -3068,6 +3073,7 @@ fun CameraScreen(
                 (activeSink as? com.wotagei.cam.camera.EchoProvider)?.echoStatus()
             },
             )
+            }
         }
         // 提示必须与胶囊同一层甚至更高：胶囊是独立窗口，写在主窗口里的提示会被它整个盖住，
         // 于是「录制中不能改画幅」这句话在真机上点了锁定项也看不见（v0.0.2 胶囊改造实测）
