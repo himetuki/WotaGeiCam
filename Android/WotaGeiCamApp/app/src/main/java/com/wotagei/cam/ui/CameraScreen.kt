@@ -1097,6 +1097,24 @@ fun CameraScreen(
         glEngine?.setHistogramEnabled(sheet == Sheet.CURVE && advancedOn && renderMode == RenderMode.GPU)
     }
 
+    // 录制 HUD 明暗自适应（2026-12-22）：GPU 7x64 采样 2Hz 平均亮度 → 阈值滞回。
+    // 亮场景(true)=深色控件底；暗场景(false, 默认)=白透底。DIRECT 无 GL 采样时保持默认。
+    LaunchedEffect(glEngine, renderMode) {
+        glEngine?.setSceneLumaEnabled(renderMode == RenderMode.GPU)
+    }
+    var sceneLuma by remember { mutableStateOf<Float?>(null) }
+    var hudBright by remember { mutableStateOf(false) }
+    LaunchedEffect(glEngine, renderMode) {
+        while (true) {
+            sceneLuma = glEngine?.sceneLuma
+            delay(300)
+        }
+    }
+    LaunchedEffect(sceneLuma) {
+        val l = sceneLuma ?: return@LaunchedEffect
+        hudBright = if (hudBright) l > 0.34f else l > 0.48f
+    }
+
     // 上屏降档回落（24 §〇.1-4「自动变化必须可见」）：引擎说这一档不可用 ⇒ 档位改回原片 + 提示一次。
     // 键含 glEngine：换引擎后旧实例的 flow 不再收，新实例的照收。
     LaunchedEffect(glEngine) {
@@ -2138,7 +2156,8 @@ fun CameraScreen(
             // LocalPreviewOverlaysOn 的 KDoc）；关掉即恢复霜观感。
             CompositionLocalProvider(
                 LocalPreviewCoords provides previewCoords,
-                LocalPreviewOverlaysOn provides (refLines != 0 || markerCount > 0)
+                LocalPreviewOverlaysOn provides (refLines != 0 || markerCount > 0),
+                com.wotagei.cam.ui.design.LocalHudBright provides hudBright
             ) {
                 Box(
                     Modifier

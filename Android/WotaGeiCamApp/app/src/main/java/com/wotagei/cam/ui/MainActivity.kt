@@ -659,9 +659,9 @@ private fun WotaRoot() {
 
 private fun applyPageMode(activity: Activity?, route: String?) {
     val act = activity ?: return
-    // 沉浸仍只属于取景器那一圈控件的页面：录制页与「编辑控件」页（13 号计划第 5 条）共用一套系统栏显隐，
-    // 两页的 (x, y) 必须落在同一个安全区里才谈得上"位置"
-    val hudPage = route == ROUTE_CAMERA || route == ROUTE_HUD_EDITOR
+    // 沉浸仍只属于取景器那一圈控件的页面：录制页、「编辑控件」页（13 号计划第 5 条）共用一套系统栏显隐；
+    // 2026-12-22 用户口径：内置相册页同样隐藏系统通知栏/导航栏（隐藏系统控制三键）。
+    val hudPage = route == ROUTE_CAMERA || route == ROUTE_HUD_EDITOR || route == WotaNav.GALLERY
     // 方向对所有页生效（用户 2026-10-02 指令；旧口径「HUD 页按档锁、其余页恒 FULL_USER 跟随系统旋转」已作废）：
     // 任何页都按设置页「默认方向」锁（默认横屏使用，且不依赖系统自动旋转开关），
     // 连带效果是设置/媒体库/播放器/对比页在 app 内不再随系统自动旋转。映射本体是

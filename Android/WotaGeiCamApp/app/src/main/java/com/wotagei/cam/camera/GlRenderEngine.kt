@@ -124,6 +124,7 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
 
         /** 直方图采样拍点：4Hz 足够调曲线参考用，读回成本 16KB/拍 */
         private const val HISTOGRAM_PERIOD_MS = 250L
+private const val SCENE_LUMA_PERIOD_MS = 500L
 
         /** 峰值对焦邻域取样步长（UV 空间，03 文档 §3.6 的 texel≈0.002 档位） */
         private const val PEAKING_TEXEL = 0.002f
@@ -716,6 +717,22 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
         if (!on) histogramSnapshot = null
     }
 
+    // ---- 场景亮度采样（2026-12-22 录制 HUD 明暗自适应）----
+    // 复用同一枚 64×64 迷你 FBO/glReadPixels：250ms 拍（与直方图同拍）或 500ms 拍（仅亮度）；
+    // 只算平均亮度并做 EMA 平滑，不保留像素、不新增相机流。DIRECT（无 GL）不提供，UI 回退暗场默认。
+    @Volatile private var wantSceneLuma = false
+
+    /** 0..1 场景平均亮度（EMA 平滑）；null = 未采样/已停 */
+    @Volatile var sceneLuma: Float? = null
+        private set
+
+    /** 开启/关闭低频场景亮度采样（写在调用线程，读在 GL 线程） */
+    fun setSceneLumaEnabled(on: Boolean) {
+        if (released.get()) return
+        wantSceneLuma = on
+        if (!on) sceneLuma = null
+    }
+
     /**
      * drawFrame 尾部调用（GL 线程）：250ms 一拍把当前帧画进迷你 FBO 并读回分箱。
      * 用 [drawPass]（**上屏槽**的 program = 曲线/降噪/监看叠加后的输出）而不是另编 identity——
@@ -725,9 +742,10 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
     private fun maybeSampleHistogram() {
         // 上屏槽没有 program（两槽皆空的极端态）时早退：留着旧快照比采一张黑帧更有意义
         if (displaySlot.program == null) return
-        if (!wantHistogram) return
+        if (!wantHistogram && !wantSceneLuma) return
         val now = android.os.SystemClock.elapsedRealtime()
-        if (now - histLastSampleMs < HISTOGRAM_PERIOD_MS) return
+        val period = if (wantHistogram) HISTOGRAM_PERIOD_MS else SCENE_LUMA_PERIOD_MS
+        if (now - histLastSampleMs < period) return
         histLastSampleMs = now
         if (histFbo == 0) {
             val tex = IntArray(1)
@@ -756,8 +774,25 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
         histPixels.rewind()
         GLES20.glReadPixels(0, 0, 64, 64, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, histPixels)
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
-        val bins = com.wotagei.cam.core.HistogramMath.binRgba(histPixels.array(), 64, 64)
-        histogramSnapshot = bins // 引用替换发布（读侧免锁）
+        if (wantSceneLuma) {
+            val px = histPixels.array()
+            var sum = 0f
+            var i = 0
+            while (i < px.size) {
+                val r = px[i].toInt() and 0xFF
+                val g = px[i + 1].toInt() and 0xFF
+                val b = px[i + 2].toInt() and 0xFF
+                sum += 0.2126f * r + 0.7152f * g + 0.0722f * b
+                i += 4
+            }
+            val mean = sum / (64f * 64f * 255f)
+            val prev = sceneLuma
+            sceneLuma = if (prev == null) mean else prev * 0.75f + mean * 0.25f
+        }
+        if (wantHistogram) {
+            val bins = com.wotagei.cam.core.HistogramMath.binRgba(histPixels.array(), 64, 64)
+            histogramSnapshot = bins // 引用替换发布（读侧免锁）
+        }
     }
 
     /** 释放迷你 FBO/纹理（GL 线程；与其它 GL 资源同一收尾点） */
@@ -767,6 +802,7 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
         histFbo = 0
         histTex = 0
         histogramSnapshot = null
+        sceneLuma = null
     }
 
     /** 双边降噪的亮度差 σ（0..1 归一化亮度域）：越小越保边。夜间暗部噪点取 0.08。

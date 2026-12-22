@@ -243,40 +243,45 @@ private val CLIP_POPUP_PROGRESS_WIDTH: Dp = 151.dp
  * 面板/顶栏/进度卡/状态卡 = glassThick，面板内控件 = glassThin（选中 accent 18% + 55% 边），
  * 圆角只用 WotaShape（level5=12 / level6=16 / level7=24 / pill）。
  */
-private val TopBarHeight: Dp = 55.dp
+/** 播放器顶栏/进度卡更透玻璃档（2026-12-22：提高透明度显现更多画面；保留 thick 模糊半径）。 */
+private val PlayerBarGlass = GlassTier(
+    name = "playerBarGlass",
+    alpha = 0.30f,
+    blur = WotaGlass.thick.blur
+)
+
+private val TopBarHeight: Dp = 46.dp
 private val TopBarDividerHeight: Dp = 1.dp
 private val TopBarIconHit: Dp = WotaHit.min
 private val TopBarGlyphSize: Dp = 18.dp
 private val TopBarBackGlyphSize: Dp = 20.dp
-private val TopBarToggleWidth: Dp = 71.dp
-private val TopBarToggleHeight: Dp = 35.5.dp
-private val CompactTopBarHeight: Dp = 40.dp
+private val CompactTopBarHeight: Dp = 36.dp
 private val CompactTopBarGlyph: Dp = 16.dp
 
-private val DockPanelWidth: Dp = 62.dp
-private val DockPanelMinHeight: Dp = 363.dp
-private val DockItemSize: Dp = 36.dp
-private val DockItemGlyph: Dp = 18.dp
-private val DockItemGap: Dp = 8.dp
-private val DockLabelGap: Dp = 4.dp
-private val DockHandleWidth: Dp = 36.dp
-private val DockHandleHeight: Dp = 71.dp
+private val DockPanelWidth: Dp = 50.dp
+private val DockPanelMinHeight: Dp = 300.dp
+private val DockItemSize: Dp = 30.dp
+private val DockItemGlyph: Dp = 15.dp
+private val DockItemGap: Dp = 6.dp
+private val DockLabelGap: Dp = 3.dp
+private val DockHandleWidth: Dp = 22.dp
+private val DockHandleHeight: Dp = 48.dp
 private val DockHandleHitWidth: Dp = 48.dp
-private val DockHandleGlyph: Dp = 16.dp
+private val DockHandleGlyph: Dp = 14.dp
 private val DockHandleAlpha: Float = 0.20f
 
-private val ProgressCardHeight: Dp = 64.dp
-private val TransportGroupWidth: Dp = 220.dp
-private val PlayButtonSize: Dp = 64.dp
-private val PlayGlyphSize: Dp = 23.dp
-private val TransportGlyphSize: Dp = 22.dp
+private val ProgressCardHeight: Dp = 48.dp
+private val TransportGroupWidth: Dp = 168.dp
+private val PlayButtonSize: Dp = 48.dp
+private val PlayGlyphSize: Dp = 18.dp
+private val TransportGlyphSize: Dp = 18.dp
 private val TransportHitSize: Dp = WotaHit.min
 
-private val SeekBarHeight: Dp = 32.dp
-private val SeekTrackHeight: Dp = 12.dp
+private val SeekBarHeight: Dp = 24.dp
+private val SeekTrackHeight: Dp = 8.dp
 private val SeekAbTickWidth: Dp = 3.dp
-private val SeekAbTickHeight: Dp = 24.dp
-private val SeekThumbSize: Dp = 18.dp
+private val SeekAbTickHeight: Dp = 16.dp
+private val SeekThumbSize: Dp = 14.dp
 
 private val PullOutWidth: Dp = 50.dp
 private val PullOutHeight: Dp = 26.dp
@@ -288,10 +293,10 @@ private val PlayGlyphColor = ComposeColor(0xFF120D09)
 
 private val TopBarDividerColor = ComposeColor.White.copy(alpha = 0.12f)
 
-private val PlayerTopBarTitleStyle = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
-private val PlayerFpsStyle = TextStyle(fontSize = 24.sp, lineHeight = 26.sp, fontWeight = FontWeight.Normal)
-private val PlayerTimeStyle = MonoStyle.copy(fontSize = 16.sp, lineHeight = 20.sp)
-private val PlayerDockLabelStyle = TextStyle(fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
+private val PlayerTopBarTitleStyle = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
+private val PlayerFpsStyle = TextStyle(fontSize = 20.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal)
+private val PlayerTimeStyle = MonoStyle.copy(fontSize = 13.sp, lineHeight = 16.sp)
+private val PlayerDockLabelStyle = TextStyle(fontSize = 9.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium)
 private val PlayerCompactTitleStyle = TextStyle(fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
 private val PlayerCardTitleStyle = TextStyle(fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium)
 private val PlayerCardDetailStyle = TextStyle(fontSize = 9.sp, lineHeight = 13.sp, fontWeight = FontWeight.Normal)
@@ -807,7 +812,7 @@ fun PlayerScreen(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout))
-                    .padding(start = 16.dp)
+                    .padding(start = 4.dp)
                     .padding(top = dockTopReserve, bottom = dockBottomReserve)
             ) {
                 SideDock(
@@ -883,7 +888,7 @@ fun PlayerScreen(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout))
-                    .padding(end = 16.dp)
+                    .padding(end = 4.dp)
                     .padding(top = dockTopReserve, bottom = dockBottomReserve)
             ) {
                 SideDock(
@@ -1090,12 +1095,7 @@ fun PlayerScreen(
                         }
                     )
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        TopBarToggleCapsule(
-                            onClick = {
-                                topBarCollapsed = true
-                                WotaSettings.setPlayerTopBarCollapsed(prefs, true)
-                            }
-                        )
+                        // 2026-12-22：顶栏正中蓝色收起胶囊删除；右侧已有收起控件，避免重复入口。
                     }
                 }
             }
@@ -1130,9 +1130,9 @@ fun PlayerScreen(
                     image = Icons.AutoMirrored.Outlined.ArrowBack,
                     description = stringResource(R.string.gallery_desc_back),
                     onClick = onBack,
-                    size = 48.dp,
-                    glyph = 22.dp,
-                    modifier = Modifier.padding(start = 12.dp, top = 8.dp)
+                    size = 40.dp,
+                    glyph = 18.dp,
+                    modifier = Modifier.padding(start = 10.dp, top = 6.dp)
                 )
             }
 
@@ -1525,7 +1525,7 @@ private fun DockPanel(
             .width(DockPanelWidth)
             .heightIn(min = minPanelHeight, max = maxPanelHeight)
             .pointerInput(Unit) {},
-        tier = WotaGlass.thick,
+        tier = WotaGlass.regular,
         corner = WotaShape.level6,
         tint = WotaColor.surface
     ) {
@@ -1534,7 +1534,7 @@ private fun DockPanel(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .heightIn(min = minPanelHeight)
-                .padding(vertical = 8.dp),
+                .padding(vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(DockItemGap, Alignment.CenterVertically)
         ) {
@@ -1543,9 +1543,24 @@ private fun DockPanel(
     }
 }
 
-/** 折叠把手：36×71 r18 brand 20% + 16×16 白 92%；贴面板内缘；点按切换，无长按/双击第二语义。 */
+/** 折叠把手：半圆形（直径=高 48，宽 22；直边贴 Dock 侧），brand 20% 玻璃 + 14dp 白 chevron。 */
 @Composable
 private fun DockHandle(side: DockSide, collapsed: Boolean, onToggle: () -> Unit) {
+    val shape = if (side == DockSide.Left) {
+        RoundedCornerShape(
+            topStart = 0.dp,
+            bottomStart = 0.dp,
+            topEnd = DockHandleWidth,
+            bottomEnd = DockHandleWidth
+        )
+    } else {
+        RoundedCornerShape(
+            topStart = DockHandleWidth,
+            bottomStart = DockHandleWidth,
+            topEnd = 0.dp,
+            bottomEnd = 0.dp
+        )
+    }
     Box(
         modifier = Modifier
             .size(width = DockHandleHitWidth, height = DockHandleHeight)
@@ -1559,8 +1574,14 @@ private fun DockHandle(side: DockSide, collapsed: Boolean, onToggle: () -> Unit)
         Box(
             Modifier
                 .size(width = DockHandleWidth, height = DockHandleHeight)
-                .clip(WotaShape.pill)
-                .background(WotaColor.brand.copy(alpha = DockHandleAlpha)),
+                .wotaGlass(
+                    tier = WotaGlass.thin,
+                    shape = shape,
+                    tint = WotaColor.brand,
+                    tintAlpha = DockHandleAlpha,
+                    borderColor = ComposeColor.White,
+                    borderAlpha = 0.24f
+                ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -1681,44 +1702,7 @@ private fun PlayerDockLetterItem(
     }
 }
 
-/** 顶栏显隐触发胶囊（画布 02）：顶栏下缘正中 71×35.5、brand 20%、18×18 白 92% chevron。 */
-@Composable
-private fun TopBarToggleCapsule(onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .size(width = TopBarToggleWidth, height = WotaHit.min)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
-            ),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        Box(
-            Modifier
-                .size(width = TopBarToggleWidth, height = TopBarToggleHeight)
-                .clip(
-                    RoundedCornerShape(
-                        topStart = 0.dp,
-                        topEnd = 0.dp,
-                        bottomEnd = WotaShape.level7,
-                        bottomStart = WotaShape.level7
-                    )
-                )
-                .background(WotaColor.brand.copy(alpha = 0.20f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                Icons.Outlined.KeyboardArrowUp,
-                contentDescription = stringResource(R.string.player_top_bar_collapse),
-                tint = ComposeColor.White.copy(alpha = 0.92f),
-                modifier = Modifier.size(18.dp)
-            )
-        }
-    }
-}
-
-/** 顶栏收起后的紧凑返回+标题条（画布 18）：40 高 r12 glassThick，‹ 16dp + 标题 10sp。 */
+/** 顶栏收起后的紧凑返回+标题条（画布 18）：36 高 r12 更透玻璃，‹ 16dp + 标题 10sp。 */
 @Composable
 private fun CompactPlayerTopBar(
     clipName: String,
@@ -1727,7 +1711,7 @@ private fun CompactPlayerTopBar(
 ) {
     GlassSurface(
         modifier = modifier.height(CompactTopBarHeight),
-        tier = WotaGlass.thick,
+        tier = PlayerBarGlass,
         corner = WotaShape.level5,
         tint = WotaColor.surface
     ) {
@@ -1809,12 +1793,12 @@ private fun ProgressCard(
 ) {
     GlassSurface(
         modifier = modifier,
-        tier = WotaGlass.thick,
+        tier = PlayerBarGlass,
         corner = WotaShape.level7,
         tint = WotaColor.surface
     ) {
         Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 13.dp).pointerInput(Unit) {},
+            modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp).pointerInput(Unit) {},
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(formatDuration(pos), style = PlayerTimeStyle, color = WotaColor.textHi, maxLines = 1)
@@ -3383,7 +3367,7 @@ private fun PlayerTopBar(
         val narrow = isNarrowPlayerWidth(maxWidth.value)
         GlassSurface(
             modifier = Modifier.fillMaxWidth(),
-            tier = WotaGlass.thick,
+            tier = PlayerBarGlass,
             corner = 0.dp,
             tint = WotaColor.surface
         ) {

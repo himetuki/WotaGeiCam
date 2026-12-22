@@ -228,7 +228,8 @@ private fun HorizonBadge(roll: Float, pitch: Float, level: Boolean) {
         val dx = (roll / ROLL_FULL_SCALE_DEG).coerceIn(-1f, 1f) * 10f * unit
         val dy = (-pitch / PITCH_FULL_SCALE_DEG).coerceIn(-1f, 1f) * 10f * unit
         drawCircle(
-            color = WotaColor.accent.copy(alpha = 0.95f),
+            // 回正标准态：中心圆由蓝转绿（用户 2026-12-22 口径）；偏斜时保持 accent 蓝
+            color = if (level) WotaColor.confirm else WotaColor.accent,
             radius = 5f * unit,
             center = Offset(c.x + dx, c.y + dy)
         )

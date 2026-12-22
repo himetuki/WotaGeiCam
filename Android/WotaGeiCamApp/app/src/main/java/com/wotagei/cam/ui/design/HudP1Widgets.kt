@@ -128,16 +128,7 @@ fun WotaTopIconButton(
         label = "topIconButtonPress",
     )
     val shape = RoundedCornerShape(corner)
-    val fill = if (selected) {
-        WotaColor.brand.copy(alpha = HudTopButtonSpec.Default.selectedFillAlpha)
-    } else {
-        Color.White.copy(alpha = HudTopButtonSpec.Default.fillAlpha)
-    }
-    val border = if (selected) {
-        WotaColor.brand.copy(alpha = HudTopButtonSpec.Default.selectedBorderAlpha)
-    } else {
-        Color.White.copy(alpha = HudTopButtonSpec.Default.borderAlpha)
-    }
+    val bright = LocalHudBright.current
     val clickModifier = if (onLongClick != null) {
         Modifier.combinedClickable(
             interactionSource = interaction,
@@ -169,14 +160,22 @@ fun WotaTopIconButton(
                 }
                 .alpha(if (enabled) 1f else 0.38f)
                 .clip(shape)
-                .background(fill, shape)
-                .border(WotaStroke.hairline, border, shape),
+                .wotaGlass(
+                    tier = WotaGlass.thin,
+                    shape = shape,
+                    tint = if (selected) WotaColor.brand else HudAdaptive.fillColor(bright),
+                    tintAlpha = if (selected) HudTopButtonSpec.Default.selectedFillAlpha
+                    else HudAdaptive.fillAlpha(bright, darkSceneWhiteAlpha = 0.16f),
+                    borderColor = if (selected) WotaColor.brand else Color.White,
+                    borderAlpha = if (selected) HudTopButtonSpec.Default.selectedBorderAlpha
+                    else HudAdaptive.borderAlpha(bright, HudTopButtonSpec.Default.borderAlpha),
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = image,
                 contentDescription = description,
-                tint = if (selected) WotaColor.accent else HudTopButtonSpec.Default.iconTint,
+                tint = if (selected) WotaColor.accent else Color.White.copy(alpha = 0.92f),
                 modifier = Modifier.size(iconSize),
             )
         }
@@ -222,16 +221,7 @@ fun WotaRoundToolButton(
         fontWeight = FontWeight.Normal,
     )
     val resolvedLabelStyle = labelStyle ?: defaultLabelStyle
-    val fill = if (selected) {
-        WotaColor.brand.copy(alpha = spec.selectedFillAlpha)
-    } else {
-        spec.circleFill
-    }
-    val border = if (selected) {
-        WotaColor.brand.copy(alpha = spec.selectedBorderAlpha)
-    } else {
-        Color.White.copy(alpha = spec.borderAlpha)
-    }
+    val bright = LocalHudBright.current
     val clickModifier = if (onLongClick != null) {
         Modifier.combinedClickable(
             interactionSource = interaction,
@@ -262,9 +252,16 @@ fun WotaRoundToolButton(
         Box(
             modifier = Modifier
                 .size(size)
-                .clip(CircleShape)
-                .background(fill, CircleShape)
-                .border(WotaStroke.hairline, border, CircleShape),
+                .wotaGlass(
+                    tier = WotaGlass.thin,
+                    shape = CircleShape,
+                    tint = if (selected) WotaColor.brand else HudAdaptive.fillColor(bright),
+                    tintAlpha = if (selected) spec.selectedFillAlpha
+                    else HudAdaptive.fillAlpha(bright, darkSceneWhiteAlpha = 0.20f),
+                    borderColor = if (selected) WotaColor.brand else Color.White,
+                    borderAlpha = if (selected) spec.selectedBorderAlpha
+                    else HudAdaptive.borderAlpha(bright, spec.borderAlpha),
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -278,7 +275,7 @@ fun WotaRoundToolButton(
         Text(
             text = label,
             style = resolvedLabelStyle,
-            color = spec.labelColor,
+            color = if (selected) WotaColor.accent else HudAdaptive.bareText(bright, spec.labelColor),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -329,6 +326,7 @@ fun HudReadoutText(
     )
     val resolvedLabelStyle = labelStyle ?: defaultLabelStyle
     val resolvedValueStyle = valueStyle ?: defaultValueStyle
+    val bright = LocalHudBright.current
     val clickModifier = when {
         onClick == null -> Modifier
         onLongClick != null -> Modifier.combinedClickable(
@@ -358,7 +356,7 @@ fun HudReadoutText(
             Text(
                 text = label,
                 style = resolvedLabelStyle,
-                color = spec.labelColor,
+                color = HudAdaptive.bareText(bright, spec.labelColor),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -367,7 +365,7 @@ fun HudReadoutText(
                 Text(
                     text = secondary,
                     style = resolvedLabelStyle,
-                    color = WotaColor.textLo,
+                    color = HudAdaptive.bareSubText(bright, WotaColor.textLo),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -377,7 +375,7 @@ fun HudReadoutText(
         Text(
             text = value,
             style = resolvedValueStyle,
-            color = valueColor ?: spec.valueColor,
+            color = valueColor ?: HudAdaptive.bareText(bright, spec.valueColor),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

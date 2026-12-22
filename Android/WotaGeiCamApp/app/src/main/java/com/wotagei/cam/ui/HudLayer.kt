@@ -136,6 +136,10 @@ import com.wotagei.cam.ui.anim.wotaDockShell
 import com.wotagei.cam.ui.anim.wotaPillHost
 import com.wotagei.cam.ui.design.HudDockSlotSpec
 import com.wotagei.cam.ui.design.HudFrostCard
+import com.wotagei.cam.ui.design.HudAdaptive
+import com.wotagei.cam.ui.design.LocalHudBright
+import com.wotagei.cam.ui.design.WotaGlass
+import com.wotagei.cam.ui.design.wotaGlass
 import com.wotagei.cam.ui.design.HudInkLevel
 import com.wotagei.cam.ui.design.HudP1Colors
 import com.wotagei.cam.ui.design.HudRailSpec
@@ -1055,6 +1059,11 @@ private fun TopSegment(
         hudScaledTextStyle(11f, 14f, FontWeight.Normal)
     }
     val subStyle = hudScaledTextStyle(11f, 14f, FontWeight.Normal)
+    val bright = LocalHudBright.current
+    // 亮场景裸读数转深色（值若为 rec/warn 等语义色保留；暗场景原白/灰不变）
+    val mainColor = if (bright && (tint == WotaColor.textHi || tint == HudP1Colors.textMid)) {
+        HudAdaptive.bareText(true, tint)
+    } else tint
     // 宽屏/横屏主值与副标同一行；360dp 竖屏顶栏宽不足时副标自然换到第二行，
     // 不再把「25p · 4:3」压成省略号（FlowRow 无需新增固定宽度/改动锚点点击）。
     FlowRow(
@@ -1068,7 +1077,7 @@ private fun TopSegment(
         Text(
             text = label,
             style = mainStyle,
-            color = tint,
+            color = mainColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -1076,7 +1085,7 @@ private fun TopSegment(
             Text(
                 text = subLabel,
                 style = subStyle,
-                color = HudP1Colors.textMid,
+                color = HudAdaptive.bareSubText(bright, HudP1Colors.textMid),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -2175,6 +2184,7 @@ fun HudBottomZone(
     val dockShape = RoundedCornerShape(metrics.corner)
     val slotShape = RoundedCornerShape(metrics.sideSlotCorner)
     val cornerPx = with(baseDensity) { (metrics.corner * dockScale).toPx() }
+    val bright = LocalHudBright.current
     val scene = remember { MergeScene() }
     // 2026-12-21 P4：恢复 LiquidMerge 运行期接线（旧版在重写 Dock 时丢失）——录制/拖拽吸收态驱动
     // plan/progress；两颗侧槽随进度飞向星环并长出连通颈，吸收期摘掉点击链。新 Dock 底板保持画布 05 的
@@ -2243,13 +2253,19 @@ fun HudBottomZone(
             ),
         contentAlignment = Alignment.Center
     ) {
-        // 底板：334×88 r45，底 #1A1A1A@55% + 描边白@49%（画布 05 §1.5 / P0 WotaDock.metrics）
+        // 底板：334×88 r45；玻璃效果走统一 wotaGlass；透明度拉高 + 场景自适应
+        // （暗场白透/亮场深透；几何/描边/霜注册语义不变）。
         Box(
             Modifier
                 .matchParentSize()
-                .clip(dockShape)
-                .background(WotaColor.surface.copy(alpha = metrics.bodyAlpha))
-                .border(WotaStroke.hairline, Color.White.copy(alpha = metrics.borderAlpha), dockShape)
+                .wotaGlass(
+                    tier = WotaGlass.thick,
+                    shape = dockShape,
+                    tint = HudAdaptive.fillColor(bright),
+                    tintAlpha = HudAdaptive.fillAlpha(bright, metrics.bodyAlpha),
+                    borderColor = Color.White,
+                    borderAlpha = HudAdaptive.borderAlpha(bright, metrics.borderAlpha)
+                )
                 .then(Modifier.hudFrostDockRegistrar(cornerPx, true, dockFrostSlot))
         )
         // 左槽：镜头（64×48 r24；主标 10sp 白 + 副标 7sp 灰），点按/长按开 LENS 面板
@@ -2278,9 +2294,14 @@ fun HudBottomZone(
                             scaleY = s
                         }
                     }
-                    .clip(slotShape)
-                    .background(HudDockSlotSpec.fill)
-                    .border(WotaStroke.hairline, HudDockSlotSpec.border, slotShape)
+                    .wotaGlass(
+                        tier = WotaGlass.thin,
+                        shape = slotShape,
+                        tint = HudAdaptive.fillColor(bright),
+                        tintAlpha = HudAdaptive.fillAlpha(bright, darkSceneWhiteAlpha = 0.16f),
+                        borderColor = Color.White,
+                        borderAlpha = HudAdaptive.borderAlpha(bright, HudDockSlotSpec.BORDER_ALPHA)
+                    )
                     .then(
                         if (showLens && clicksAccepted) {
                             Modifier.clickable(onClick = ctx.onOpenLensPanel)
@@ -2360,9 +2381,14 @@ fun HudBottomZone(
                         scaleX = s
                         scaleY = s
                     }
-                    .clip(slotShape)
-                    .background(HudDockSlotSpec.fill)
-                    .border(WotaStroke.hairline, HudDockSlotSpec.border, slotShape)
+                    .wotaGlass(
+                        tier = WotaGlass.thin,
+                        shape = slotShape,
+                        tint = HudAdaptive.fillColor(bright),
+                        tintAlpha = HudAdaptive.fillAlpha(bright, darkSceneWhiteAlpha = 0.16f),
+                        borderColor = Color.White,
+                        borderAlpha = HudAdaptive.borderAlpha(bright, HudDockSlotSpec.BORDER_ALPHA)
+                    )
                     .then(
                         if (clicksAccepted) Modifier.clickable(onClick = ctx.onThumbClick) else Modifier
                     ),
