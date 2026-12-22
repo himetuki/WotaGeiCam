@@ -1,8 +1,10 @@
 package com.wotagei.cam.ui.design
 
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.IntRect
 
 /**
  * 录制页 HUD 场景明暗自适应（2026-12-22 用户要求）：
@@ -16,6 +18,27 @@ val LocalHudBright = compositionLocalOf { false }
 
 /** 取景内容在窗口中的 FIT 矩形（null=未知）；用于判定控件是否真的压在画面上或落在黑边上。 */
 val LocalHudPreviewRect = compositionLocalOf<Rect?> { null }
+
+/** 仅录制页无背景弹窗内为 true：共享 Pill 控件读取后启用按背景局部明暗自适应（其他页默认 false 不变）。 */
+val LocalHudPopupAdaptive = compositionLocalOf { false }
+
+fun hudBrightForWindowRect(rect: Rect?, preview: Rect?, globalBright: Boolean): Boolean {
+    if (rect == null) return false
+    val cx = rect.center.x
+    val cy = rect.center.y
+    if (!globalBright) return false
+    if (preview == null) return true
+    return preview.contains(Offset(cx, cy))
+}
+
+/** 以窗口矩形中心落在取景预览内且全局亮场景判定控件背景亮度；锚点在黑边→暗场白透。 */
+fun hudBrightForWindowRect(rect: IntRect, preview: Rect?, globalBright: Boolean): Boolean {
+    if (!globalBright) return false
+    if (preview == null) return true
+    val cx = (rect.left + rect.right) / 2f
+    val cy = (rect.top + rect.bottom) / 2f
+    return preview.contains(Offset(cx, cy))
+}
 
 object HudAdaptive {
     /** 控件玻璃底色：暗场景白、亮场景深色 */

@@ -156,8 +156,8 @@ class MarkerPopupWidthCapTest {
             flat.contains("Modifier.width(minOf(220.dp, markerPopupMaxWidth))")
         )
         assertTrue(
-            "选色卡的上限必须套在卡片外（含 padding 一起算）",
-            tight.contains("Modifier.widthIn(max=markerPopupMaxWidth).wotaCard().padding(WotaSpace.s)")
+            "选色浮层改为无背景紧凑形态：上限仍套在最外层 FlowRow（2dp 内距）",
+            tight.contains("FlowRow(Modifier.widthIn(max=markerPopupMaxWidth).padding(2.dp),")
         )
         assertTrue(
             "站位面板必须按上限收缩",
@@ -177,14 +177,11 @@ class MarkerPopupWidthCapTest {
                     "horizontalArrangement=Arrangement.spacedBy(WotaSpace.m,Alignment.CenterHorizontally))"
             )
         )
-        // 选色格是同一处上限的 FlowRow：上限外套 + 卡片/内边距 + 行内/行间间距缺一不可。
+        // 2026-12-22：选色格改为无背景紧凑 FlowRow（上限外套 + 2dp 行距，不再有 wotaCard 大卡）。
         assertTrue(
-            "选色格必须是把上限套在卡片外的 FlowRow",
-            tight.contains(
-                "FlowRow(Modifier.widthIn(max=markerPopupMaxWidth).wotaCard().padding(WotaSpace.s),"
-            ) && tight.contains(
-                "verticalArrangement=Arrangement.spacedBy(WotaSpace.s))"
-            )
+            "选色格必须是把上限套在紧凑 FlowRow（无 wotaCard）",
+            tight.contains("FlowRow(Modifier.widthIn(max=markerPopupMaxWidth).padding(2.dp),") &&
+                tight.contains("verticalArrangement=Arrangement.spacedBy(2.dp))")
         )
     }
 
@@ -202,9 +199,9 @@ class MarkerPopupWidthCapTest {
                 full.contains("modifier=modifier,")
         )
         assertTrue(
-            "lite 变体 ControlsPopup 必须接收 modifier 并套在内容列最外层",
+            "lite 变体 ControlsPopup 必须接收 modifier 并套在无背景紧凑内容列最外层",
             lite.contains("funControlsPopup(gpuAllowed:Boolean,modifier:Modifier=Modifier)") &&
-                lite.contains("Column(modifier.widthIn(min=264.dp,max=320.dp)")
+                lite.contains("Column(modifier.widthIn(max=320.dp).padding(horizontal=2.dp,vertical=1.dp),")
         )
     }
 }

@@ -34,14 +34,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.wotagei.cam.ui.design.GlassSurface
-import com.wotagei.cam.ui.design.WotaColor
+import com.wotagei.cam.ui.design.HudAdaptive
+import com.wotagei.cam.ui.design.LocalHudBright
+import com.wotagei.cam.ui.design.LocalHudPopupAdaptive
 import com.wotagei.cam.ui.design.WotaGlass
+import com.wotagei.cam.ui.design.wotaGlass
+import com.wotagei.cam.ui.design.WotaColor
 import com.wotagei.cam.ui.design.WotaShape
 import com.wotagei.cam.ui.design.WotaSpace
 import com.wotagei.cam.ui.design.WotaSwitch
 import com.wotagei.cam.ui.design.WotaType
-import com.wotagei.cam.ui.design.wotaGlass
 
 /** 弹窗标题：15sp 粗体、主文字白（画布 20/21/94）。 */
 private val stanceTitleStyle: TextStyle = WotaType.title.copy(
@@ -82,32 +84,28 @@ fun StancePopupContent(
     onImportFromDir: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    GlassSurface(
-        modifier = modifier.widthIn(min = 264.dp, max = 320.dp),
-        tier = WotaGlass.regular,
-        corner = WotaShape.sheet,
-        tint = WotaColor.surface,
+    // 2026-12-22：录制页无背景弹窗（去 GlassSurface/霜板/大内距），内容直接浮在预览上；
+    // 文字与控件按锚点背景局部明暗即时切换。
+    val maxContentHeight = (LocalConfiguration.current.screenHeightDp * 0.86f)
+        .coerceAtLeast(180f).dp
+    Column(
+        modifier = modifier.widthIn(max = 320.dp)
+            .heightIn(max = maxContentHeight)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 2.dp, vertical = 1.dp),
+        verticalArrangement = Arrangement.spacedBy(WotaSpace.xs),
     ) {
-        val maxContentHeight = (LocalConfiguration.current.screenHeightDp * 0.86f)
-            .coerceAtLeast(180f).dp
-        Column(
-            modifier = Modifier
-                .heightIn(max = maxContentHeight)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(WotaSpace.s),
-        ) {
             // ① 总开关 + 标题/副标题
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(WotaSpace.xxs),
                 ) {
-                    Text("站位提示", style = stanceTitleStyle, color = WotaColor.textHi)
+                    Text("站位提示", style = stanceTitleStyle, color = HudAdaptive.bareText(LocalHudBright.current, WotaColor.textHi))
                     Text(
                         "预览态专属 · 仅后置镜头 · 录制中自动暂停，停录恢复",
                         style = stanceNoteStyle,
-                        color = WotaColor.textMid,
+                        color = HudAdaptive.bareSubText(LocalHudBright.current, WotaColor.textMid),
                     )
                 }
                 WotaSwitch(checked = state.enabled, onCheckedChange = onEnabled)
@@ -123,7 +121,7 @@ fun StancePopupContent(
                     Text(
                         "精确度",
                         style = WotaType.chip,
-                        color = WotaColor.textHi,
+                        color = HudAdaptive.bareText(LocalHudBright.current, WotaColor.textHi),
                         modifier = Modifier.weight(1f),
                     )
                     Text(
@@ -143,7 +141,7 @@ fun StancePopupContent(
                     "精确度说明：β 越小判定越严格（人微微偏移就报歪），越大越宽松（大幅偏移也不报）。" +
                         "改完立即生效；默认 0.30。",
                     style = stanceNoteStyle,
-                    color = WotaColor.textMid,
+                    color = HudAdaptive.bareSubText(LocalHudBright.current, WotaColor.textMid),
                 )
 
                 // ③ 人数模式：自动 / 手动 1~5
@@ -154,7 +152,7 @@ fun StancePopupContent(
                     Text(
                         "人数",
                         style = WotaType.chip,
-                        color = WotaColor.textHi,
+                        color = HudAdaptive.bareText(LocalHudBright.current, WotaColor.textHi),
                         modifier = Modifier.weight(1f),
                     )
                     ModeChip("自动", state.mode == JudgementEngine.MODE_AUTO) {
@@ -169,7 +167,7 @@ fun StancePopupContent(
                         Text(
                             "${state.nManual}",
                             style = WotaType.mono.copy(fontSize = 13.sp, lineHeight = 18.sp),
-                            color = WotaColor.textHi,
+                            color = HudAdaptive.bareText(LocalHudBright.current, WotaColor.textHi),
                         )
                         StepButton("+") { onMode(JudgementEngine.MODE_MANUAL, state.nManual + 1) }
                     }
@@ -188,7 +186,7 @@ fun StancePopupContent(
                     Text(
                         "GPU/NPU 加速",
                         style = WotaType.chip,
-                        color = WotaColor.textHi,
+                        color = HudAdaptive.bareText(LocalHudBright.current, WotaColor.textHi),
                         modifier = Modifier.weight(1f),
                     )
                     ModeChip("自动", gpuAllowed && state.gpuMode == StanceDetector.MODE_AUTO, gpuAllowed) {
@@ -205,13 +203,13 @@ fun StancePopupContent(
                     "当前：${state.backendName.ifEmpty { "CPU" }}" +
                         if (gpuAllowed) "" else "（设置页渲染模式为 DIRECT，不可用）",
                     style = stanceNoteStyle,
-                    color = WotaColor.textMid,
+                    color = HudAdaptive.bareSubText(LocalHudBright.current, WotaColor.textMid),
                 )
                 Text(
                     "自动=按兼容性白名单裁决；强制=跳过白名单实验（白名单未收录的新 GPU 如 " +
                         "Maleoon 可能可用，推理验证失败会自动回退并提示）。",
                     style = stanceNoteStyle,
-                    color = WotaColor.textMid,
+                    color = HudAdaptive.bareSubText(LocalHudBright.current, WotaColor.textMid),
                 )
 
                 // ⑤ 预处理提亮（夜间识别，§6 默认关）
@@ -220,8 +218,8 @@ fun StancePopupContent(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(WotaSpace.xxs),
                     ) {
-                        Text("预处理提亮", style = WotaType.chip, color = WotaColor.textHi)
-                        Text("夜间识别用；只进检测输入", style = stanceNoteStyle, color = WotaColor.textMid)
+                        Text("预处理提亮", style = WotaType.chip, color = HudAdaptive.bareText(LocalHudBright.current, WotaColor.textHi))
+                        Text("夜间识别用；只进检测输入", style = stanceNoteStyle, color = HudAdaptive.bareSubText(LocalHudBright.current, WotaColor.textMid))
                     }
                     WotaSwitch(checked = state.brighten, onCheckedChange = onBrighten)
                 }
@@ -234,7 +232,7 @@ fun StancePopupContent(
                     Text(
                         "模型目录",
                         style = WotaType.chip,
-                        color = WotaColor.textHi,
+                        color = HudAdaptive.bareText(LocalHudBright.current, WotaColor.textHi),
                         modifier = Modifier.weight(1f),
                     )
                     StanceTextButton("扫描目录导入", onClick = onImportFromDir, accent = true)
@@ -242,21 +240,21 @@ fun StancePopupContent(
                 Text(
                     modelDirText,
                     style = stanceNoteStyle,
-                    color = WotaColor.textMid,
+                    color = HudAdaptive.bareSubText(LocalHudBright.current, WotaColor.textMid),
                 )
 
                 // ⑦ 版本号 + 模型更新说明
                 Text(
                     state.versionText,
                     style = stanceNoteStyle,
-                    color = WotaColor.textMid,
+                    color = HudAdaptive.bareSubText(LocalHudBright.current, WotaColor.textMid),
                 )
                 Text(
                     "模型更新：把 PC 试验台打出的 model_pack.zip 放进上面的模型目录，点「扫描目录导入」；" +
                         "或直接更新应用。仅导入自己训练或确认可信的模型；包内 SHA 只校验一致性，不证明来源。" +
                         "单模型上限 64MiB、整包 128MiB；导入失败保留原模型组。",
                     style = stanceNoteStyle,
-                    color = WotaColor.textMid,
+                    color = HudAdaptive.bareSubText(LocalHudBright.current, WotaColor.textMid),
                 )
 
                 state.fallbackTip?.let {
@@ -264,7 +262,6 @@ fun StancePopupContent(
                 }
             }
         }
-    }
 }
 
 @Composable
@@ -279,7 +276,7 @@ private fun IntervalSlider(
             Text(
                 label,
                 style = WotaType.chip,
-                color = WotaColor.textHi,
+                color = HudAdaptive.bareText(LocalHudBright.current, WotaColor.textHi),
                 modifier = Modifier.weight(1f),
             )
             Text(
@@ -294,7 +291,7 @@ private fun IntervalSlider(
             onValueChange = { onChange((it.toLong() / 500L) * 500L) },   // 0.5s 步进
             valueRange = 500f..10000f,
         )
-        Text(note, style = stanceNoteStyle, color = WotaColor.textMid)
+        Text(note, style = stanceNoteStyle, color = HudAdaptive.bareSubText(LocalHudBright.current, WotaColor.textMid))
     }
 }
 
@@ -302,16 +299,18 @@ private fun IntervalSlider(
 @Composable
 private fun ModeChip(text: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     val shape = RoundedCornerShape(WotaShape.chip)
+    val adaptive = LocalHudPopupAdaptive.current
+    val bright = LocalHudBright.current
     Box(
         modifier = Modifier
             .heightIn(min = 28.dp)
             .wotaGlass(
                 tier = WotaGlass.thin,
                 shape = shape,
-                tint = if (selected) WotaColor.accent else Color.White,
-                tintAlpha = if (selected) 0.18f else 0.06f,
+                tint = if (selected) WotaColor.accent else if (adaptive) HudAdaptive.fillColor(bright) else Color.White,
+                tintAlpha = if (selected) 0.18f else if (adaptive) HudAdaptive.fillAlpha(bright, 0.12f) else 0.06f,
                 borderColor = if (selected) WotaColor.accent else Color.White,
-                borderAlpha = if (selected) 0.55f else 0.12f,
+                borderAlpha = if (selected) 0.55f else if (adaptive) HudAdaptive.borderAlpha(bright, 0.12f) else 0.12f,
             )
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 4.dp),
@@ -320,7 +319,7 @@ private fun ModeChip(text: String, selected: Boolean, enabled: Boolean = true, o
         Text(
             text = text,
             style = WotaType.chip,
-            color = if (enabled) WotaColor.textHi else WotaColor.textLo,
+            color = if (enabled) HudAdaptive.bareText(LocalHudBright.current, WotaColor.textHi) else WotaColor.textLo,
             maxLines = 1,
         )
     }
@@ -330,16 +329,18 @@ private fun ModeChip(text: String, selected: Boolean, enabled: Boolean = true, o
 @Composable
 private fun StepButton(symbol: String, onClick: () -> Unit) {
     val shape = RoundedCornerShape(WotaShape.chip)
+    val adaptive = LocalHudPopupAdaptive.current
+    val bright = LocalHudBright.current
     Box(
         modifier = Modifier
             .defaultMinSize(minWidth = 28.dp, minHeight = 28.dp)
             .wotaGlass(
                 tier = WotaGlass.thin,
                 shape = shape,
-                tint = Color.White,
-                tintAlpha = 0.06f,
+                tint = if (adaptive) HudAdaptive.fillColor(bright) else Color.White,
+                tintAlpha = if (adaptive) HudAdaptive.fillAlpha(bright, 0.12f) else 0.06f,
                 borderColor = Color.White,
-                borderAlpha = 0.12f,
+                borderAlpha = if (adaptive) HudAdaptive.borderAlpha(bright, 0.12f) else 0.12f,
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 4.dp),
@@ -348,7 +349,7 @@ private fun StepButton(symbol: String, onClick: () -> Unit) {
         Text(
             text = symbol,
             style = WotaType.chip,
-            color = WotaColor.textHi,
+            color = HudAdaptive.bareText(LocalHudBright.current, WotaColor.textHi),
             maxLines = 1,
         )
     }
@@ -358,16 +359,18 @@ private fun StepButton(symbol: String, onClick: () -> Unit) {
 @Composable
 private fun StanceTextButton(text: String, onClick: () -> Unit, accent: Boolean = false) {
     val shape = RoundedCornerShape(WotaShape.chip)
+    val adaptive = LocalHudPopupAdaptive.current
+    val bright = LocalHudBright.current
     Box(
         modifier = Modifier
             .heightIn(min = 28.dp)
             .wotaGlass(
                 tier = WotaGlass.thin,
                 shape = shape,
-                tint = if (accent) WotaColor.accent else Color.White,
-                tintAlpha = if (accent) 0.18f else 0.06f,
+                tint = if (accent) WotaColor.accent else if (adaptive) HudAdaptive.fillColor(bright) else Color.White,
+                tintAlpha = if (accent) 0.18f else if (adaptive) HudAdaptive.fillAlpha(bright, 0.12f) else 0.06f,
                 borderColor = if (accent) WotaColor.accent else Color.White,
-                borderAlpha = if (accent) 0.55f else 0.16f,
+                borderAlpha = if (accent) 0.55f else if (adaptive) HudAdaptive.borderAlpha(bright, 0.16f) else 0.16f,
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 4.dp),
@@ -376,7 +379,8 @@ private fun StanceTextButton(text: String, onClick: () -> Unit, accent: Boolean 
         Text(
             text = text,
             style = WotaType.label,
-            color = if (accent) WotaColor.textHi else WotaColor.textMid,
+            color = if (accent) HudAdaptive.bareText(LocalHudBright.current, WotaColor.textHi)
+            else HudAdaptive.bareSubText(LocalHudBright.current, WotaColor.textMid),
             maxLines = 1,
         )
     }
@@ -396,13 +400,18 @@ private fun StanceSlider(
     enabled: Boolean = true,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val bright = LocalHudBright.current
+    val adaptive = LocalHudPopupAdaptive.current
+    val idleTrack = if (adaptive) {
+        if (bright) Color(0xFF1A1D20).copy(alpha = 0.75f) else Color.White.copy(alpha = 0.36f)
+    } else WotaColor.surfaceHigh
     val colors = SliderDefaults.colors(
-        thumbColor = WotaColor.textHi,
+        thumbColor = HudAdaptive.bareText(bright, WotaColor.textHi),
         activeTrackColor = WotaColor.accent,
-        inactiveTrackColor = WotaColor.surfaceHigh,
+        inactiveTrackColor = idleTrack,
         disabledThumbColor = WotaColor.textMid,
         disabledActiveTrackColor = WotaColor.divider,
-        disabledInactiveTrackColor = WotaColor.surfaceHigh,
+        disabledInactiveTrackColor = idleTrack,
     )
     Slider(
         value = value.coerceIn(valueRange.start, valueRange.endInclusive),
@@ -435,7 +444,7 @@ private fun StanceSlider(
             ) {
                 val cy = size.height / 2f
                 drawLine(
-                    color = WotaColor.surfaceHigh,
+                    color = idleTrack,
                     start = Offset(0f, cy),
                     end = Offset(size.width, cy),
                     strokeWidth = size.height,

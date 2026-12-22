@@ -111,14 +111,9 @@ class StanceFeature private constructor(private val appContext: Context) {
     fun ControlsPopup(gpuAllowed: Boolean, modifier: Modifier = Modifier) {
         Column(
             modifier
-                .widthIn(min = 264.dp, max = 320.dp)
-                .wotaGlass(
-                    tier = WotaGlass.regular,
-                    shape = RoundedCornerShape(WotaShape.sheet),
-                    tint = WotaColor.surface,
-                )
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(WotaSpace.s),
+                .widthIn(max = 320.dp)
+                .padding(horizontal = 2.dp, vertical = 1.dp),
+            verticalArrangement = Arrangement.spacedBy(WotaSpace.xs),
         ) {
             Text(
                 text = "站位提示",
@@ -127,16 +122,16 @@ class StanceFeature private constructor(private val appContext: Context) {
                     lineHeight = 20.sp,
                     fontWeight = FontWeight.Bold,
                 ),
-                color = WotaColor.textHi,
+                color = com.wotagei.cam.ui.design.HudAdaptive.bareText(com.wotagei.cam.ui.design.LocalHudBright.current, WotaColor.textHi),
             )
-            HorizontalDivider(color = WotaColor.divider.copy(alpha = 0.6f))
+            HorizontalDivider(color = com.wotagei.cam.ui.design.HudAdaptive.border(com.wotagei.cam.ui.design.LocalHudBright.current, 0.18f))
             Text(
                 text = "此版本为无AI站位指示版本，如需使用AI站位指示功能，请前往项目仓库获取",
                 style = WotaType.chip.copy(
                     fontWeight = FontWeight.Normal,
                     lineHeight = 19.sp,
                 ),
-                color = WotaColor.textHi,
+                color = com.wotagei.cam.ui.design.HudAdaptive.bareText(com.wotagei.cam.ui.design.LocalHudBright.current, WotaColor.textHi),
             )
             Text(
                 text = "（full 变体内置 YOLO 站位检测、判定模型与安全区标定，可在录制前对站位偏差给出逐号位语音与画面提示）",
@@ -144,7 +139,7 @@ class StanceFeature private constructor(private val appContext: Context) {
                     fontWeight = FontWeight.Normal,
                     lineHeight = 16.sp,
                 ),
-                color = WotaColor.textMid,
+                color = com.wotagei.cam.ui.design.HudAdaptive.bareSubText(com.wotagei.cam.ui.design.LocalHudBright.current, WotaColor.textMid),
             )
         }
     }

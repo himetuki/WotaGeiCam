@@ -30,6 +30,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -198,6 +199,8 @@ fun PillToggles(
                 row.forEach { opt ->
                     // 只读总闸：能力与 editable 取与（守卫钉住本行 token）
                     val on = opt.enabled && enabled
+                    val adaptive = LocalHudPopupAdaptive.current
+                    val bright = LocalHudBright.current
                     // 画布 44/45：14×14 r4 复选框 + 11–12sp 标签，两列行式；整行 48dp 命中。
                     // 仍用 weight(1f, fill = false) 保持弹窗「内容定宽」紧凑口径（不新增裸 weight）。
                     Row(
@@ -219,7 +222,7 @@ fun PillToggles(
                                     when {
                                         !on -> WotaColor.textLo.copy(alpha = 0.18f)
                                         checked -> WotaColor.accent
-                                        else -> Color.White.copy(alpha = 0.06f)
+                                        else -> if (adaptive) HudAdaptive.fill(bright, 0.18f) else Color.White.copy(alpha = 0.06f)
                                     }
                                 )
                                 .border(
@@ -227,7 +230,7 @@ fun PillToggles(
                                     when {
                                         !on -> WotaColor.textLo.copy(alpha = 0.45f)
                                         checked -> WotaColor.accent
-                                        else -> Color.White.copy(alpha = 0.25f)
+                                        else -> if (adaptive) HudAdaptive.border(bright, 0.25f) else Color.White.copy(alpha = 0.25f)
                                     },
                                     boxShape,
                                 ),
@@ -252,7 +255,10 @@ fun PillToggles(
                                 fontSize = 12.sp,
                                 lineHeight = 16.sp,
                             ),
-                            color = if (on) WotaColor.textHi else WotaColor.textLo,
+                            color = if (adaptive) {
+                                if (on) HudAdaptive.bareText(bright, WotaColor.textHi)
+                                else HudAdaptive.bareSubText(bright, WotaColor.textMid)
+                            } else if (on) WotaColor.textHi else WotaColor.textLo,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(start = 8.dp),
@@ -287,10 +293,10 @@ fun PillRowList(
                     .wotaGlass(
                         tier = WotaGlass.thin,
                         shape = WotaShape.small,
-                        tint = if (row.active) WotaColor.accent else Color.White,
-                        tintAlpha = if (row.active) 0.18f else 0.06f,
+                        tint = if (row.active) WotaColor.accent else if (LocalHudPopupAdaptive.current) HudAdaptive.fillColor(LocalHudBright.current) else Color.White,
+                        tintAlpha = if (row.active) 0.18f else if (LocalHudPopupAdaptive.current) HudAdaptive.fillAlpha(LocalHudBright.current, 0.12f) else 0.06f,
                         borderColor = if (row.active) WotaColor.accent else Color.White,
-                        borderAlpha = if (row.active) 0.55f else 0.12f,
+                        borderAlpha = if (row.active) 0.55f else if (LocalHudPopupAdaptive.current) HudAdaptive.borderAlpha(LocalHudBright.current, 0.12f) else 0.12f,
                     )
                     .clickable(enabled = enabled) { onPick(row) }
                     .padding(horizontal = 8.dp, vertical = 6.dp)
@@ -330,10 +336,12 @@ fun PillRowList(
 
 @Composable
 private fun PillGroupLabel(text: String) {
+    val adaptive = LocalHudPopupAdaptive.current
+    val bright = LocalHudBright.current
     Text(
         text = text,
         style = WotaType.label,
-        color = WotaColor.textMid,
+        color = if (adaptive) HudAdaptive.bareSubText(bright, WotaColor.textMid) else WotaColor.textMid,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
     )
@@ -428,12 +436,14 @@ fun PillSlider(
     val tickRange = if (ticks != null) 0f..(ticks.size - 1).toFloat() else if (usable) lo..hi else 0f..1f
     // 当前值不在梯上（旧版本持久化恢复）时滑杆停在最近刻度，读数仍显示真实值；首次拖动后落梯
     val sliderValue = if (ticks != null) nearestLadderIndex(shown, ticks).toFloat() else shown
+    val adaptive = LocalHudPopupAdaptive.current
+    val bright = LocalHudBright.current
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         if (label != null) {
             Text(
                 text = label,
                 style = WotaType.label,
-                color = WotaColor.textMid,
+                color = if (adaptive) HudAdaptive.bareSubText(bright, WotaColor.textMid) else WotaColor.textMid,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -472,8 +482,11 @@ fun PillSlider(
                     val x0 = inset
                     val thumbX = x0 + trackLen * fraction
                     // 未激活轨（禁用时一起压暗）
+                    val trackIdle = if (adaptive) {
+                        if (bright) Color(0xFF1A1D20).copy(alpha = 0.78f) else Color.White.copy(alpha = 0.40f)
+                    } else WotaColor.surfaceHigh
                     drawRoundRect(
-                        color = if (interactive) WotaColor.surfaceHigh else WotaColor.surfaceHigh.copy(alpha = 0.55f),
+                        color = if (interactive) trackIdle else trackIdle.copy(alpha = 0.55f),
                         topLeft = Offset(x0, cy - trackH / 2f),
                         size = Size(trackLen, trackH),
                         cornerRadius = CornerRadius(trackH / 2f)
@@ -491,8 +504,11 @@ fun PillSlider(
                         for (i in ticks.indices) {
                             val tx = x0 + trackLen * (i.toFloat() / (ticks.size - 1))
                             drawCircle(
-                                color = if (interactive) Color.White.copy(alpha = 0.28f)
-                                else WotaColor.textLo.copy(alpha = 0.30f),
+                                color = if (interactive) {
+                                    if (adaptive) {
+                                        if (bright) Color(0xFF0B0D10).copy(alpha = 0.45f) else Color.White.copy(alpha = 0.45f)
+                                    } else Color.White.copy(alpha = 0.28f)
+                                } else WotaColor.textLo.copy(alpha = 0.30f),
                                 radius = dotR,
                                 center = Offset(tx, cy)
                             )
@@ -500,7 +516,9 @@ fun PillSlider(
                     }
                     // 12dp 旋钮（白；禁用退暗）
                     drawCircle(
-                        color = if (interactive) WotaColor.textHi else WotaColor.textLo.copy(alpha = 0.70f),
+                        color = if (interactive) {
+                            if (adaptive) { if (bright) Color(0xFF0B0D10) else Color.White } else WotaColor.textHi
+                        } else WotaColor.textLo.copy(alpha = 0.70f),
                         radius = thumbR,
                         center = Offset(thumbX, cy)
                     )
@@ -543,7 +561,9 @@ fun PillSlider(
             Text(
                 text = format(shown),
                 style = WotaType.mono.copy(fontSize = 12.sp, lineHeight = 15.sp),
-                color = if (interactive) WotaColor.textHi else WotaColor.textLo,
+                color = if (!interactive) WotaColor.textLo
+                else if (adaptive) HudAdaptive.bareText(bright, WotaColor.textHi)
+                else WotaColor.textHi,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(min = 54.dp).padding(start = 6.dp)
@@ -604,6 +624,8 @@ fun WotaPillPopup(
     verticalPadding: Dp = 8.dp,
     /** 是否渲染旧「收起」行；传 false 时由调用方在 content 内自绘底部按钮/收起 */
     showDismiss: Boolean = true,
+    /** 录制页 2026-12-22：无背景形态（完全不渲染 GlassSurface/霜板；紧凑头/无收起脚；其他页默认 false 不改） */
+    frameless: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val density = LocalDensity.current
@@ -647,17 +669,96 @@ fun WotaPillPopup(
         // 画布 32–71：头/底各 44dp 带（标题行 44、底部按钮 84×28 r14 落 44 带内，命中 44dp），
         // 内容上限 = 屏高比例上限与「屏高 − 壳固定高度」取小，360dp 横屏也不会把底栏挤出屏。
         val hasHeader = title != null || valueText != null
-        val headerBand = if (hasHeader) 44f else 0f
-        val footerBand = if (showDismiss) 44f else 0f
-        val dividerH = if (hasHeader) 1f else 0f
+        val headerBand = if (hasHeader) (if (frameless) 30f else 44f) else 0f
+        val footerBand = if (showDismiss && !frameless) 44f else 0f
+        val dividerH = if (hasHeader && !frameless) 1f else 0f
         val gapCount = when {
             hasHeader && showDismiss -> 3
             hasHeader || showDismiss -> 2
             else -> 1
         }
-        val shellFixedDp = 12f + verticalPadding.value * 2f + headerBand + dividerH + footerBand + gapCount * 8f
+        val shellFixedDp = if (frameless) {
+            headerBand + 6f
+        } else {
+            12f + verticalPadding.value * 2f + headerBand + dividerH + footerBand + gapCount * 8f
+        }
         val availableContentDp = (area.height / density.density - shellFixedDp).coerceAtLeast(120f)
         val maxContentH = minOf(area.height * MAX_HEIGHT_RATIO / density.density, availableContentDp).dp
+        if (frameless) {
+            // 录制页 2026-12-22：无背景弹窗（完全去掉霜板/GlassSurface，性能损耗最小）；
+            // 仅按锚点背景（预览平均亮度或黑边）决定控件深/浅，紧凑 30dp 标题、无收起脚、4dp 间距。
+            val previewRect = LocalHudPreviewRect.current
+            val localBright = hudBrightForWindowRect(anchor, previewRect, LocalHudBright.current)
+            CompositionLocalProvider(
+                LocalHudPopupAdaptive provides true,
+                LocalHudBright provides localBright
+            ) {
+                Column(
+                    modifier = modifier
+                        .widthIn(max = effectiveMaxWidth)
+                        .onSizeChanged { popupSize = it }
+                        .graphicsLayer {
+                            alpha = appearAlpha
+                            scaleX = appearScale
+                            scaleY = appearScale
+                        },
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (hasHeader) {
+                        Row(
+                            Modifier.height(30.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (title != null) {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontSize = 13.sp,
+                                        lineHeight = 16.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = HudAdaptive.bareText(localBright, WotaColor.textHi),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = true)
+                                )
+                            } else {
+                                Box(Modifier.weight(1f, fill = true))
+                            }
+                            if (valueText != null) {
+                                Text(
+                                    text = valueText,
+                                    style = WotaType.mono.copy(fontSize = 9.sp, lineHeight = 12.sp),
+                                    color = HudAdaptive.bareSubText(localBright, WotaColor.textMid),
+                                    maxLines = 1
+                                )
+                            }
+                            Box(
+                                Modifier
+                                    .padding(start = 2.dp)
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onDismiss),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Filled.Close,
+                                    contentDescription = stringResource(R.string.close),
+                                    tint = HudAdaptive.bareText(localBright, WotaColor.textHi),
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
+                    }
+                    Column(
+                        Modifier.heightIn(max = maxContentH).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        content()
+                    }
+                }
+            }
+        } else {
         // 2026-12-21 液态玻璃：弹窗壳统一 glassRegular + 32vp 超大圆角（WotaShape.sheet），
         // 1vp 顶部高光（白 30%）+ 1vp 描边（白 20%）由 GlassSurface 统一绘制；深色层级用明度差，不用投影。
         GlassSurface(
@@ -778,6 +879,7 @@ fun WotaPillPopup(
                     }
                 }
             }
+        }
         }
     }
 }

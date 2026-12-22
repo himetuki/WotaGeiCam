@@ -265,6 +265,12 @@ import com.wotagei.cam.ui.design.WotaNoticeData
 import com.wotagei.cam.ui.design.WotaNoticeStack
 import com.wotagei.cam.ui.design.WotaFullState
 import com.wotagei.cam.ui.design.NoticeTone
+import com.wotagei.cam.ui.design.hudBrightForWindowRect
+import com.wotagei.cam.ui.design.HudAdaptive
+import com.wotagei.cam.ui.design.LocalHudPopupAdaptive
+import com.wotagei.cam.ui.design.LocalHudBright
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.wotagei.cam.ui.design.WotaSpace
 import com.wotagei.cam.ui.design.WotaGlass
 import com.wotagei.cam.ui.design.WotaShape
@@ -1107,7 +1113,7 @@ fun CameraScreen(
     LaunchedEffect(glEngine, renderMode) {
         while (true) {
             sceneLuma = glEngine?.sceneLuma
-            delay(300)
+            delay(120)
         }
     }
     LaunchedEffect(sceneLuma) {
@@ -2324,10 +2330,15 @@ fun CameraScreen(
                             // 弹窗内容经桥分发（docs/plan/33）：full=完整控制面板，lite=宣传导流卡。
                             // Y55：外层按实测可用宽收缩（min 由内容侧 264dp 兜住，incoming max 更小时自动降）；
                             // 不加 min/max 常量，宽度仍由内容决定，只是不再越过右 Dock 槽左缘。
+                            CompositionLocalProvider(
+                                LocalHudBright provides hudBrightForWindowRect(stanceAnchorRect, com.wotagei.cam.ui.design.LocalHudPreviewRect.current, LocalHudBright.current),
+                                LocalHudPopupAdaptive provides true
+                            ) {
                             stance.ControlsPopup(
-                                gpuAllowed = renderMode == RenderMode.GPU,
-                                modifier = Modifier.widthIn(max = stancePopupMaxWidth)
-                            )
+                                    gpuAllowed = renderMode == RenderMode.GPU,
+                                    modifier = Modifier.widthIn(max = stancePopupMaxWidth)
+                                )
+                            }
                         }
                     }
                     if (markerControlsOpen) {
@@ -2354,8 +2365,32 @@ fun CameraScreen(
                                 Log.i(TAG_UI, "marker 控件层 compose")
                                 onDispose { Log.i(TAG_UI, "marker 控件层 dispose") }
                             }
+                            val markerBright = hudBrightForWindowRect(
+                                markerAnchorRect,
+                                com.wotagei.cam.ui.design.LocalHudPreviewRect.current,
+                                LocalHudBright.current
+                            )
+                            val markerMtn = LocalMotion.current
+                            val markerAppear = remember { Animatable(0f) }
+                            LaunchedEffect(Unit) { markerAppear.animateTo(1f, markerMtn.float) }
+                            val markerCountPop = remember { Animatable(1f) }
+                            var markerCountFirst by remember { mutableStateOf(true) }
+                            LaunchedEffect(markerCount) {
+                                if (markerCountFirst) markerCountFirst = false
+                                else { markerCountPop.snapTo(1.18f); markerCountPop.animateTo(1f, markerMtn.float) }
+                            }
+                            CompositionLocalProvider(
+                                LocalHudBright provides markerBright,
+                                LocalHudPopupAdaptive provides true
+                            ) {
                             Column(
-                                modifier = Modifier.widthIn(max = markerPopupMaxWidth),
+                                modifier = Modifier
+                                    .widthIn(max = markerPopupMaxWidth)
+                                    .graphicsLayer {
+                                        alpha = markerAppear.value
+                                        scaleX = 0.94f + 0.06f * markerAppear.value
+                                        scaleY = 0.94f + 0.06f * markerAppear.value
+                                    },
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(WotaSpace.s)
                             ) {
@@ -2372,6 +2407,7 @@ fun CameraScreen(
                                     MarkerClusterButton(
                                         image = Icons.Outlined.Remove,
                                         description = stringResource(R.string.cam_marker_remove),
+                                        bright = markerBright,
                                         onClick = {
                                             params.markerCount.value =
                                                 MarkerLines.clampCount(markerCount - 1)
@@ -2389,17 +2425,22 @@ fun CameraScreen(
                                                 fontSize = 13.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 shadow = Shadow(
-                                                    color = Color.Black,
+                                                    color = if (markerBright) Color.White.copy(alpha = 0.7f) else Color.Black,
                                                     offset = Offset(1f, 1f),
                                                     blurRadius = 3f
                                                 )
                                             ),
-                                            color = Color.White
+                                            color = HudAdaptive.bareText(markerBright, Color.White),
+                                            modifier = Modifier.graphicsLayer {
+                                                scaleX = markerCountPop.value
+                                                scaleY = markerCountPop.value
+                                            }
                                         )
                                     }
                                     MarkerClusterButton(
                                         image = Icons.Outlined.Add,
                                         description = stringResource(R.string.cam_marker_add),
+                                        bright = markerBright,
                                         onClick = {
                                             params.markerCount.value =
                                                 MarkerLines.clampCount(markerCount + 1)
@@ -2471,7 +2512,7 @@ fun CameraScreen(
                                                     .padding(start = inset)
                                                     .width(trackW)
                                                     .height(4.dp)
-                                                    .background(WotaColor.surfaceHigh, RoundedCornerShape(2.dp))
+                                                    .background(if (markerBright) Color(0xFF1A1D20).copy(alpha = 0.78f) else Color.White.copy(alpha = 0.36f), RoundedCornerShape(2.dp))
                                             )
                                             Box(
                                                 Modifier
@@ -2486,7 +2527,7 @@ fun CameraScreen(
                                                     .align(Alignment.CenterStart)
                                                     .offset(x = inset + activeW - 7.dp)
                                                     .size(14.dp)
-                                                    .background(WotaColor.textHi, CircleShape)
+                                                    .background(HudAdaptive.bareText(markerBright, WotaColor.textHi), CircleShape)
                                             )
                                         }
                                     }
@@ -2501,7 +2542,7 @@ fun CameraScreen(
                                                 blurRadius = 3f
                                             )
                                         ),
-                                        color = WotaColor.textMid,
+                                        color = HudAdaptive.bareSubText(markerBright, WotaColor.textMid),
                                         maxLines = 1,
                                         modifier = Modifier.padding(start = 6.dp)
                                     )
@@ -2523,10 +2564,11 @@ fun CameraScreen(
                                         String.format(Locale.US, "%.2f", MarkerLines.MAX_SPREAD)
                                     ),
                                     style = spreadNoteStyle,
-                                    color = WotaColor.textMid,
+                                    color = HudAdaptive.bareSubText(markerBright, WotaColor.textMid),
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                            }
                             }
                         }
                     }
@@ -2544,27 +2586,26 @@ fun CameraScreen(
                             onDismissRequest = { markerColorPop = false },
                             properties = PopupProperties(focusable = true)
                         ) {
-                            // 画布 27：284×196 面板（r20/wotaCard；填充#1a1a1a+白10%边），
-                            // 标题 11sp Bold 白 + 分隔线 + 6 色 24dp 两行三列 + 选中 36dp 白环 + 9sp 标签。
-                            // 外层 FlowRow/宽度上限锚点保留（右 Dock 保留区同源）；内层宽度 268+16=284，
-                            // 窄窗由外层 widthIn(max=markerPopupMaxWidth) 收缩并让 FlowRow 自然折行。
+                            // 2026-12-22：无背景弹窗（去 wotaCard/固定 268×180/分隔线），紧凑 FlowRow；
+                            // 文字/选中环按锚点背景局部明暗，颜色即时跟随。
+                            val markerColorBright = hudBrightForWindowRect(
+                                markerAnchorRect,
+                                com.wotagei.cam.ui.design.LocalHudPreviewRect.current,
+                                LocalHudBright.current
+                            )
                             FlowRow(
                                 Modifier
                                     .widthIn(max = markerPopupMaxWidth)
-                                    .wotaCard()
-                                    .padding(WotaSpace.s),
+                                    .padding(2.dp),
                                 horizontalArrangement = Arrangement.spacedBy(
-                                    WotaSpace.s,
+                                    2.dp,
                                     Alignment.CenterHorizontally
                                 ),
-                                verticalArrangement = Arrangement.spacedBy(WotaSpace.s)
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 Column(
-                                    Modifier
-                                        .width(268.dp)
-                                        .height(180.dp)
-                                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    Modifier.padding(horizontal = 2.dp, vertical = 1.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
                                         text = stringResource(R.string.marker_color_panel_title),
@@ -2573,16 +2614,13 @@ fun CameraScreen(
                                             lineHeight = 15.sp,
                                             fontWeight = FontWeight.Bold
                                         ),
-                                        color = WotaColor.textHi,
+                                        color = HudAdaptive.bareText(markerColorBright, WotaColor.textHi),
                                         maxLines = 1
-                                    )
-                                    HorizontalDivider(
-                                        color = WotaColor.divider.copy(alpha = 0.60f)
                                     )
                                     FlowRow(
                                         Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         MarkerLineColor.ALL.forEach { c ->
                                             val selected = c == markerColor
@@ -2605,7 +2643,7 @@ fun CameraScreen(
                                                         .size(36.dp)
                                                         .then(
                                                             if (selected) Modifier.border(
-                                                                2.dp, WotaColor.textHi, CircleShape
+                                                                2.dp, HudAdaptive.bareText(markerColorBright, WotaColor.textHi), CircleShape
                                                             ) else Modifier
                                                         ),
                                                     contentAlignment = Alignment.Center
@@ -2623,7 +2661,8 @@ fun CameraScreen(
                                                         fontSize = 9.sp,
                                                         lineHeight = 12.sp
                                                     ),
-                                                    color = if (selected) WotaColor.textHi else WotaColor.textMid,
+                                                    color = if (selected) HudAdaptive.bareText(markerColorBright, WotaColor.textHi)
+                                                    else HudAdaptive.bareSubText(markerColorBright, WotaColor.textMid),
                                                     maxLines = 1
                                                 )
                                             }
@@ -5298,21 +5337,37 @@ private class MarkerPopupPosition(
 private fun MarkerClusterButton(
     image: ImageVector,
     description: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    bright: Boolean = false
 ) {
+    // 2026-12-22：站位线控件消费设置页动画风格（按压 motion.press/pressScale，reduced 1.0）
+    val mtn = LocalMotion.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) mtn.pressScale else 1f,
+        animationSpec = mtn.press,
+        label = "markerPress"
+    )
     Box(
         Modifier
             .size(MarkerClusterButtonSize)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.10f))
-            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-            .clickable(onClick = onClick),
+            .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
+            .wotaGlass(
+                tier = WotaGlass.thin,
+                shape = CircleShape,
+                tint = HudAdaptive.fillColor(bright),
+                tintAlpha = HudAdaptive.fillAlpha(bright, 0.14f),
+                borderColor = Color.White,
+                borderAlpha = HudAdaptive.borderAlpha(bright, 0.18f)
+            )
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             image,
             contentDescription = description,
-            tint = Color.White,
+            tint = HudAdaptive.bareText(bright, Color.White),
             modifier = Modifier.size(14.dp)
         )
     }

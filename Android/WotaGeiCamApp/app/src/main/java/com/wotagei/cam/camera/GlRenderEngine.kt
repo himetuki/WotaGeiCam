@@ -124,7 +124,7 @@ class GlRenderEngine : PreviewSink, DisplaySurfaceReceiver, FrostBlurProvider, G
 
         /** 直方图采样拍点：4Hz 足够调曲线参考用，读回成本 16KB/拍 */
         private const val HISTOGRAM_PERIOD_MS = 250L
-private const val SCENE_LUMA_PERIOD_MS = 500L
+private const val SCENE_LUMA_PERIOD_MS = 250L
 
         /** 峰值对焦邻域取样步长（UV 空间，03 文档 §3.6 的 texel≈0.002 档位） */
         private const val PEAKING_TEXEL = 0.002f
@@ -787,7 +787,7 @@ private const val SCENE_LUMA_PERIOD_MS = 500L
             }
             val mean = sum / (64f * 64f * 255f)
             val prev = sceneLuma
-            sceneLuma = if (prev == null) mean else prev * 0.75f + mean * 0.25f
+            sceneLuma = if (prev == null) mean else prev * 0.45f + mean * 0.55f
         }
         if (wantHistogram) {
             val bins = com.wotagei.cam.core.HistogramMath.binRgba(histPixels.array(), 64, 64)
