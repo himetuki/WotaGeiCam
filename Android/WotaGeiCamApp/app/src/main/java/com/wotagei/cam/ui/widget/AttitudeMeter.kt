@@ -185,6 +185,10 @@ fun AttitudeCard(roll: Float, pitch: Float, enabled: Boolean, card: Boolean = tr
     }
 }
 
+/** 俯仰仪图示态中心气泡色：回正标准 → confirm 绿；偏斜 → accent 蓝。 */
+internal fun horizonBubbleColor(level: Boolean): androidx.compose.ui.graphics.Color =
+    if (level) WotaColor.confirm else WotaColor.accent
+
 /** 画布 05 §1.3 图示态：在 64×64 卡内按 50/30/24/10 几何绘制（坐标按画布 1:1）。 */
 @Composable
 private fun HorizonBadge(roll: Float, pitch: Float, level: Boolean) {
@@ -229,7 +233,7 @@ private fun HorizonBadge(roll: Float, pitch: Float, level: Boolean) {
         val dy = (-pitch / PITCH_FULL_SCALE_DEG).coerceIn(-1f, 1f) * 10f * unit
         drawCircle(
             // 回正标准态：中心圆由蓝转绿（用户 2026-12-22 口径）；偏斜时保持 accent 蓝
-            color = if (level) WotaColor.confirm else WotaColor.accent,
+            color = horizonBubbleColor(level),
             radius = 5f * unit,
             center = Offset(c.x + dx, c.y + dy)
         )

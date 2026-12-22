@@ -23,7 +23,7 @@ object HudAdaptive {
         if (bright) Color(0xFF101418) else Color.White
 
     fun fillAlpha(bright: Boolean, darkSceneWhiteAlpha: Float): Float =
-        if (bright) 0.58f else darkSceneWhiteAlpha
+        if (bright) 0.42f else darkSceneWhiteAlpha
 
     /** 描边 alpha：亮场景允许更实的浅描边分隔深底，暗场景维持浅白描边 */
     fun borderAlpha(bright: Boolean, baseAlpha: Float = 0.18f): Float =
