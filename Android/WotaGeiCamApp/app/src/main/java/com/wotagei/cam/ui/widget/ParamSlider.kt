@@ -1,6 +1,11 @@
 package com.wotagei.cam.ui.widget
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -99,16 +104,47 @@ fun TierPicker(
     var continuous by remember(label) { mutableStateOf(false) }
     val showSlider = continuous && continuousDomain != null
     var expanded by remember(label) { mutableStateOf(false) }
+    val rowMotion = LocalMotion.current
+    val rowInteraction = remember(label) { MutableInteractionSource() }
+    val rowPressed by rowInteraction.collectIsPressedAsState()
+    // 画布 96「导航行 Sweep button」：按下白 6% 行底自左向右擦入，› 右移 4vp 回弹；
+    // 只动 graphicsLayer scale/translation，不改展开/选档/数值同帧更新。
+    val sweep = remember { Animatable(0f) }
+    LaunchedEffect(rowPressed) {
+        sweep.animateTo(if (rowPressed) 1f else 0f, rowMotion.float)
+    }
+    val arrowShift by animateFloatAsState(
+        targetValue = if (rowPressed) 1f else 0f,
+        animationSpec = rowMotion.float,
+        label = "tierRowArrow"
+    )
     Column(modifier.fillMaxWidth()) {
         if (collapsedRow) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = WotaHit.min)
-                    .clickable(enabled = enabled) { expanded = !expanded }
-                    .padding(vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Box(Modifier.fillMaxWidth()) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .graphicsLayer {
+                            scaleX = sweep.value.coerceIn(0f, 1f)
+                            transformOrigin = TransformOrigin(0f, 0.5f)
+                        }
+                        .background(
+                            Color.White.copy(alpha = 0.06f),
+                            RoundedCornerShape(WotaShape.chip)
+                        )
+                )
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = WotaHit.min)
+                        .clickable(
+                            interactionSource = rowInteraction,
+                            indication = null,
+                            enabled = enabled
+                        ) { expanded = !expanded }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                 Text(
                     text = label,
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 16.sp),
@@ -135,8 +171,12 @@ fun TierPicker(
                 Text(
                     text = "›",
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 16.sp),
-                    color = WotaColor.textMid
+                    color = WotaColor.textMid,
+                    modifier = Modifier.graphicsLayer {
+                        translationX = arrowShift * 4.dp.toPx()
+                    }
                 )
+                }
             }
         } else {
             ValueHeader(

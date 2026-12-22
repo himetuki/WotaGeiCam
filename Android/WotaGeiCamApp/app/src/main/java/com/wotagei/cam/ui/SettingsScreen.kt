@@ -135,6 +135,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import com.wotagei.cam.ui.anim.LocalMotion
 
 /**
@@ -2226,53 +2227,64 @@ private fun NavRow(
     sub: String? = null,
     onClick: () -> Unit
 ) {
-    // 画布 96/104 导航行：按下整行挤压 0.94 → 弹簧回弹（motion.press；reduced pressScale=1
-    // 时恒不形变），› 右移 4dp 回弹；只动 graphicsLayer transform，不触发布局/颜色动画。
+    // 画布 96「导航行」：按下白 6% 行底由中心向两侧展开（Ink bloom 变体）+ › 右移 4vp 回弹，
+    // 走 motion.float（.32/.65、415、120线性、reduced 0）；只动 graphicsLayer，不改行高/回调。
     val motion = LocalMotion.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val motionEnabled = motion.pressScale < 1f
-    val rowSquash by animateFloatAsState(
-        targetValue = if (pressed && motionEnabled) 0.94f else 1f,
-        animationSpec = motion.press,
-        label = "navRowSquash"
-    )
+    val sweep = remember { Animatable(0f) }
+    LaunchedEffect(pressed) {
+        sweep.animateTo(if (pressed) 1f else 0f, motion.float)
+    }
     val arrowShift by animateFloatAsState(
-        targetValue = if (pressed && motionEnabled) 1f else 0f,
-        animationSpec = motion.press,
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = motion.float,
         label = "navRowArrow"
     )
-    Row(
-        modifier
-            .fillMaxWidth()
-            .graphicsLayer { scaleX = rowSquash; scaleY = rowSquash }
-            .heightIn(min = WotaHit.min)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick
-            )
-            .padding(vertical = WotaSpace.xs),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        RowLabel(text = label, sub = sub, modifier = Modifier.weight(1f))
-        Spacer(Modifier.width(WotaSpace.s))
-        if (value.isNotEmpty()) {
-            Text(
-                text = value,
-                style = MonoStyle.copy(fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Normal),
-                color = valueColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.width(6.dp))
-        }
-        Text(
-            text = "›",
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 16.sp),
-            color = WotaColor.textMid,
-            modifier = Modifier.graphicsLayer { translationX = arrowShift * 4.dp.toPx() }
+    Box(modifier.fillMaxWidth()) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                    scaleX = sweep.value.coerceIn(0f, 1f)
+                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                }
+                .background(
+                    Color.White.copy(alpha = 0.06f),
+                    RoundedCornerShape(WotaShape.chip)
+                )
         )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = WotaHit.min)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick
+                )
+                .padding(vertical = WotaSpace.xs),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            RowLabel(text = label, sub = sub, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(WotaSpace.s))
+            if (value.isNotEmpty()) {
+                Text(
+                    text = value,
+                    style = MonoStyle.copy(fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Normal),
+                    color = valueColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                text = "›",
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 16.sp),
+                color = WotaColor.textMid,
+                modifier = Modifier.graphicsLayer { translationX = arrowShift * 4.dp.toPx() }
+            )
+        }
     }
 }
 
