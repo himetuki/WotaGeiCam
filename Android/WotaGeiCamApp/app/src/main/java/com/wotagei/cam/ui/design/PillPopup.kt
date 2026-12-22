@@ -687,13 +687,7 @@ fun WotaPillPopup(
         if (frameless) {
             // 录制页 2026-12-22：无背景弹窗（完全去掉霜板/GlassSurface，性能损耗最小）；
             // 仅按锚点背景（预览平均亮度或黑边）决定控件深/浅，紧凑 30dp 标题、无收起脚、4dp 间距。
-            val previewRect = LocalHudPreviewRect.current
-            val localBright = hudBrightForPopupRect(
-                placed,
-                popupSize,
-                previewRect,
-                LocalHudBright.current
-            )
+            val localBright = LocalHudBright.current
             CompositionLocalProvider(
                 LocalHudPopupAdaptive provides true,
                 LocalHudBright provides localBright
