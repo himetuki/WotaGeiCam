@@ -658,12 +658,19 @@ fun WotaPillPopup(
     val appearAlpha by animateFloatAsState(if (shown) 1f else 0f, motion.float)
     val appearScale by animateFloatAsState(if (shown) 1f else 0.94f, motion.float)
 
+    // Popup 是独立子组合，CompositionLocal 不自动继承；先捕获再在弹窗内显式提供。
+    val ambientBright = LocalHudBright.current
+    val ambientPreview = LocalHudPreviewRect.current
     Popup(
         alignment = Alignment.TopStart,
         offset = placed,
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true, dismissOnClickOutside = true, dismissOnBackPress = true)
     ) {
+        CompositionLocalProvider(
+            LocalHudBright provides ambientBright,
+            LocalHudPreviewRect provides ambientPreview
+        ) {
         // 内容区自己滚、标题与「收起」钉住：本机分辨率有 16 档，整块不滚的话「收起」被顶出屏幕底
         // （720p 横屏真机截图核对），弹窗也会盖住整屏。
         // 画布 32–71：头/底各 44dp 带（标题行 44、底部按钮 84×28 r14 落 44 带内，命中 44dp），
@@ -687,7 +694,7 @@ fun WotaPillPopup(
         if (frameless) {
             // 录制页 2026-12-22：无背景弹窗（完全去掉霜板/GlassSurface，性能损耗最小）；
             // 仅按锚点背景（预览平均亮度或黑边）决定控件深/浅，紧凑 30dp 标题、无收起脚、4dp 间距。
-            val localBright = LocalHudBright.current
+            val localBright = ambientBright
             CompositionLocalProvider(
                 LocalHudPopupAdaptive provides true,
                 LocalHudBright provides localBright
@@ -878,6 +885,7 @@ fun WotaPillPopup(
                     }
                 }
             }
+        }
         }
         }
     }

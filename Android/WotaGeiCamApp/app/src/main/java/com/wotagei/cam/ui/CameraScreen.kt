@@ -2316,6 +2316,7 @@ fun CameraScreen(
                             fallback = 220.dp
                         )
                     }
+                    val stancePopupBright = hudBrightForWindowRect(stanceAnchorRect, previewContentRect, hudBright)
                     if (stanceControlsOpen) {
                         Popup(
                             popupPositionProvider = MarkerPopupPosition(
@@ -2331,7 +2332,7 @@ fun CameraScreen(
                             // Y55：外层按实测可用宽收缩（min 由内容侧 264dp 兜住，incoming max 更小时自动降）；
                             // 不加 min/max 常量，宽度仍由内容决定，只是不再越过右 Dock 槽左缘。
                             CompositionLocalProvider(
-                                LocalHudBright provides hudBrightForWindowRect(stanceAnchorRect, com.wotagei.cam.ui.design.LocalHudPreviewRect.current, LocalHudBright.current),
+                                LocalHudBright provides stancePopupBright,
                                 LocalHudPopupAdaptive provides true
                             ) {
                             stance.ControlsPopup(
@@ -2341,6 +2342,7 @@ fun CameraScreen(
                             }
                         }
                     }
+                    val markerControlsPopupBright = hudBrightForWindowRect(markerAnchorRect, previewContentRect, hudBright)
                     if (markerControlsOpen) {
                         // 浮层控件（用户点名「无弹窗式控件」「完全透明背景」）：+/线数/- 一行 +
                         // 间距滑杆一行，均水平；**无卡片背景**——控件直接浮在预览上（半透明白圆钮 +
@@ -2365,11 +2367,7 @@ fun CameraScreen(
                                 Log.i(TAG_UI, "marker 控件层 compose")
                                 onDispose { Log.i(TAG_UI, "marker 控件层 dispose") }
                             }
-                            val markerBright = hudBrightForWindowRect(
-                                markerAnchorRect,
-                                com.wotagei.cam.ui.design.LocalHudPreviewRect.current,
-                                LocalHudBright.current
-                            )
+                            val markerBright = markerControlsPopupBright
                             val markerMtn = LocalMotion.current
                             val markerAppear = remember { Animatable(0f) }
                             LaunchedEffect(Unit) { markerAppear.animateTo(1f, markerMtn.float) }
@@ -2572,6 +2570,7 @@ fun CameraScreen(
                             }
                         }
                     }
+                    val markerColorPopupBright = hudBrightForWindowRect(markerAnchorRect, previewContentRect, hudBright)
                     if (markerColorPop) {
                         // 选色弹窗（圆钮长按）：只选色——线数/间距按用户口径留在透明浮层里，
                         // 不入此窗。落点与控件层同一套（[MarkerPopupPosition]）：贴圆钮右下、
@@ -2588,11 +2587,7 @@ fun CameraScreen(
                         ) {
                             // 2026-12-22：无背景弹窗（去 wotaCard/固定 268×180/分隔线），紧凑 FlowRow；
                             // 文字/选中环按锚点背景局部明暗，颜色即时跟随。
-                            val markerColorBright = hudBrightForWindowRect(
-                                markerAnchorRect,
-                                com.wotagei.cam.ui.design.LocalHudPreviewRect.current,
-                                LocalHudBright.current
-                            )
+                            val markerColorBright = markerColorPopupBright
                             FlowRow(
                                 Modifier
                                     .widthIn(max = markerPopupMaxWidth)
