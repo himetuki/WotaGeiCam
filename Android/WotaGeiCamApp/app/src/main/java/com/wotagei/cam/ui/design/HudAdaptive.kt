@@ -4,7 +4,9 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
 
 /**
  * 录制页 HUD 场景明暗自适应（2026-12-22 用户要求）：
@@ -28,6 +30,20 @@ fun hudBrightForWindowRect(rect: Rect?, preview: Rect?, globalBright: Boolean): 
     val cy = rect.center.y
     if (!globalBright) return false
     if (preview == null) return true
+    return preview.contains(Offset(cx, cy))
+}
+
+/** 弹窗实际落点（placed + 已量尺寸）中心是否在取景预览内；决定无背景弹窗控件的深/浅。 */
+fun hudBrightForPopupRect(
+    placed: IntOffset,
+    size: IntSize,
+    preview: Rect?,
+    globalBright: Boolean
+): Boolean {
+    if (!globalBright) return false
+    if (preview == null) return true
+    val cx = placed.x + size.width / 2f
+    val cy = placed.y + size.height / 2f
     return preview.contains(Offset(cx, cy))
 }
 
