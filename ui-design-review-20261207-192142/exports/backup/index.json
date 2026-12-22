@@ -1,7 +1,7 @@
 {
  "generated": "2026-12-08",
- "count": 85,
- "with_svg": 80,
+ "count": 108,
+ "with_svg": 104,
  "items": [
   {
    "order": 1,
@@ -17,7 +17,7 @@
    "order": 2,
    "name": "02-内置播放器",
    "png": "canvases/02-内置播放器.png",
-   "svg": null,
+   "svg": "backup-svg/02-内置播放器.svg",
    "size": [
     3200,
     1800
@@ -30,7 +30,7 @@
    "svg": "backup-svg/03-设置页.svg",
    "size": [
     3200,
-    2956
+    2944
    ]
   },
   {
@@ -40,8 +40,11 @@
    "svg": "backup-svg/04-规范-Tokens.svg",
    "size": [
     3200,
-    1704
-   ]
+    1784
+   ],
+   "canvasName": "规范 · HarmonyOS Tokens",
+   "version": "v2.3",
+   "updated": "2026-12-21"
   },
   {
    "order": 5,
@@ -110,17 +113,20 @@
    "svg": "backup-svg/11-三端适配.svg",
    "size": [
     3200,
-    2240
-   ]
+    2320
+   ],
+   "canvasName": "三端适配 · Cross-platform",
+   "version": "v2.3",
+   "updated": "2026-12-21"
   },
   {
    "order": 12,
-   "name": "12-Dock紧凑化对比",
-   "png": "canvases/12-Dock紧凑化对比.png",
-   "svg": "backup-svg/12-Dock紧凑化对比.svg",
+   "name": "12-参考线参数",
+   "png": "canvases/12-参考线参数.png",
+   "svg": "backup-svg/12-参考线参数.svg",
    "size": [
-    2480,
-    1080
+    2320,
+    1120
    ]
   },
   {
@@ -130,8 +136,11 @@
    "svg": null,
    "size": [
     3000,
-    1440
-   ]
+    1520
+   ],
+   "canvasName": "规范 · 提示与站位提示",
+   "version": "v2.3",
+   "updated": "2026-12-21"
   },
   {
    "order": 14,
@@ -140,8 +149,11 @@
    "svg": "backup-svg/14-提示态6种.svg",
    "size": [
     3000,
-    1520
-   ]
+    1600
+   ],
+   "canvasName": "提示态 · 录制页 6 种",
+   "version": "v2.3",
+   "updated": "2026-12-21"
   },
   {
    "order": 15,
@@ -810,8 +822,11 @@
    "svg": "backup-svg/81-异常态-规范与播放器.svg",
    "size": [
     3000,
-    2020
-   ]
+    2100
+   ],
+   "canvasName": "异常态 · 规范与播放器",
+   "version": "v2.3",
+   "updated": "2026-12-21"
   },
   {
    "order": 82,
@@ -852,6 +867,292 @@
     2400,
     1120
    ]
+  },
+  {
+   "order": 86,
+   "name": "86-HO-光晕-状态3-纹理夹取",
+   "png": "canvases/86-HO-光晕-状态3-纹理夹取.png",
+   "svg": "backup-svg/86-HO-光晕-状态3-纹理夹取.svg",
+   "size": [
+    760,
+    400
+   ]
+  },
+  {
+   "order": 87,
+   "name": "87-工具胶囊-三种主题",
+   "png": "canvases/87-工具胶囊-三种主题.png",
+   "svg": "backup-svg/87-工具胶囊-三种主题.svg",
+   "size": [
+    2400,
+    940
+   ]
+  },
+  {
+   "order": 88,
+   "name": "88-内置播放器-折叠Dock规范",
+   "png": "canvases/88-内置播放器-折叠Dock规范.png",
+   "svg": "backup-svg/88-内置播放器-折叠Dock规范.svg",
+   "size": [
+    2400,
+    1020
+   ],
+   "canvasName": "内置播放器 · 折叠 Dock 设计规范",
+   "version": "v2.3",
+   "updated": "2026-12-21"
+  },
+  {
+   "order": 89,
+   "name": "89-内置播放器-折叠Dock动效帧",
+   "png": "canvases/89-内置播放器-折叠Dock动效帧.png",
+   "svg": "backup-svg/89-内置播放器-折叠Dock动效帧.svg",
+   "size": [
+    2560,
+    760
+   ],
+   "canvasName": "内置播放器 · 折叠 Dock 动效帧",
+   "version": "v2.3",
+   "updated": "2026-12-21"
+  },
+  {
+   "order": 90,
+   "name": "90-水平俯仰仪-数值版",
+   "png": "canvases/90-水平俯仰仪-数值版.png",
+   "svg": "backup-svg/90-水平俯仰仪-数值版.svg",
+   "size": [
+    202,
+    246
+   ]
+  },
+  {
+   "order": 91,
+   "name": "91-设置页-拖拽控件",
+   "png": "canvases/91-设置页-拖拽控件.png",
+   "svg": "backup-svg/91-设置页-拖拽控件.svg",
+   "size": [
+    2400,
+    1800
+   ]
+  },
+  {
+   "order": 92,
+   "name": "92-设置页-拖拽控件设计规范",
+   "png": "canvases/92-设置页-拖拽控件设计规范.png",
+   "svg": "backup-svg/92-设置页-拖拽控件设计规范.svg",
+   "size": [
+    2400,
+    1720
+   ],
+   "canvasName": "设置页 · 拖拽控件设计规范",
+   "version": "v2.3",
+   "updated": "2026-12-21"
+  },
+  {
+   "order": 93,
+   "name": "93-视觉规范-统一口径",
+   "png": "canvases/93-视觉规范-统一口径.png",
+   "svg": "backup-svg/93-视觉规范-统一口径.svg",
+   "size": [
+    2400,
+    1520
+   ],
+   "canvasName": "视觉规范 · 统一口径",
+   "version": "v2.3",
+   "updated": "2026-12-21"
+  },
+  {
+   "order": 94,
+   "name": "94-HO-站位提示-状态2",
+   "png": "canvases/94-HO-站位提示-状态2.png",
+   "svg": "backup-svg/94-HO-站位提示-状态2.svg",
+   "size": [
+    720,
+    284
+   ]
+  },
+  {
+   "order": 95,
+   "name": "95-设置页-动画风格三选项-交互触发帧",
+   "png": "canvases/95-设置页-动画风格三选项-交互触发帧.png",
+   "svg": "backup-svg/95-设置页-动画风格三选项-交互触发帧.svg",
+   "size": [
+    2560,
+    1120
+   ],
+   "canvasName": "设置页 · 动画风格三选项 · 交互触发帧",
+   "version": "v2.3",
+   "updated": "2026-12-21"
+  },
+  {
+   "order": 96,
+   "name": "96-设置页-全画布控件交互动效规范",
+   "png": "canvases/96-设置页-全画布控件交互动效规范.png",
+   "svg": "backup-svg/96-设置页-全画布控件交互动效规范.svg",
+   "size": [
+    2800,
+    2060
+   ],
+   "canvasName": "设置页 · 全画布控件交互动效规范",
+   "version": "v2.3",
+   "updated": "2026-12-21"
+  },
+  {
+   "order": 97,
+   "name": "97-设置页-动画画布",
+   "png": "canvases/97-设置页-动画画布.png",
+   "svg": "backup-svg/97-设置页-动画画布.svg",
+   "size": [
+    2560,
+    2360
+   ],
+   "canvasName": "设置页 · 动画画布（带动画的 canvas 展示）",
+   "version": "v2.3",
+   "updated": "2026-12-21"
+  },
+  {
+   "order": 98,
+   "name": "98-设置页-三模式动效对照清单",
+   "png": "canvases/98-设置页-三模式动效对照清单.png",
+   "svg": "backup-svg/98-设置页-三模式动效对照清单.svg",
+   "size": [
+    2560,
+    1800
+   ],
+   "canvasName": "设置页 · 三模式动效对照清单",
+   "version": "v2.3",
+   "updated": "2026-12-21"
+  },
+  {
+   "order": 99,
+   "name": "99-整应用-动画风格三模式规范",
+   "png": "canvases/99-整应用-动画风格三模式规范.png",
+   "svg": "backup-svg/99-整应用-动画风格三模式规范.svg",
+   "size": [
+    2560,
+    2360
+   ],
+   "canvasName": "整应用 · 动画风格三模式规范",
+   "version": "v2.3",
+   "updated": "2026-12-21"
+  },
+  {
+   "order": 100,
+   "name": "100-动效-三档Token唯一真源",
+   "png": "canvases/100-动效-三档Token唯一真源.png",
+   "svg": "backup-svg/100-动效-三档Token唯一真源.svg",
+   "size": [
+    2560,
+    2080
+   ],
+   "canvasName": "动效 · 三档 Token 唯一真源",
+   "version": "v2.3",
+   "updated": "2026-12-21"
+  },
+  {
+   "order": 101,
+   "name": "101-动效-平台语义映射总表",
+   "png": "canvases/101-动效-平台语义映射总表.png",
+   "svg": "backup-svg/101-动效-平台语义映射总表.svg",
+   "size": [
+    2560,
+    1440
+   ],
+   "canvasName": "动效 · 平台语义映射总表",
+   "version": "v2.3",
+   "updated": "2026-12-21"
+  },
+  {
+   "order": 102,
+   "name": "102-动效-整应用控件三档表-档位形态差异",
+   "png": "canvases/102-动效-整应用控件三档表-档位形态差异.png",
+   "svg": "backup-svg/102-动效-整应用控件三档表-档位形态差异.svg",
+   "size": [
+    2560,
+    1600
+   ],
+   "canvasName": "动效 · 整应用控件三档表 + 档位形态差异",
+   "version": "v2.3",
+   "updated": "2026-12-21"
+  },
+  {
+   "order": 103,
+   "name": "103-开关-液态手势开关与档位形态差异",
+   "png": "canvases/103-开关-液态手势开关与档位形态差异.png",
+   "svg": "backup-svg/103-开关-液态手势开关与档位形态差异.svg",
+   "size": [
+    2560,
+    1600
+   ],
+   "canvasName": "开关 · 液态手势开关（LIQUID）与档位形态差异",
+   "version": "v2.3",
+   "updated": "2026-12-21"
+  },
+  {
+   "order": 104,
+   "name": "104-动效-三档静态对照板",
+   "png": "canvases/104-动效-三档静态对照板.png",
+   "svg": "backup-svg/104-动效-三档静态对照板.svg",
+   "size": [
+    2560,
+    2000
+   ],
+   "canvasName": "动效 · 三档静态对照板",
+   "version": "v2.3",
+   "updated": "2026-12-21"
+  },
+  {
+   "order": 105,
+   "name": "105-控件状态矩阵-可及性与适配标注",
+   "png": "canvases/105-控件状态矩阵-可及性与适配标注.png",
+   "svg": "backup-svg/105-控件状态矩阵-可及性与适配标注.svg",
+   "size": [
+    2560,
+    1660
+   ],
+   "canvasName": "控件状态矩阵 + 可及性 / 适配标注",
+   "version": "v2.3",
+   "updated": "2026-12-21"
+  },
+  {
+   "order": 106,
+   "name": "106-动效-打断-循环-验收基准-降级",
+   "png": "canvases/106-动效-打断-循环-验收基准-降级.png",
+   "svg": "backup-svg/106-动效-打断-循环-验收基准-降级.svg",
+   "size": [
+    2560,
+    1660
+   ],
+   "canvasName": "动效 · 打断 / 循环 / 验收基准 / 降级",
+   "version": "v2.3",
+   "updated": "2026-12-21"
+  },
+  {
+   "order": 107,
+   "name": "107-画布总览-分区导航",
+   "png": "canvases/107-画布总览-分区导航.png",
+   "svg": "backup-svg/107-画布总览-分区导航.svg",
+   "size": [
+    2560,
+    1400
+   ],
+   "canvasName": "画布总览 · 分区导航",
+   "version": "v2.3",
+   "updated": "2026-12-21"
+  },
+  {
+   "order": 108,
+   "name": "108-规范索引-评审记录-交付检查",
+   "png": "canvases/108-规范索引-评审记录-交付检查.png",
+   "svg": "backup-svg/108-规范索引-评审记录-交付检查.svg",
+   "size": [
+    2560,
+    2540
+   ],
+   "canvasName": "规范索引 · 评审记录 · 交付检查",
+   "version": "v2.3",
+   "updated": "2026-12-21"
   }
- ]
+ ],
+ "version": "v2.3",
+ "updatedAt": "2026-12-21"
 }
