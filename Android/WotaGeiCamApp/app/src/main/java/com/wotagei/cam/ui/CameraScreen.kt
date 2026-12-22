@@ -2149,7 +2149,27 @@ fun CameraScreen(
                     scaleY = s
                 }
         ) {
-            previewStage(Modifier.fillMaxSize())
+            var previewStageBounds by remember { mutableStateOf(Rect.Zero) }
+            val previewContentRect = remember(previewStageBounds, size.width, size.height) {
+                val b = previewStageBounds
+                if (b.width <= 0f || b.height <= 0f || size.width <= 0 || size.height <= 0) {
+                    null
+                } else {
+                    val ar = size.width.toFloat() / size.height.toFloat()
+                    val bw = b.width
+                    val bh = b.height
+                    if (bw / bh > ar) {
+                        val w = bh * ar
+                        Rect(b.left + (bw - w) / 2f, b.top, b.left + (bw + w) / 2f, b.bottom)
+                    } else {
+                        val h = bw / ar
+                        Rect(b.left, b.top + (bh - h) / 2f, b.right, b.top + (bh + h) / 2f)
+                    }
+                }
+            }
+            previewStage(
+                Modifier.fillMaxSize().onGloballyPositioned { previewStageBounds = it.boundsInWindow() }
+            )
             // 参考线/站位线是**预览层的 Compose 叠加**：开霜时 HUD 卡片会让出实底（霜板在 GL 层，
             // 比叠加层更下），线就会看起来压在控件上（2026-10-28 用户报障，真机截图取证）。
             // 叠加层在画 ⇒ 通知 HUD 卡片改回近乎不透明实底，把线挡在控件之下（设计侧判据见
@@ -2157,7 +2177,8 @@ fun CameraScreen(
             CompositionLocalProvider(
                 LocalPreviewCoords provides previewCoords,
                 LocalPreviewOverlaysOn provides (refLines != 0 || markerCount > 0),
-                com.wotagei.cam.ui.design.LocalHudBright provides hudBright
+                com.wotagei.cam.ui.design.LocalHudBright provides hudBright,
+                com.wotagei.cam.ui.design.LocalHudPreviewRect provides previewContentRect
             ) {
                 Box(
                     Modifier

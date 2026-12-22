@@ -372,10 +372,17 @@ fun HudReadoutText(
             }
         }
         Spacer(Modifier.height(spec.labelToValueGap))
+        // 显式 textHi/textMid 也随亮背景转深；accnet/warn 等语义色保留原意
+        val effValueColor = when (valueColor) {
+            null -> HudAdaptive.bareText(bright, spec.valueColor)
+            WotaColor.textHi, WotaColor.textMid, HudP1Colors.textMid ->
+                HudAdaptive.bareText(bright, valueColor)
+            else -> valueColor
+        }
         Text(
             text = value,
             style = resolvedValueStyle,
-            color = valueColor ?: HudAdaptive.bareText(bright, spec.valueColor),
+            color = effValueColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

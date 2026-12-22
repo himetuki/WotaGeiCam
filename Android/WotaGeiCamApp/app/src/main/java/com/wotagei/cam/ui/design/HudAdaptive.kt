@@ -1,6 +1,7 @@
 package com.wotagei.cam.ui.design
 
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 
 /**
@@ -12,6 +13,9 @@ import androidx.compose.ui.graphics.Color
  * 控件前景图形保持白色，保证在白透与深透两种底上都可读；裸文字读数在亮背景转深色。
  */
 val LocalHudBright = compositionLocalOf { false }
+
+/** 取景内容在窗口中的 FIT 矩形（null=未知）；用于判定控件是否真的压在画面上或落在黑边上。 */
+val LocalHudPreviewRect = compositionLocalOf<Rect?> { null }
 
 object HudAdaptive {
     /** 控件玻璃底色：暗场景白、亮场景深色 */

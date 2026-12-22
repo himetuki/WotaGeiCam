@@ -90,6 +90,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -138,6 +139,8 @@ import com.wotagei.cam.ui.design.HudDockSlotSpec
 import com.wotagei.cam.ui.design.HudFrostCard
 import com.wotagei.cam.ui.design.HudAdaptive
 import com.wotagei.cam.ui.design.LocalHudBright
+import com.wotagei.cam.ui.design.LocalHudPreviewRect
+import androidx.compose.ui.geometry.Rect
 import com.wotagei.cam.ui.design.WotaGlass
 import com.wotagei.cam.ui.design.wotaGlass
 import com.wotagei.cam.ui.design.HudInkLevel
@@ -1705,11 +1708,19 @@ fun HudDockZone(
     val overlaysOn = LocalPreviewOverlaysOn.current
     // 画布 05 工具轨按节距排：按实际带高与条目数动态选 Standard(63)/Compact(50)/Mini(43)。
     val railSpec = railSpecFor(bandHeightDp, items.size)
+    // 每个控件按自身背景：控件落在取景内容 FIT 矩形外（黑边）时保持暗场景白透，不随亮画面变深。
+    val globalBright = LocalHudBright.current
+    val previewRect = LocalHudPreviewRect.current
+    var zoneBounds by remember { mutableStateOf(Rect.Zero) }
+    val zoneBright = if (zoneBounds.width > 0f && zoneBounds.height > 0f && previewRect != null) {
+        globalBright && previewRect.contains(zoneBounds.center)
+    } else globalBright
     CompositionLocalProvider(
+        LocalHudBright provides zoneBright,
         LocalHudRailSpec provides railSpec,
         LocalHudFrostParent provides hudFrostInherit
     ) {
-        Box(modifier) {
+        Box(modifier.onGloballyPositioned { zoneBounds = it.boundsInWindow() }) {
             // 竖 Dock 旧底板已按画布 05 取消（轨道圆钮各自实底、不走霜）。这里保留 0 尺寸的霜注册/
             // 让位节点，维持既有 Frost 守卫扫描的锚点文本与“叠加层在画时照常注册 + hudScrim 兜底”口径；
             // 0 尺寸矩形不会在 GL 画出可见底板，也不改滑出/滑回语义。
