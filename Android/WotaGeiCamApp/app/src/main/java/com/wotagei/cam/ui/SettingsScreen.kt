@@ -52,11 +52,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.pointerInput
-import kotlinx.coroutines.coroutineScope
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -141,6 +136,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.pointer.pointerInput
 import com.wotagei.cam.ui.anim.LocalMotion
 
 /**
@@ -706,16 +702,17 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // 画布 96「顶栏返回磁吸」：按下向指针方向牵引 ≤4vp（offset .42/.80），抬手回弹；
-                // 外层只观察指针不消费事件，内层 IconButton/onBack/48dp 热区原样。
-                MagneticPress {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = stringResource(R.string.set_back),
-                            tint = WotaColor.textHi,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
+                // 观察/位移直接挂在 IconButton 同一 modifier 链上，event Initial pass 只读不消费。
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.magneticPress(LocalMotion.current)
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = stringResource(R.string.set_back),
+                        tint = WotaColor.textHi,
+                        modifier = Modifier.size(26.dp)
+                    )
                 }
                 // 画布 96「标题上浮」：int 入 8vp/4vp 淡入上浮（motion.float；PLAIN/reduced 静态）。
                 val riseMotion = LocalMotion.current
@@ -2040,59 +2037,48 @@ private fun TextScalePicker(label: String, scale: Float, onPick: (Int) -> Unit) 
  * 只 `graphicsLayer translation`；指针观察不消费事件，原点击/hit 不变；reduced 不位移。
  */
 @Composable
-private fun MagneticPress(content: @Composable () -> Unit) {
-    val motion = LocalMotion.current
+private fun Modifier.magneticPress(motion: com.wotagei.cam.ui.anim.MotionSpec): Modifier {
     val dx = remember { Animatable(0f) }
     val dy = remember { Animatable(0f) }
-    // 动画协程挂在 composition scope，不在 pointerInput 内写状态（写状态会触发重组并重启
-    // pointerInput 块，打断长按观察和子点击）；指针循环只读事件、不消费，确保 IconButton 原点击不变。
     val scope = rememberCoroutineScope()
-    val observer = if (motion.magneticEnabled) {
-        Modifier.pointerInput(motion) {
-            // Initial pass：父节点先于子 IconButton 收到 DOWN/UP，只观察不消费（子点击原样）。
-            awaitPointerEventScope {
-                var jx: kotlinx.coroutines.Job? = null
-                var jy: kotlinx.coroutines.Job? = null
-                while (true) {
-                    val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                    if (jx == null) {
-                        val downChange = ev.changes.firstOrNull { it.pressed && !it.previousPressed }
-                        if (downChange != null) {
-                            val cx = size.width / 2f
-                            val cy = size.height / 2f
-                            val vx = downChange.position.x - cx
-                            val vy = downChange.position.y - cy
-                            val dist = kotlin.math.sqrt(vx * vx + vy * vy)
-                            val maxPx = 4.dp.toPx()
-                            val k = if (dist > 0.001f) minOf(1f, maxPx / dist) else 0f
-                            jx = scope.launch { dx.animateTo(vx * k, motion.magnetic) }
-                            jy = scope.launch { dy.animateTo(vy * k, motion.magnetic) }
-                        }
+    if (!motion.magneticEnabled) return this
+    val observer = Modifier.pointerInput(motion) {
+        awaitPointerEventScope {
+            var jx: kotlinx.coroutines.Job? = null
+            var jy: kotlinx.coroutines.Job? = null
+            while (true) {
+                val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                if (jx == null) {
+                    val downChange = ev.changes.firstOrNull { it.pressed && !it.previousPressed }
+                    if (downChange != null) {
+                        val cx = size.width / 2f
+                        val cy = size.height / 2f
+                        val vx = downChange.position.x - cx
+                        val vy = downChange.position.y - cy
+                        val dist = kotlin.math.sqrt(vx * vx + vy * vy)
+                        val maxPx = 4.dp.toPx()
+                        val k = if (dist > 0.001f) minOf(1f, maxPx / dist) else 0f
+                        jx = scope.launch { dx.animateTo(vx * k, motion.magnetic) }
+                        jy = scope.launch { dy.animateTo(vy * k, motion.magnetic) }
                     }
-                    if (jx != null && ev.changes.none { it.pressed }) {
-                        jx?.cancel()
-                        jy?.cancel()
-                        jx = null
-                        jy = null
-                        scope.launch { dx.animateTo(0f, motion.magnetic) }
-                        scope.launch { dy.animateTo(0f, motion.magnetic) }
-                    }
+                }
+                if (jx != null && ev.changes.none { it.pressed }) {
+                    jx?.cancel()
+                    jy?.cancel()
+                    jx = null
+                    jy = null
+                    scope.launch { dx.animateTo(0f, motion.magnetic) }
+                    scope.launch { dy.animateTo(0f, motion.magnetic) }
                 }
             }
         }
-    } else {
-        Modifier
     }
-    Box(
-        Modifier
-            .then(observer)
-            .graphicsLayer {
-                translationX = dx.value
-                translationY = dy.value
-            }
-    ) {
-        content()
-    }
+    return this
+        .then(observer)
+        .graphicsLayer {
+            translationX = dx.value
+            translationY = dy.value
+        }
 }
 
 @Composable
