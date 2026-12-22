@@ -2049,24 +2049,35 @@ private fun MagneticPress(content: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
     val observer = if (motion.magneticEnabled) {
         Modifier.pointerInput(motion) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-                val vx = down.position.x - cx
-                val vy = down.position.y - cy
-                val dist = kotlin.math.sqrt(vx * vx + vy * vy)
-                val maxPx = 4.dp.toPx()
-                val k = if (dist > 0.001f) minOf(1f, maxPx / dist) else 0f
-                val jx = scope.launch { dx.animateTo(vx * k, motion.magnetic) }
-                val jy = scope.launch { dy.animateTo(vy * k, motion.magnetic) }
-                do {
-                    val ev = awaitPointerEvent()
-                } while (ev.changes.any { it.pressed })
-                jx.cancel()
-                jy.cancel()
-                scope.launch { dx.animateTo(0f, motion.magnetic) }
-                scope.launch { dy.animateTo(0f, motion.magnetic) }
+            // Initial pass：父节点先于子 IconButton 收到 DOWN/UP，只观察不消费（子点击原样）。
+            awaitPointerEventScope {
+                var jx: kotlinx.coroutines.Job? = null
+                var jy: kotlinx.coroutines.Job? = null
+                while (true) {
+                    val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    if (jx == null) {
+                        val downChange = ev.changes.firstOrNull { it.pressed && !it.previousPressed }
+                        if (downChange != null) {
+                            val cx = size.width / 2f
+                            val cy = size.height / 2f
+                            val vx = downChange.position.x - cx
+                            val vy = downChange.position.y - cy
+                            val dist = kotlin.math.sqrt(vx * vx + vy * vy)
+                            val maxPx = 4.dp.toPx()
+                            val k = if (dist > 0.001f) minOf(1f, maxPx / dist) else 0f
+                            jx = scope.launch { dx.animateTo(vx * k, motion.magnetic) }
+                            jy = scope.launch { dy.animateTo(vy * k, motion.magnetic) }
+                        }
+                    }
+                    if (jx != null && ev.changes.none { it.pressed }) {
+                        jx?.cancel()
+                        jy?.cancel()
+                        jx = null
+                        jy = null
+                        scope.launch { dx.animateTo(0f, motion.magnetic) }
+                        scope.launch { dy.animateTo(0f, motion.magnetic) }
+                    }
+                }
             }
         }
     } else {
