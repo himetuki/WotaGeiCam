@@ -319,7 +319,9 @@ class DisplayScaleWiringGuardTest {
         for (token in listOf(
             "cam_display_scale_readout",
             "pillAnchors[PillKey.SIZE]",
-            "if (renderMode == RenderMode.GPU && !splitOn)",
+            // 48 轮增补：曲线浮层打开时隐藏预览/实测读数（避免亮红字压曲线面板顶边），
+            // 仅 GPU 与非分屏门不变；新增唯一合法排除 sheet != Sheet.CURVE。
+            "if (renderMode == RenderMode.GPU && !splitOn && sheet != Sheet.CURVE)",
             "DisplayScaleReadout(displayScale, sizeAnchor)"
         )) {
             if (!flat.contains(token)) bad.add("读数接线缺：$token")
@@ -344,7 +346,12 @@ class DisplayScaleWiringGuardTest {
         // 突变 3：去掉仅 GPU 门（DIRECT 也显示）
         assertTrue(
             "去掉 GPU 门的突变必须报红",
-            readoutIssues(screen.replace("if (renderMode == RenderMode.GPU && !splitOn)", "if (true)")).isNotEmpty()
+            readoutIssues(
+                screen.replace(
+                    "if (renderMode == RenderMode.GPU && !splitOn && sheet != Sheet.CURVE)",
+                    "if (true)"
+                )
+            ).isNotEmpty()
         )
     }
 
