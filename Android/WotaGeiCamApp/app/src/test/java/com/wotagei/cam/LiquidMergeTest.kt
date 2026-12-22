@@ -157,10 +157,10 @@ class LiquidMergeTest {
             assertFalse("$mode 进度 0 不画（未录制态一条路径都不建）", waistVisibleFor(plan, 0f))
             assertEquals(0f, linkAlphaFor(plan, 0f), 0.001f)
             assertFalse("$mode 淡出走完之后再画就是浪费", waistVisibleFor(plan, 1f))
-            // 预算只有一个真源：令牌 WotaMotion.COMMIT_MS（用户定「FLUENT 档 415ms 完成」）。
-            // 本字段运行时无消费方，它钉的是"散写 415 冒出来"这类回归（S4-2 已如实标注）
+            // 预算只有一个真源：令牌 WotaMotion.COMMIT_MS（用户定「FLUENT 档 0.75 秒完成」）。
+            // 本字段运行时无消费方，它钉的是"散写 750 冒出来"这类回归（S4-2 已如实标注）
             assertEquals("$mode 的预算必须等于令牌时长", WotaMotion.COMMIT_MS, plan.durationMs)
-            assertTrue("$mode 的预算必须在用户定的 415ms 之内", plan.durationMs <= 415)
+            assertTrue("$mode 的预算必须在用户定的 0.75 秒之内", plan.durationMs <= 750)
         }
     }
 
@@ -859,12 +859,11 @@ class LiquidMergeTest {
     }
 
     /**
-     * 颈可见的**行程换算成毫秒**（FLUENT 预算 = `WotaMotion.COMMIT_MS`；运行时缓动为 WotaEasing）。
-     * 本用例沿用历史 LinearOutSlowInEasing 采样把 t 换算成 p，只作预算窗口长度守卫，不改采样口径。
+     * 颈可见的**行程换算成毫秒**（FLUENT = `tween(WotaMotion.COMMIT_MS, LinearOutSlowInEasing)`）。
      * 判据：这一窗口的时长。太短就等于没有，跟阈值交叉在 p 的哪一档无关。
      *
-     * 用库里的缓动函数把 p 反对回去（不是自己抄一条曲线）；ms 按令牌 WotaMotion.COMMIT_MS 折算，
-     * 所以这条钉住「窗口随令牌预算缩放」：把令牌调小，窗口跟着缩就红。
+     * 用库里的缓动函数把 p 反对回去（不是自己抄一条曲线），所以这条同时钉住
+     * 「时长只从令牌取」那一条：红法——把 `MotionSpec.float` 的时长换小，窗口跟着缩就红。
      */
     @Test
     fun neckVisibleWindowIsLongEnoughToSee() {
@@ -884,10 +883,7 @@ class LiquidMergeTest {
             }
         }
         val ms = visible * WotaMotion.COMMIT_MS / steps
-        // 设计 v2.3 把 FLUENT 预算从 750ms 加快到 415ms：按本用例采样口径，同一进度窗口（约 58%）
-        // 从 ~437ms 缩到 ~242ms；门槛按预算等比从 350ms 重标定为 200ms（350/750≈46.7%→200/415≈48.2%），
-        // 预算再被调小仍会红。运行时已改 WotaEasing（真实窗口更短），本用例只按既有采样口径守住长度。
-        assertTrue("颈可见窗口只有 $ms ms（${firstT}~${lastT} 段），低于 200ms 门槛（FLUENT 预算约 48%）", ms >= 200)
+        assertTrue("颈可见窗口只有 $ms ms（${firstT}~${lastT} 段），低于 350ms 就肉眼不可用", ms >= 350)
         assertTrue("窗口要覆盖动画后半段（firstT=$firstT）", firstT in 0.20f..0.45f)
     }
 

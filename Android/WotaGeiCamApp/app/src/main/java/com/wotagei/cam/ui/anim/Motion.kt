@@ -99,7 +99,7 @@ internal object LiquidSpring {
  * （具名例外只有下面「#81 口径的具名例外」那节登记过的，不许再顺手加）。
  *
  * [timeScale] 是**取证用的时长倍率**（#73 第 1 件的第二个入口，写入方只有 [MergeDebugHook]）：
- * 1f 时下面每一项都与接钩子之前逐字相等，×20 时 FLUENT 的 `WotaMotion.COMMIT_MS` 415ms 变 8.3s，
+ * 1f 时下面每一项都与接钩子之前逐字相等，×20 时 FLUENT 的 `WotaMotion.COMMIT_MS` 750ms 变 15s，
  * 慢到这台没有 `screenrecord`、单张 screencap 要 464–541ms 的机器能连拍覆盖整个动画窗口。
  * 时长的**真源仍然是令牌**：这里只乘一个倍率，不新造任何时长数字；倍率本身只在 `debugHook`
  * 变体可能不是 1f（见 [com.wotagei.cam.BuildConfig.MERGE_HOOK] 与 [mergeHookArgsOf]）。
@@ -149,7 +149,7 @@ class MotionSpec(val mode: MotionMode, private val timeScale: Float, private val
     /** 像素位移（抽屉/面板滑入滑出）；离散类型给零阈值保证动画收尾 */
     val offset: FiniteAnimationSpec<IntOffset> = when (mode) {
         MotionMode.PLAIN -> tween(scaled(PLAIN_MS), easing = LinearEasing)
-        MotionMode.FLUENT -> tween(scaled(COMMIT_MS), easing = fluentEasing)
+        MotionMode.FLUENT -> tween(scaled(ENTER_MS), easing = fluentEasing)
         MotionMode.LIQUID -> if (reduced) {
             tween(0, easing = LinearEasing)
         } else {
@@ -165,7 +165,7 @@ class MotionSpec(val mode: MotionMode, private val timeScale: Float, private val
 
     // ---- #81 第 5/6 条的三档词汇表（进场慢 / 项交互中 / 退出快）。
     // 供 AnimatedVisibility 的 enter/exit 与交互形变按**方向**取用；既有调用点还没换（编排批未做），
-    // 在那之前 [float] / [offset] 仍按各自档位时长（FLUENT 由 COMMIT_MS 决定，v2.3 = 415ms）——MotionSpecScaleTest 钉着这条账。
+    // 在那之前 [float] / [offset] 的时长语义一字不动——MotionSpecScaleTest 钉着这条账。
     val enter: FiniteAnimationSpec<Float> = tween(scaled(WotaMotion.ENTER_MS), easing = fluentEasing)
     val interact: FiniteAnimationSpec<Float> = tween(scaled(WotaMotion.INTERACT_MS), easing = fluentEasing)
     val exit: FiniteAnimationSpec<Float> = tween(scaled(WotaMotion.EXIT_MS), easing = fluentEasing)
@@ -217,6 +217,7 @@ class MotionSpec(val mode: MotionMode, private val timeScale: Float, private val
     companion object {
         private const val PLAIN_MS = 120
         private const val COMMIT_MS = WotaMotion.COMMIT_MS
+        private const val ENTER_MS = WotaMotion.ENTER_MS
         private const val LIQUID_MS = 260
 
         // ---- 液态档弹簧参数（response 秒 / dampingFraction 无量纲；域与换算见 [LiquidSpring]）。
