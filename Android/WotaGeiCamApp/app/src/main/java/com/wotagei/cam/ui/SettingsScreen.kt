@@ -52,6 +52,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.coroutineScope
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -700,13 +705,17 @@ fun SettingsScreen(
                     .padding(start = WotaSpace.xs, end = WotaSpace.l, top = WotaSpace.s, bottom = WotaSpace.s),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = stringResource(R.string.set_back),
-                        tint = WotaColor.textHi,
-                        modifier = Modifier.size(26.dp)
-                    )
+                // 画布 96「顶栏返回磁吸」：按下向指针方向牵引 ≤4vp（offset .42/.80），抬手回弹；
+                // 外层只观察指针不消费事件，内层 IconButton/onBack/48dp 热区原样。
+                MagneticPress {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = stringResource(R.string.set_back),
+                            tint = WotaColor.textHi,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
                 }
                 // 画布 96「标题上浮」：int 入 8vp/4vp 淡入上浮（motion.float；PLAIN/reduced 静态）。
                 val riseMotion = LocalMotion.current
@@ -2024,6 +2033,59 @@ private fun TextScalePicker(label: String, scale: Float, onPick: (Int) -> Unit) 
         format = { "$it%" },
         onPick = onPick
     )
+}
+
+/**
+ * 96 顶栏返回磁吸（Magnetic letters）：按下按钮向指针方向被吸 ≤4vp，抬手 offset spring 回弹。
+ * 只 `graphicsLayer translation`；指针观察不消费事件，原点击/hit 不变；reduced 不位移。
+ */
+@Composable
+private fun MagneticPress(content: @Composable () -> Unit) {
+    val motion = LocalMotion.current
+    val dx = remember { Animatable(0f) }
+    val dy = remember { Animatable(0f) }
+    var magnetActive by remember { mutableStateOf(false) }
+    var magnetTarget by remember { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(magnetActive, magnetTarget) {
+        val tx = if (magnetActive) magnetTarget.x else 0f
+        val ty = if (magnetActive) magnetTarget.y else 0f
+        coroutineScope {
+            launch { dx.animateTo(tx, motion.magnetic) }
+            launch { dy.animateTo(ty, motion.magnetic) }
+        }
+    }
+    val observer = if (motion.magneticEnabled) {
+        Modifier.pointerInput(motion) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val vx = down.position.x - cx
+                val vy = down.position.y - cy
+                val dist = kotlin.math.sqrt(vx * vx + vy * vy)
+                val maxPx = 4.dp.toPx()
+                val k = if (dist > 0.001f) minOf(1f, maxPx / dist) else 0f
+                magnetTarget = Offset(vx * k, vy * k)
+                magnetActive = true
+                do {
+                    val ev = awaitPointerEvent()
+                } while (ev.changes.any { it.pressed })
+                magnetActive = false
+            }
+        }
+    } else {
+        Modifier
+    }
+    Box(
+        Modifier
+            .then(observer)
+            .graphicsLayer {
+                translationX = dx.value
+                translationY = dy.value
+            }
+    ) {
+        content()
+    }
 }
 
 @Composable

@@ -235,6 +235,24 @@ class MotionSpec(val mode: MotionMode, private val timeScale: Float, private val
         if (reduced || mode == MotionMode.PLAIN) 0
         else (index.coerceAtLeast(0) * 20).coerceAtMost(60)
 
+    /** 96 顶栏返回磁吸：液态 offset 弹簧 0.42/0.80、流畅 415、无动画 120 线性、reduced 0 */
+    val magnetic: FiniteAnimationSpec<Float> = when (mode) {
+        MotionMode.PLAIN -> tween(scaled(PLAIN_MS), easing = LinearEasing)
+        MotionMode.FLUENT -> tween(scaled(COMMIT_MS), easing = fluentEasing)
+        MotionMode.LIQUID -> if (reduced) {
+            tween(0, easing = LinearEasing)
+        } else {
+            LiquidSpring.spec(
+                responseSeconds = LIQUID_OFFSET_RESPONSE,
+                dampingFraction = LIQUID_OFFSET_DAMPING,
+                timeScale = scale
+            )
+        }
+    }
+
+    /** reduced 下磁吸不位移（直达终态） */
+    val magneticEnabled: Boolean = !reduced
+
     /** 96/§9.2 Toast/提示浮层上移距离：液态 8vp / 流畅 4vp / 无动画与 reduced 0 */
     val toastRiseDp: Float = when {
         reduced -> 0f
