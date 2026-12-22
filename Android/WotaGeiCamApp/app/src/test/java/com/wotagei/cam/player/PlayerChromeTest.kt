@@ -31,15 +31,18 @@ class PlayerChromeTest {
     }
 
     @Test
-    fun `状态矩阵_控件隐藏_浮动返回恒在_拉出跟dock走`() {
+    fun `状态矩阵_控件隐藏_immersive仅圆形返回_拉出跟dock走`() {
         assertEquals(
-            PlayerChrome(topBar = false, dock = false, floatingBack = true, pullOut = false),
+            PlayerChrome(topBar = false, dock = false, floatingBack = true, pullOut = false, immersive = true),
             playerChromeOf(controlsVisible = false, topBarCollapsed = false)
         )
         assertEquals(
-            PlayerChrome(topBar = false, dock = false, floatingBack = true, pullOut = false),
+            PlayerChrome(topBar = false, dock = false, floatingBack = true, pullOut = false, immersive = true),
             playerChromeOf(controlsVisible = false, topBarCollapsed = true)
         )
+        assertTrue(playerChromeOf(controlsVisible = false, topBarCollapsed = false).immersive)
+        assertFalse(playerChromeOf(controlsVisible = true, topBarCollapsed = false).immersive)
+        assertFalse(playerChromeOf(controlsVisible = true, topBarCollapsed = true).immersive)
     }
 
     // -------------------------------------------------- ② 持久化（缺省展开、点按写）
@@ -65,7 +68,8 @@ class PlayerChromeTest {
         for (needle in listOf(
             "visible = chrome.topBar",
             "visible = chrome.dock",
-            "visible = chrome.floatingBack",
+            "visible = chrome.floatingBack && !chrome.immersive",
+            "visible = chrome.immersive",
             "if (chrome.pullOut)"
         )) {
             assertTrue("播放页必须按状态矩阵挂载：$needle", playerCode.contains(needle))

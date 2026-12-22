@@ -188,6 +188,7 @@ import com.wotagei.cam.ui.design.PillChoices
 import com.wotagei.cam.ui.design.PillOption
 import com.wotagei.cam.ui.design.PillSlider
 import com.wotagei.cam.ui.design.WotaChip
+import com.wotagei.cam.ui.design.WotaIconButton
 import com.wotagei.cam.ui.design.NoticeTone
 import com.wotagei.cam.ui.design.WotaBanner
 import com.wotagei.cam.ui.design.WotaColor
@@ -786,7 +787,7 @@ fun PlayerScreen(
                 // STATE_ENDED 是播完停在末帧，不是加载——判据漏了它就会在播完那一刻
                 // 凭空转圈且不消失（用户 2026-10-01 反馈的"播完后出现加载动画"即此）；
                 // 重播由 [PlayerEngine.softPause] 的 seek(0) 处理，与这枚圈无关
-                if (state != Player.STATE_READY && state != Player.STATE_ENDED) {
+                if (!chrome.immersive && state != Player.STATE_READY && state != Player.STATE_ENDED) {
                     CircularProgressIndicator(
                         Modifier.align(Alignment.Center).size(34.dp),
                         color = WotaAccent,
@@ -1099,10 +1100,10 @@ fun PlayerScreen(
                 }
             }
 
-            // 顶栏收起 / 控件隐藏：紧凑返回+标题条（画布 18，r12 glassThick）；
-            // chrome.floatingBack 恒在（退出播放页的唯一常驻出口）。
+            // 顶栏收起（手动收起顶栏且控件仍可见）：紧凑返回+标题条（画布 18，r12 glassThick）。
+            // 控件隐藏（immersive）时不再显示此条，改为仅圆形返回键（用户 2026-12-22 口径）。
             AnimatedVisibility(
-                visible = chrome.floatingBack,
+                visible = chrome.floatingBack && !chrome.immersive,
                 enter = fadeIn(cm.float),
                 exit = fadeOut(cm.float),
                 modifier = Modifier
@@ -1113,6 +1114,25 @@ fun PlayerScreen(
                     clipName = clip.name,
                     onBack = onBack,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+
+            // 沉浸态（点视频画面隐藏全部元素）：仅保留左上圆形返回键，不显示顶栏/标题。
+            AnimatedVisibility(
+                visible = chrome.immersive,
+                enter = fadeIn(cm.float),
+                exit = fadeOut(cm.float),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
+            ) {
+                WotaIconButton(
+                    image = Icons.AutoMirrored.Outlined.ArrowBack,
+                    description = stringResource(R.string.gallery_desc_back),
+                    onClick = onBack,
+                    size = 48.dp,
+                    glyph = 22.dp,
+                    modifier = Modifier.padding(start = 12.dp, top = 8.dp)
                 )
             }
 
@@ -1262,6 +1282,8 @@ fun PlayerScreen(
                 )
             }
 
+            // 沉浸态隐藏全部状态卡/进度/提示（"所有元素"仅留视频与圆形返回键）。
+            if (!chrome.immersive) {
             // 状态卡片区（画布 18）：反馈条 / 光弧修复中 / 剪辑导出中 / 选轨导出中，自下而上堆叠，
             // 位于底部控件之上（不遮中心画面）。文案钉在快照上，否则退场那帧会闪成空条。
             val msg = when {
@@ -1346,8 +1368,9 @@ fun PlayerScreen(
                     )
                 }
             }
+            }
             // 偏离 1x 即显示（画布 02 缩放徽标：wotaGlass thin r8；源码条件保留）：缩小也是合法观感（下限 0.1x）
-            if (zoom.floatValue > 1.01f || zoom.floatValue < 0.99f) {
+            if (!chrome.immersive && (zoom.floatValue > 1.01f || zoom.floatValue < 0.99f)) {
                 Text(
                     text = stringResource(R.string.player_zoom_badge, zoom.floatValue),
                     style = PlayerZoomBadgeStyle,
