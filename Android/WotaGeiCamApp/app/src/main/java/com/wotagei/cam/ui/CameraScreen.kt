@@ -1118,7 +1118,8 @@ fun CameraScreen(
     }
     LaunchedEffect(sceneLuma) {
         val l = sceneLuma ?: return@LaunchedEffect
-        hudBright = if (hudBright) l > 0.34f else l > 0.48f
+        // 亮/暗阈值校准（0.44 / 0.36）：中等亮度场景即切深色控件，滞回带防临界抖动。
+        hudBright = if (hudBright) l > 0.36f else l > 0.44f
     }
 
     // 上屏降档回落（24 §〇.1-4「自动变化必须可见」）：引擎说这一档不可用 ⇒ 档位改回原片 + 提示一次。
