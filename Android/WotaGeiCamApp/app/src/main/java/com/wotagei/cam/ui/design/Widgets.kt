@@ -673,63 +673,94 @@ fun WotaMenuPopup(
     modifier: Modifier = Modifier,
     title: String? = null
 ) {
+    val rawDensity = LocalDensity.current
+    val menuDensity = remember(rawDensity) {
+        androidx.compose.ui.unit.Density(
+            rawDensity.density,
+            rawDensity.fontScale.coerceAtMost(1.05f)
+        )
+    }
     Popup(
         alignment = Alignment.BottomCenter,
         properties = PopupProperties(focusable = true, dismissOnClickOutside = true, dismissOnBackPress = true),
         onDismissRequest = onDismiss
     ) {
-        // 长按卡片弹出的菜单原本是「啪」地贴上来，和就近胶囊弹窗对不上，这里补同一套入场：
-        // 淡入 + 上浮 + 微缩放。用 Animatable 而不是 animateFloatAsState——
-        // 后者在首次组合就直接落在目标值，弹层这种「刚出现就要动」的场景它不会跑
-        val motion = LocalMotion.current
-        val appear = remember { androidx.compose.animation.core.Animatable(0f) }
-        val slidePx = with(LocalDensity.current) { 14.dp.toPx() }
-        androidx.compose.runtime.LaunchedEffect(Unit) { appear.animateTo(1f, motion.float) }
-        // 2026-12-21 液态玻璃：弹层壳统一 glassRegular + 菜单圆角 24vp（WotaShape.menu），
-        // 1vp 顶高光/描边由 GlassSurface 统一提供；不再散写 0.88 底与阴影。
-        GlassSurface(
-            modifier = modifier
-                .graphicsLayer {
-                    alpha = appear.value
-                    translationY = (1f - appear.value) * slidePx
-                    scaleX = 0.97f + 0.03f * appear.value
-                    scaleY = 0.97f + 0.03f * appear.value
-                }
-                .padding(horizontal = 10.dp, vertical = 10.dp)
-                .widthIn(max = Popups.compact.width),
-            tier = WotaGlass.regular,
-            corner = WotaShape.menu,
-            tint = WotaColor.surface,
-        ) {
-            Column(Modifier.padding(vertical = 4.dp)) {
-                if (title != null) {
-                    Text(
-                        text = title,
-                        style = WotaType.label,
-                        color = WotaColor.textLo,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                    )
-                }
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    entries.forEach { entry ->
+        androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides menuDensity) {
+            val motion = LocalMotion.current
+            val appear = remember { androidx.compose.animation.core.Animatable(0f) }
+            val slidePx = with(LocalDensity.current) { 14.dp.toPx() }
+            androidx.compose.runtime.LaunchedEffect(Unit) { appear.animateTo(1f, motion.float) }
+            GlassSurface(
+                modifier = modifier
+                    .graphicsLayer {
+                        alpha = appear.value
+                        translationY = (1f - appear.value) * slidePx
+                        scaleX = 0.97f + 0.03f * appear.value
+                        scaleY = 0.97f + 0.03f * appear.value
+                    }
+                    .padding(horizontal = 12.dp, vertical = 12.dp)
+                    .widthIn(min = 216.dp, max = Popups.compact.width),
+                tier = WotaGlass.regular,
+                corner = 18.dp,
+                tint = Color(0xFF131720),
+            ) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .background(Color(0xFF0E1118).copy(alpha = 0.80f))
+                )
+                Column(Modifier.padding(vertical = 6.dp)) {
+                    if (title != null) {
                         Text(
-                            text = entry.label,
-                            style = WotaType.chip,
-                            color = if (entry.danger) WotaColor.rec else WotaColor.textHi,
+                            text = title,
+                            style = WotaType.label.copy(
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.sp
+                            ),
+                            color = Color(0xFF8B95A5),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(34.dp)
-                                .clip(WotaShape.small)
-                                // 不在这里替调用方 dismiss：有些项要打开二级弹窗，
-                                // 菜单先卸载就会把二级弹窗的状态一起带走（真机踩过）
-                                .clickable(onClick = entry.onClick)
-                                .padding(horizontal = 14.dp),
-                            textAlign = TextAlign.Start
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
                         )
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp)
+                                .height(0.5.dp)
+                                .background(Color.White.copy(alpha = 0.10f))
+                        )
+                    }
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        entries.forEachIndexed { idx, entry ->
+                            if (entry.danger && idx > 0) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 2.dp)
+                                        .height(0.5.dp)
+                                        .background(Color.White.copy(alpha = 0.08f))
+                                )
+                            }
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(40.dp)
+                                    .clickable(onClick = entry.onClick)
+                                    .padding(horizontal = 16.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                Text(
+                                    text = entry.label,
+                                    style = WotaType.chip.copy(
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 16.sp
+                                    ),
+                                    color = if (entry.danger) Color(0xFFF87171) else Color(0xFFF1F5F9),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             }
