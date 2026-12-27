@@ -61,8 +61,8 @@ enum class SettingsBlock(val id: String) {
 fun blocksOf(): List<SettingsBlock> = SettingsBlock.values().toList()
 
 /**
- * 左栏区块（`columnOfBlock` == 0）：按 Pixso 画布 03（1600×1472dp）的顺序排：
- * 开机初始值 / 界面方向 / 动画风格 / 亮度 / 文本高度 / 权限状态 / 存储与文件访问 / 问题反馈。
+ * 左栏区块（`columnOfBlock` == 0）：按 Pixso 画布 03 及 2026-12-22 调整口径排：
+ * 开机初始值 / 界面方向 / 动画风格 / 亮度 / 文本高度 / 滑杆 / 权限状态 / 存储与文件访问 / 问题反馈。
  */
 private val LEFT_COLUMN = listOf(
     SettingsBlock.DEFAULT,
@@ -70,6 +70,7 @@ private val LEFT_COLUMN = listOf(
     SettingsBlock.MOTION,
     SettingsBlock.BRIGHTNESS,
     SettingsBlock.TEXT,
+    SettingsBlock.SLIDER,
     SettingsBlock.PERM,
     SettingsBlock.STORAGE,
     SettingsBlock.FEEDBACK,
@@ -77,7 +78,7 @@ private val LEFT_COLUMN = listOf(
 
 /**
  * 右栏区块（`columnOfBlock` == 1）：画布 03 顺序 = 取景器常驻功能 / 参考线默认 / 取景辅助 /
- * 对比播放 / 高级功能+诊断（DIAG）/ 关于（ABOUT）；滑杆吸附（SLIDER）画布未列，保留入口排最末。
+ * 对比播放 / 高级功能+诊断（DIAG）/ 关于（ABOUT）。
  */
 private val RIGHT_COLUMN = listOf(
     SettingsBlock.HUD,
@@ -86,7 +87,6 @@ private val RIGHT_COLUMN = listOf(
     SettingsBlock.COMPARE,
     SettingsBlock.DIAG,
     SettingsBlock.ABOUT,
-    SettingsBlock.SLIDER,
 )
 
 /** 区块 → 栏号：0 = 左栏，1 = 右栏（表里没登记的区块按右栏处理，但 [layoutPlanOf] 会用两栏表直接摆位，漏登记会被并集断言抓出） */

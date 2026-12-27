@@ -685,14 +685,13 @@ private fun applyPageMode(activity: Activity?, route: String?) {
                 WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars()
             )
         }
-        // 设置页（2026-10-29 用户反馈）：只藏导航栏（顶部状态栏保留，设置页顶栏本来就在状态栏下）。
-        // 不藏的话底部滑动区/小白条会把滚动列表最后一行压出一段白带。
-        // Y59：从全沉浸的录制页直接进设置页时，状态栏仍是隐藏态——这里必须**显式恢复** statusBars，
-        // 只调 hide(navigationBars) 不会把上一页藏掉的顶栏带回来（与播放器双栏隐藏对照）。
+        // 设置页（2026-12-22 用户口径）：与录制页、相册、播放器保持一致，隐藏状态栏 + 导航栏，
+        // 顶栏紧贴屏幕最上方，消除顶部通知栏黑边；边缘滑动仍可临时呼出系统栏。
         route == ROUTE_SETTINGS -> {
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller.show(WindowInsetsCompat.Type.statusBars())
-            controller.hide(WindowInsetsCompat.Type.navigationBars())
+            controller.hide(
+                WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars()
+            )
         }
         else -> controller.show(WindowInsetsCompat.Type.systemBars())
     }

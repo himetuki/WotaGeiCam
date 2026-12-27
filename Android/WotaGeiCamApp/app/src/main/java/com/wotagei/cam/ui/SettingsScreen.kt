@@ -27,20 +27,28 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -69,6 +77,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -101,10 +111,12 @@ import com.wotagei.cam.ui.design.WotaColor
 import com.wotagei.cam.ui.design.WotaGlass
 import com.wotagei.cam.ui.design.WotaHit
 import com.wotagei.cam.ui.design.WotaInlineNote
+import com.wotagei.cam.ui.design.WotaPillPopup
 import com.wotagei.cam.ui.design.WotaShape
 import com.wotagei.cam.ui.design.WotaSpace
 import com.wotagei.cam.ui.design.WotaSwitch
 import com.wotagei.cam.ui.design.WotaType
+import com.wotagei.cam.ui.design.pillAnchor
 import com.wotagei.cam.ui.design.wotaCard
 import com.wotagei.cam.ui.design.wotaGlass
 import com.wotagei.cam.ui.theme.MonoStyle
@@ -682,69 +694,119 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val prefs = remember(context) { WotaSettings.of(context) }
+    val rawDensity = LocalDensity.current
+    // 阻尼系统超大字体（如 1.35×）同时保留用户在「设置页文本高度」自调 80%–120% 的完整灵敏度
+    val userTextScale = remember(prefs) { WotaSettings.textScale(prefs, WotaSettings.KEY_TEXT_SCALE_SETTINGS) }
+    val dampedFontScale = remember(rawDensity.fontScale, userTextScale) {
+        val sysScale = (rawDensity.fontScale / userTextScale.coerceAtLeast(0.5f)).coerceAtMost(1.06f)
+        (sysScale * userTextScale).coerceIn(0.75f, 1.28f)
+    }
+    val settingsDensity = remember(rawDensity.density, dampedFontScale) {
+        Density(rawDensity.density, dampedFontScale)
+    }
+    // 全沉浸无状态栏黑边：仅横向避让挖孔，顶部紧贴屏顶
+    val cutoutPad = WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal).asPaddingValues()
 
-    // 两栏分区的宽度真源：BoxWithConstraints 的 maxWidth 是「本页可用宽度」（已扣系统栏内边距），
-    // 比 LocalConfiguration.screenWidthDp 更贴近实际排版宽度；横竖屏切换会重算分区
-    BoxWithConstraints(
-        modifier
-            .fillMaxSize()
-            .background(WotaColor.bg)
-            // 全屏避让：statusBars + 横屏 displayCutout + navigationBars（此前仅 statusBars，横屏挖孔会压返回/标题）
-            .safeDrawingPadding()
-    ) {
-        val plan = layoutPlanOf(maxWidth.value.toInt())
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            // 顶栏（画布 03）：返回 + 20 Bold 标题 + 右上版本 + 1vp 白 12% 分隔线
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = WotaSpace.xs, end = WotaSpace.l, top = WotaSpace.s, bottom = WotaSpace.s),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // 画布 96「顶栏返回磁吸」：按下向指针方向牵引 ≤4vp（offset .42/.80），抬手回弹；
-                // 观察/位移直接挂在 IconButton 同一 modifier 链上，event Initial pass 只读不消费。
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.magneticPress(LocalMotion.current)
+    CompositionLocalProvider(LocalDensity provides settingsDensity) {
+        BoxWithConstraints(
+            modifier
+                .fillMaxSize()
+                .background(Color(0xFF0A0C10))
+        ) {
+            val plan = layoutPlanOf(maxWidth.value.toInt())
+            Column(Modifier.fillMaxSize()) {
+                // 固定精密专业电影机顶栏：背景与底线贯穿至屏边，内部避让横向挖孔，彻底无左端色阶断层
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF0E1117))
                 ) {
-                    Icon(
-                        Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = stringResource(R.string.set_back),
-                        tint = WotaColor.textHi,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-                // 画布 96「标题上浮」：int 入 8vp/4vp 淡入上浮（motion.float；PLAIN/reduced 静态）。
-                val riseMotion = LocalMotion.current
-                val riseEnabled = riseMotion.mode != MotionMode.PLAIN && riseMotion.pressScale < 1f
-                val titleRise = remember { Animatable(if (riseEnabled) 0f else 1f) }
-                LaunchedEffect(Unit) {
-                    if (riseEnabled) titleRise.animateTo(1f, riseMotion.float)
-                }
-                Text(
-                    text = stringResource(R.string.set_title),
-                    style = WotaType.title.copy(fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold),
-                    color = WotaColor.textHi,
-                    modifier = Modifier
-                        .weight(1f)
-                        .graphicsLayer {
-                            alpha = titleRise.value.coerceIn(0f, 1f)
-                            translationY = (1f - titleRise.value) * riseMotion.titleRiseDp.dp.toPx()
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(cutoutPad)
+                            .height(48.dp)
+                            .padding(start = 14.dp, end = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier
+                                .size(34.dp)
+                                .magneticPress(LocalMotion.current)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.06f))
+                                .border(0.75.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                                .clickable(onClick = onBack),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = stringResource(R.string.set_back),
+                                tint = Color(0xFFF1F5F9),
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
+                        Spacer(Modifier.width(12.dp))
+                        val riseMotion = LocalMotion.current
+                        val riseEnabled = riseMotion.mode != MotionMode.PLAIN && riseMotion.pressScale < 1f
+                        val titleRise = remember { Animatable(if (riseEnabled) 0f else 1f) }
+                        LaunchedEffect(Unit) {
+                            if (riseEnabled) titleRise.animateTo(1f, riseMotion.float)
+                        }
+                        Text(
+                            text = stringResource(R.string.set_title),
+                            style = WotaType.title.copy(
+                                fontSize = 16.5.sp,
+                                lineHeight = 20.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.3.sp
+                            ),
+                            color = Color(0xFFF8FAFC),
+                            modifier = Modifier
+                                .weight(1f)
+                                .graphicsLayer {
+                                    alpha = titleRise.value.coerceIn(0f, 1f)
+                                    translationY = (1f - titleRise.value) * riseMotion.titleRiseDp.dp.toPx()
+                                }
+                        )
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color.White.copy(alpha = 0.05f))
+                                .border(0.75.dp, Color.White.copy(alpha = 0.11f), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "v" + BuildConfig.VERSION_NAME,
+                                style = MonoStyle.copy(
+                                    fontSize = 10.sp,
+                                    lineHeight = 13.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = Color(0xFF94A3B8)
+                            )
+                        }
+                    }
+                }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(0.5.dp)
+                        .background(Color.White.copy(alpha = 0.10f))
                 )
-                Text(
-                    text = "v" + BuildConfig.VERSION_NAME,
-                    style = MonoStyle.copy(fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Normal),
-                    color = WotaColor.textMid
-                )
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(cutoutPad)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Spacer(Modifier.height(4.dp))
+                    SettingsBody(plan, prefs, onOpenHudEditor)
+                    Spacer(Modifier.height(28.dp))
+                }
             }
-            Line(
-                color = Color.White.copy(alpha = 0.12f),
-                modifier = Modifier.padding(horizontal = WotaSpace.l)
-            )
-            Spacer(Modifier.height(WotaSpace.xs))
-            SettingsBody(plan, prefs, onOpenHudEditor)
-            Spacer(Modifier.height(WotaSpace.xl))
         }
     }
 }
@@ -761,18 +823,16 @@ private fun SettingsBody(
     prefs: SharedPreferences,
     onOpenHudEditor: () -> Unit
 ) {
-    // 画布 03：页边 32、列间 48（左右各 32 / 中 48）；每块自身仍吃 12dp 卡外距，
-    // 所以 Row 外 20 + 卡 12 = 32，左块右 12 + 列间 24 + 右块左 12 = 48。单栏沿用 16。
-    val cardPad = if (plan.columns == 2) WotaSpace.m else WotaSpace.l
+    val cardPad = if (plan.columns == 2) 6.dp else 16.dp
     CompositionLocalProvider(LocalSettingsCardPad provides cardPad) {
         if (plan.columns == 1) {
             plan.left.forEachIndexed { i, b -> StaggerEntry(i) { BlockHost(b, prefs, onOpenHudEditor) } }
         } else {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 Column(Modifier.weight(1f)) {
                     plan.left.forEachIndexed { i, b -> StaggerEntry(i) { BlockHost(b, prefs, onOpenHudEditor) } }
                 }
-                Spacer(Modifier.width(WotaSpace.xl))
+                Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     plan.right.forEachIndexed { i, b -> StaggerEntry(i) { BlockHost(b, prefs, onOpenHudEditor) } }
                 }
@@ -849,6 +909,7 @@ private fun BlockDefault(prefs: SharedPreferences) {
     var defaultMuted by remember { mutableStateOf(WotaSettings.defaultAudioMuted(prefs)) }
     var defaultDeadband by remember { mutableIntStateOf(WotaSettings.arcMergeDeadband(prefs)) }
     var deadbandOpen by remember { mutableStateOf(false) }
+    var deadbandAnchor by remember { mutableStateOf(IntRect.Zero) }
     // 并入门槛要写**同一个**总线 setter（参数域钳制 + 同步发布 ArcMergeDeadband 快照都在里面）：
     // 设置页本来不持有参数总线，照 HudLayoutEditor 的惯例造一份本地总线（开机默认档照常套上），别处不读它。
     val settingsParams = remember(prefs) {
@@ -870,6 +931,7 @@ private fun BlockDefault(prefs: SharedPreferences) {
                 prefs.edit().putInt(WotaSettings.KEY_DEFAULT_BITRATE, defaultBitrate).apply()
             }
         )
+        Line()
         TierPicker(
             collapsedRow = true,
             label = stringResource(R.string.set_default_sample),
@@ -881,6 +943,7 @@ private fun BlockDefault(prefs: SharedPreferences) {
                 prefs.edit().putInt(WotaSettings.KEY_DEFAULT_SAMPLE_RATE, it).apply()
             }
         )
+        Line()
         val gpuLabel = stringResource(R.string.cam_render_gpu)
         val directLabel = stringResource(R.string.cam_render_direct)
         val renderNames = listOf(gpuLabel, directLabel)
@@ -889,7 +952,6 @@ private fun BlockDefault(prefs: SharedPreferences) {
             label = stringResource(R.string.set_default_render),
             selected = defaultRender.ordinal,
             items = RenderMode.values().map { TierItem(it.ordinal, renderNames.getOrElse(it.ordinal) { "" }) },
-            // 画布 03 行右值为短值 GPU / DIRECT；展开后的选项仍用现有「使用 GPU / 不使用 GPU」资源
             format = { idx -> if (idx == RenderMode.DIRECT.ordinal) "DIRECT" else "GPU" },
             onPick = { idx ->
                 val mode = if (idx == RenderMode.DIRECT.ordinal) RenderMode.DIRECT else RenderMode.GPU
@@ -897,61 +959,99 @@ private fun BlockDefault(prefs: SharedPreferences) {
                 prefs.edit().putString(WotaSettings.KEY_DEFAULT_RENDER, mode.name).apply()
             }
         )
-        // 并入门槛（补弧差分死区 D，0..32，默认 12）：画布 03 为「label | 12 | ›」行；
-        // 点行展开原 PillSlider + 说明（行为、写盘与总线 setter 完全保留）。
+        Line()
+        // 并入门槛（补弧差分死区 D，0..32，默认 12）：点击锚定弹出光学黑玻璃滑杆小弹窗（跟随动画风格）
         Row(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = WotaHit.min)
+                .pillAnchor { deadbandAnchor = it }
+                .heightIn(min = 44.dp)
                 .clickable { deadbandOpen = !deadbandOpen }
-                .padding(vertical = 2.dp),
+                .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = stringResource(R.string.set_default_deadband),
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 16.sp),
-                color = WotaColor.textHi,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                color = Color(0xFFF1F5F9),
                 modifier = Modifier.weight(1f)
             )
-            Text(
-                text = "${defaultDeadband}",
-                style = MonoStyle.copy(fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Normal),
-                color = WotaColor.textMid,
-                maxLines = 1
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = "›",
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 16.sp),
-                color = WotaColor.textMid
+            Spacer(Modifier.width(10.dp))
+            val badgeShape = RoundedCornerShape(7.dp)
+            Box(
+                Modifier
+                    .clip(badgeShape)
+                    .background(
+                        if (deadbandOpen) Color(0xFF2563EB).copy(alpha = 0.22f)
+                        else Color.White.copy(alpha = 0.06f)
+                    )
+                    .border(
+                        width = 0.75.dp,
+                        color = if (deadbandOpen) Color(0xFF60A5FA).copy(alpha = 0.80f)
+                        else Color.White.copy(alpha = 0.12f),
+                        shape = badgeShape
+                    )
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "$defaultDeadband",
+                    style = MonoStyle.copy(
+                        fontSize = 10.5.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = if (deadbandOpen) Color(0xFF93C5FD) else Color(0xFFDCE7F7),
+                    maxLines = 1
+                )
+            }
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = null,
+                tint = if (deadbandOpen) Color(0xFF93C5FD) else Color(0xFF8B95A5),
+                modifier = Modifier.size(16.dp)
             )
         }
         if (deadbandOpen) {
-            // 拖动即写总线（快照同步），松手才落盘——与录制页滑杆同一条账
-            PillSlider(
-                value = defaultDeadband.toFloat(),
-                lo = ArcMergeDeadband.MIN.toFloat(),
-                hi = ArcMergeDeadband.MAX.toFloat(),
-                step = 1f,
-                label = null,
-                modifier = Modifier.padding(vertical = WotaSpace.xs),
-                onValueChange = {
-                    val v = it.roundToInt()
-                    defaultDeadband = v
-                    settingsParams.setArcMergeDeadband(v)
-                },
-                format = { "${it.roundToInt()}" },
-                onValueChangeFinished = {
-                    prefs.edit().putInt(WotaSettings.KEY_DEFAULT_ARC_MERGE_DEADBAND, defaultDeadband).apply()
-                },
-                // 整数域（0..32 逐格），没有可关的吸附
-                snapKey = null,
-                ladder = deadbandLadder()
-            )
-            NoteText(
-                text = stringResource(R.string.set_default_deadband_note),
-                modifier = Modifier.padding(bottom = WotaSpace.xs)
-            )
+            WotaPillPopup(
+                anchor = deadbandAnchor,
+                onDismiss = { deadbandOpen = false },
+                title = stringResource(R.string.set_default_deadband),
+                valueText = "$defaultDeadband",
+                maxWidth = 340.dp,
+                contentPadding = 16.dp,
+                verticalPadding = 12.dp,
+                showDismiss = false
+            ) {
+                PillSlider(
+                    value = defaultDeadband.toFloat(),
+                    lo = ArcMergeDeadband.MIN.toFloat(),
+                    hi = ArcMergeDeadband.MAX.toFloat(),
+                    step = 1f,
+                    label = null,
+                    modifier = Modifier.padding(vertical = 2.dp),
+                    onValueChange = {
+                        val v = it.roundToInt()
+                        defaultDeadband = v
+                        settingsParams.setArcMergeDeadband(v)
+                    },
+                    format = { "${it.roundToInt()}" },
+                    onValueChangeFinished = {
+                        prefs.edit().putInt(WotaSettings.KEY_DEFAULT_ARC_MERGE_DEADBAND, defaultDeadband).apply()
+                    },
+                    snapKey = null,
+                    ladder = deadbandLadder()
+                )
+                NoteText(
+                    text = stringResource(R.string.set_default_deadband_note),
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
         }
         Line()
         SwitchRow(
@@ -1033,26 +1133,25 @@ private fun BlockMotion(prefs: SharedPreferences) {
         MotionMode.FLUENT to fluentLabel,
         MotionMode.PLAIN to plainLabel,
     )
-    // 画布 95：三选项共用 300×52 容器；选中胶囊按**被点选项自身风格**迁格，
-    // 液态带 1.5× 拉伸回弹；用 graphicsLayer 位移/缩放（只动 transform，不动布局与颜色）。
     val motion = LocalMotion.current
     var lastPicked by remember { mutableStateOf(motionMode) }
+    // 与左右卡片对齐撑满栏宽的精密光学三段控制器
     BoxWithConstraints(
         Modifier
-            .widthIn(max = 300.dp)
             .fillMaxWidth()
-            .height(52.dp)
+            .padding(horizontal = LocalSettingsCardPad.current)
+            .height(48.dp)
             .wotaGlass(
-                tier = WotaGlass.regular,
-                shape = RoundedCornerShape(WotaShape.card),
-                tint = WotaColor.surface,
+                tier = WotaGlass.ultra,
+                shape = RoundedCornerShape(14.dp),
+                tint = Color(0xFF131720),
                 borderColor = Color.White,
                 borderAlpha = 0.12f,
             )
-            .padding(8.dp),
+            .padding(5.dp),
         contentAlignment = Alignment.CenterStart
     ) {
-        val gap = 6.dp
+        val gap = 5.dp
         val cellW = (maxWidth - gap * 2) / 3
         val selectedIndex = modes.indexOf(motionMode).coerceAtLeast(0)
         val slide by animateFloatAsState(
@@ -1060,34 +1159,25 @@ private fun BlockMotion(prefs: SharedPreferences) {
             animationSpec = motion.capsuleSpec(lastPicked),
             label = "motionStyleCapsuleSlide"
         )
-        val chipShape = RoundedCornerShape(WotaShape.chip)
-        // 三格常驻玻璃底
+        val chipShape = RoundedCornerShape(10.dp)
         Row(
-            Modifier.fillMaxWidth().height(36.dp),
+            Modifier.fillMaxWidth().height(38.dp),
             horizontalArrangement = Arrangement.spacedBy(gap)
         ) {
             repeat(modes.size) {
                 Box(
                     Modifier
                         .weight(1f)
-                        .height(36.dp)
-                        .wotaGlass(
-                            tier = WotaGlass.thin,
-                            shape = chipShape,
-                            tint = WotaColor.surface,
-                            tintAlpha = 0.06f,
-                            borderColor = Color.White,
-                            borderAlpha = 0.12f,
-                        )
+                        .height(38.dp)
+                        .clip(chipShape)
+                        .background(Color.White.copy(alpha = 0.03f))
                 )
             }
         }
-        // 选中胶囊覆盖层（在标签之下）：translationX 随被点档的 spec 迁移；
-        // 液态迁格期间按与目标的滞后量把胶囊横向拉到最多 1.5×，到位回弹到 1×。
         Box(
             Modifier
                 .width(cellW)
-                .height(36.dp)
+                .height(38.dp)
                 .graphicsLayer {
                     val gapPx = gap.toPx()
                     translationX = slide * (cellW.toPx() + gapPx)
@@ -1097,15 +1187,14 @@ private fun BlockMotion(prefs: SharedPreferences) {
                 .wotaGlass(
                     tier = WotaGlass.thin,
                     shape = chipShape,
-                    tint = WotaColor.brand,
-                    tintAlpha = 0.18f,
-                    borderColor = WotaColor.brand,
-                    borderAlpha = 0.60f,
+                    tint = Color(0xFF2563EB),
+                    tintAlpha = 0.26f,
+                    borderColor = Color(0xFF60A5FA),
+                    borderAlpha = 0.85f,
                 )
         )
-        // 可点标签层
         Row(
-            Modifier.fillMaxWidth().height(36.dp),
+            Modifier.fillMaxWidth().height(38.dp),
             horizontalArrangement = Arrangement.spacedBy(gap),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1114,7 +1203,7 @@ private fun BlockMotion(prefs: SharedPreferences) {
                 Box(
                     Modifier
                         .weight(1f)
-                        .height(36.dp)
+                        .height(38.dp)
                         .clip(chipShape)
                         .clickable {
                             lastPicked = mode
@@ -1126,11 +1215,11 @@ private fun BlockMotion(prefs: SharedPreferences) {
                     Text(
                         text = labels.getValue(mode),
                         style = MaterialTheme.typography.labelMedium.copy(
-                            fontSize = 11.sp,
+                            fontSize = 11.5.sp,
                             lineHeight = 15.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                         ),
-                        color = if (selected) WotaColor.brand else WotaColor.textMid,
+                        color = if (selected) Color(0xFFF8FAFC) else Color(0xFF94A3B8),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1173,6 +1262,7 @@ private fun BlockBrightness(prefs: SharedPreferences) {
             zeroValue = 0,
             note = stringResource(R.string.set_brighten_camera_note)
         )
+        Line()
         // ② 起播渐亮：0–3s 步长 0.5（存十分之一秒）；0 = 关闭
         TierPicker(
             collapsedRow = true,
@@ -1489,6 +1579,7 @@ private fun BlockText(prefs: SharedPreferences) {
                 prefs.edit().putInt(WotaSettings.KEY_TEXT_SCALE_CAMERA, pct).apply()
             }
         )
+        Line()
         TextScalePicker(
             label = stringResource(R.string.set_text_dialog),
             scale = scaleDialog,
@@ -1497,6 +1588,7 @@ private fun BlockText(prefs: SharedPreferences) {
                 prefs.edit().putInt(WotaSettings.KEY_TEXT_SCALE_DIALOG, pct).apply()
             }
         )
+        Line()
         TextScalePicker(
             label = stringResource(R.string.set_text_settings),
             scale = scaleSettings,
@@ -1530,45 +1622,61 @@ private fun BlockPerm() {
 
     SettingGroup(stringResource(R.string.set_group_perm))
     Card {
-        // 2×2 网格 + 状态圆点：主行（相机/麦克风/视频读取/蓝牙）；API≤30 位置子行保留在下方
+        // 2×2 精密状态仪表格：暗玻璃子槽 + 状态圆点 + 清晰主/副标签
         val mainRows = perms.filter { !it.indent }
         val subRows = perms.filter { it.indent }
-        mainRows.chunked(2).forEach { rowItems ->
-            Row(Modifier.fillMaxWidth()) {
-                rowItems.forEach { row ->
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .padding(top = WotaSpace.s, bottom = WotaSpace.xs)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                Modifier
-                                    .size(8.dp)
-                                    .background(
-                                        if (row.granted) WotaColor.confirm else WotaColor.warning,
-                                        CircleShape
-                                    )
-                            )
-                            Spacer(Modifier.width(6.dp))
+        Column(
+            Modifier.padding(vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            mainRows.chunked(2).forEach { rowItems ->
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowItems.forEach { row ->
+                        val slotShape = RoundedCornerShape(10.dp)
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .clip(slotShape)
+                                .background(Color.White.copy(alpha = 0.04f))
+                                .border(0.75.dp, Color.White.copy(alpha = 0.08f), slotShape)
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                PermStatusDot(
+                                    granted = row.granted,
+                                    modifier = Modifier.size(7.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(row.labelRes),
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 15.sp,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = Color(0xFFF1F5F9),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(Modifier.height(3.dp))
                             Text(
-                                text = stringResource(row.labelRes),
-                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp, lineHeight = 15.sp),
-                                color = WotaColor.textHi,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                text = stringResource(if (row.granted) R.string.set_perm_granted else R.string.set_perm_denied),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.5.sp,
+                                    lineHeight = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = if (row.granted) Color(0xFF4ADE80) else WotaColor.warning,
+                                modifier = Modifier.padding(start = 13.dp)
                             )
                         }
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = stringResource(if (row.granted) R.string.set_perm_granted else R.string.set_perm_denied),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 12.sp),
-                            color = if (row.granted) WotaColor.confirm else WotaColor.warning,
-                            modifier = Modifier.padding(start = 14.dp)
-                        )
                     }
+                    repeat(2 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                 }
-                repeat(2 - rowItems.size) { Spacer(Modifier.weight(1f)) }
             }
         }
         // 子行（仅 API ≤ 30 的位置权限）：保留缩进与行内状态
@@ -1576,50 +1684,63 @@ private fun BlockPerm() {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(start = WotaSpace.m, top = WotaSpace.xs, bottom = WotaSpace.s),
+                    .padding(start = WotaSpace.s, top = WotaSpace.xs, bottom = WotaSpace.s),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 PermStatusDot(
                     granted = row.granted,
-                    modifier = Modifier.size(8.dp)
+                    modifier = Modifier.size(7.dp)
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = stringResource(row.labelRes),
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp, lineHeight = 15.sp),
-                    color = WotaColor.textHi,
+                    color = Color(0xFFF1F5F9),
                     modifier = Modifier.weight(1f)
                 )
                 Text(
                     text = stringResource(if (row.granted) R.string.set_perm_granted else R.string.set_perm_denied),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 12.sp),
-                    color = if (row.granted) WotaColor.confirm else WotaColor.warning
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, lineHeight = 12.sp),
+                    color = if (row.granted) Color(0xFF4ADE80) else WotaColor.warning
                 )
             }
         }
         Line()
         Row(
-            Modifier.fillMaxWidth().padding(top = WotaSpace.xs, bottom = WotaSpace.xs),
+            Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = stringResource(R.string.set_perm_note),
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 12.sp),
-                color = WotaColor.textMid,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, lineHeight = 13.5.sp),
+                color = Color(0xFF8B95A5),
                 modifier = Modifier.weight(1f)
             )
-            Text(
-                text = stringResource(R.string.set_open_system_settings),
-                // 设置页规范：画布未画的辅助动作保留为小链接（11sp，不压过 9sp 说明）。
-                // accent 压 surface 4.48 过不了 AA，改 textHi + 下划线（链接惯例）表达可点
-                style = WotaType.label,
-                color = WotaColor.textHi,
-                textDecoration = TextDecoration.Underline,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+            Spacer(Modifier.width(10.dp))
+            val btnShape = RoundedCornerShape(8.dp)
+            Row(
+                Modifier
+                    .clip(btnShape)
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.16f), btnShape)
                     .clickable { context.openAppSettings() }
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-            )
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.set_open_system_settings),
+                    style = WotaType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Medium),
+                    color = Color(0xFFE2E8F0),
+                    maxLines = 1
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                    contentDescription = null,
+                    tint = Color(0xFF94A3B8),
+                    modifier = Modifier.size(12.dp)
+                )
+            }
         }
     }
 }
@@ -1683,14 +1804,19 @@ private fun BlockFeedback() {
         ) {
             Text(
                 text = stringResource(R.string.set_feedback_open),
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 16.sp),
-                color = WotaColor.textHi,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                color = Color(0xFFF1F5F9),
                 modifier = Modifier.weight(1f)
             )
-            Text(
-                text = "›",
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 16.sp),
-                color = WotaColor.textMid
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                contentDescription = null,
+                tint = Color(0xFF8B95A5),
+                modifier = Modifier.size(15.dp)
             )
         }
         NoteText(text = stringResource(R.string.set_feedback_note))
@@ -1816,6 +1942,7 @@ private fun BlockDiag(prefs: SharedPreferences) {
                         steps = 9
                     )
                     NoteText(text = stringResource(R.string.set_arc_weld_tune_note))
+                    Spacer(Modifier.height(8.dp))
                     Text(
                         text = stringResource(R.string.set_arc_weld_motion, arcWeldMotion),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 14.sp),
@@ -2083,21 +2210,38 @@ private fun Modifier.magneticPress(motion: com.wotagei.cam.ui.anim.MotionSpec): 
 
 @Composable
 private fun SettingGroup(text: String) {
-    // 画布 03 分组标题：10sp Regular textMid，与卡片外缘对齐
-    Text(
-        text = text,
-        style = WotaType.label.copy(fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Normal),
-        color = WotaColor.textMid,
+    // 专业电影机分组标题：电影蓝微竖标 + 11sp SemiBold 冰灰标题
+    Row(
         modifier = Modifier.padding(
-            start = LocalSettingsCardPad.current,
+            start = LocalSettingsCardPad.current + 2.dp,
             end = LocalSettingsCardPad.current,
-            top = WotaSpace.l,
-            bottom = WotaSpace.xs
+            top = 14.dp,
+            bottom = 6.dp
+        ),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .width(2.5.dp)
+                .height(10.dp)
+                .clip(RoundedCornerShape(1.5.dp))
+                .background(Color(0xFF3B82F6))
         )
-    )
+        Spacer(Modifier.width(7.dp))
+        Text(
+            text = text,
+            style = WotaType.label.copy(
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.4.sp
+            ),
+            color = Color(0xFF94A3B8)
+        )
+    }
 }
 
-/** 分组卡：设置页不压在画面上，按 v2.3 规范走 glassUltra（0.72 / 48vp）+ 大卡圆角 24。 */
+/** 分组卡：深邃光学黑玻璃面板（16dp 利落圆角 + 0.75dp 渐变微光边）。 */
 @Composable
 private fun Card(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     GlassSurface(
@@ -2105,11 +2249,11 @@ private fun Card(content: @Composable androidx.compose.foundation.layout.ColumnS
             .fillMaxWidth()
             .padding(horizontal = LocalSettingsCardPad.current),
         tier = WotaGlass.ultra,
-        corner = WotaShape.card,
-        tint = WotaColor.surface,
+        corner = 16.dp,
+        tint = Color(0xFF131720),
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = WotaSpace.l, vertical = WotaSpace.s),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             content = content
         )
     }
@@ -2147,25 +2291,21 @@ private fun ChipCell(text: String, selected: Boolean, modifier: Modifier = Modif
     // 按压缩放保留（scale 在允许档）。两枚值同帧一起换，不存在"底还在渐变、字先跳"的分叉
     // 2026-12-21 液态玻璃：设置页多选 chip 走 glassThin（选中 brand 18% 洗底 + accent 55% 描边），
     // 不再用实心 accentSurface；文字选中/常态用白色（对比度足够）。
-    val labelColor = WotaColor.textHi
+    val labelColor = if (selected) Color(0xFFF8FAFC) else Color(0xFFCBD5E1)
     val scale by animateFloatAsState(if (pressed) motion.pressScale else 1f, motion.press)
-    // 画布 96/98「字弹 1.18」：点击动作后文字 scale 从 1.18 弹回 1.0（motion.float：
-    // 液态 spring .32/.65、流畅 415、无动画 120、reduced 0 直达）；本组件仅诊断日志
-    // 三枚动作钮（selected 固定），所以由点击触发而非 selected 变化；只动 graphicsLayer transform。
     val pop = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
-    // 画布 105：视觉仍为 HDS 小件 28dp 高胶囊，外层加 48dp 透明命中容器（整 chip 可点，
-    // 按压/字弹/颜色/宽度约束不变；只增加外层高度，胶囊居中不拉伸）。
+    val btnShape = RoundedCornerShape(9.dp)
     Box(
         modifier
-            .heightIn(min = WotaHit.min)
+            .heightIn(min = 42.dp)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 onClick = {
                     onClick()
                     scope.launch {
-                        pop.snapTo(1.18f)
+                        pop.snapTo(1.12f)
                         pop.animateTo(1f, motion.float)
                     }
                 }
@@ -2177,17 +2317,14 @@ private fun ChipCell(text: String, selected: Boolean, modifier: Modifier = Modif
                 .graphicsLayer { scaleX = scale; scaleY = scale }
                 .wotaGlass(
                     tier = WotaGlass.thin,
-                    shape = WotaShape.pill,
-                    tint = if (selected) WotaColor.accent else WotaColor.surface,
-                    tintAlpha = if (selected) 0.18f else null,
-                    borderColor = if (selected) WotaColor.accent else Color.White,
-                    borderAlpha = if (selected) 0.55f else WotaGlass.BORDER_ALPHA,
+                    shape = btnShape,
+                    tint = if (selected) Color(0xFF2563EB) else Color.White,
+                    tintAlpha = if (selected) 0.24f else 0.07f,
+                    borderColor = if (selected) Color(0xFF60A5FA) else Color.White,
+                    borderAlpha = if (selected) 0.80f else 0.16f,
                 )
-                // 高 28dp = HDS 小件档（ohos_id_piece_height，见上注）：bodyMedium 的自然高只有 26dp
-                // （18sp 行高 + 2×4dp 内边距），28 是下面这道 min 托上去的，**不是**行高自己凑出来的；
-                // heightIn(min=) 兜住「文本高度」缩到 80% 时自然高只剩 ≈22dp 的情形（与 WotaChipImpl 同一手法）
-                .heightIn(min = 28.dp)
-                .padding(horizontal = 12.dp, vertical = 4.dp),
+                .heightIn(min = 30.dp)
+                .padding(horizontal = 14.dp, vertical = 5.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -2198,7 +2335,11 @@ private fun ChipCell(text: String, selected: Boolean, modifier: Modifier = Modif
                         scaleX = pop.value
                         scaleY = pop.value
                     },
-                style = style,
+                style = style.copy(
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                ),
                 color = labelColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -2209,41 +2350,46 @@ private fun ChipCell(text: String, selected: Boolean, modifier: Modifier = Modif
 }
 
 @Composable
-private fun Line(color: Color = WotaColor.divider, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(1.dp).background(color))
+private fun Line(color: Color = Color.White.copy(alpha = 0.08f), modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().height(0.5.dp).background(color))
 }
 
-/** 卡内/卡下次级说明：9sp textMid（不用 textLo 正文）。 */
+/** 卡内/卡下次级说明：9.5sp 冰灰。 */
 @Composable
-private fun NoteText(text: String, modifier: Modifier = Modifier, color: Color = WotaColor.textMid) {
+private fun NoteText(text: String, modifier: Modifier = Modifier, color: Color = Color(0xFF8B95A5)) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 12.sp),
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, lineHeight = 13.5.sp),
         color = color,
         modifier = modifier
     )
 }
 
-/** 行主标签：12sp textHi，可带 9sp textMid 次级说明。 */
+/** 行主标签：12.5sp 柔和白，可带 9.5sp 冰灰次级说明。 */
 @Composable
 private fun RowLabel(text: String, sub: String? = null, modifier: Modifier = Modifier) {
     Column(modifier) {
         Text(
             text = text,
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 16.sp),
-            color = WotaColor.textHi
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
+                fontWeight = FontWeight.Medium
+            ),
+            color = Color(0xFFF1F5F9)
         )
         if (sub != null) {
+            Spacer(Modifier.height(2.dp))
             Text(
                 text = sub,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 12.sp),
-                color = WotaColor.textMid
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, lineHeight = 13.5.sp),
+                color = Color(0xFF8B95A5)
             )
         }
     }
 }
 
-/** 行内开关：左侧 12sp 白标签（可带 9sp textMid 次级说明），右侧 WotaSwitch（不改开关几何）。 */
+/** 行内开关：左侧 12.5sp 白标签（可带 9.5sp 冰灰次级说明），右侧 WotaSwitch（不改开关几何）。 */
 @Composable
 private fun SwitchRow(
     label: String,
@@ -2253,17 +2399,16 @@ private fun SwitchRow(
     sub: String? = null,
     enabled: Boolean = true
 ) {
-    // 105：整行 48dp 可点（点标签/空白与点开关同一份回执/禁用门禁；开关本体仍走 WotaSwitch 手势）。
     Row(
         modifier
             .fillMaxWidth()
-            .heightIn(min = WotaHit.min)
+            .heightIn(min = 44.dp)
             .clickable(
                 enabled = enabled,
                 role = androidx.compose.ui.semantics.Role.Switch,
                 onClick = { onCheckedChange(!checked) }
             )
-            .padding(vertical = WotaSpace.xs),
+            .padding(vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         RowLabel(text = label, sub = sub, modifier = Modifier.weight(1f))
@@ -2272,18 +2417,16 @@ private fun SwitchRow(
     }
 }
 
-/** 导航/动作行：label + 右值（10sp mono textMid）+ ›，整行可点、命中区 ≥48。 */
+/** 导航/动作行：label + 右值 + 精致矢量箭头，整行可点。 */
 @Composable
 private fun NavRow(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
-    valueColor: Color = WotaColor.textMid,
+    valueColor: Color = Color(0xFF94A3B8),
     sub: String? = null,
     onClick: () -> Unit
 ) {
-    // 画布 96「导航行」：按下白 6% 行底由中心向两侧展开（Ink bloom 变体）+ › 右移 4vp 回弹，
-    // 走 motion.float（.32/.65、415、120线性、reduced 0）；只动 graphicsLayer，不改行高/回调。
     val motion = LocalMotion.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -2305,20 +2448,20 @@ private fun NavRow(
                     transformOrigin = TransformOrigin(0.5f, 0.5f)
                 }
                 .background(
-                    Color.White.copy(alpha = 0.06f),
-                    RoundedCornerShape(WotaShape.chip)
+                    Color.White.copy(alpha = 0.05f),
+                    RoundedCornerShape(8.dp)
                 )
         )
         Row(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = WotaHit.min)
+                .heightIn(min = 44.dp)
                 .clickable(
                     interactionSource = interaction,
                     indication = null,
                     onClick = onClick
                 )
-                .padding(vertical = WotaSpace.xs),
+                .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             RowLabel(text = label, sub = sub, modifier = Modifier.weight(1f))
@@ -2326,18 +2469,20 @@ private fun NavRow(
             if (value.isNotEmpty()) {
                 Text(
                     text = value,
-                    style = MonoStyle.copy(fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Normal),
+                    style = MonoStyle.copy(fontSize = 10.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium),
                     color = valueColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(4.dp))
             }
-            Text(
-                text = "›",
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 16.sp),
-                color = WotaColor.textMid,
-                modifier = Modifier.graphicsLayer { translationX = arrowShift * 4.dp.toPx() }
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = null,
+                tint = Color(0xFF8B95A5),
+                modifier = Modifier
+                    .size(16.dp)
+                    .graphicsLayer { translationX = arrowShift * 3.dp.toPx() }
             )
         }
     }
@@ -2371,7 +2516,7 @@ private fun PermStatusDot(granted: Boolean, modifier: Modifier = Modifier) {
     )
 }
 
-/** 画布 03 复选格：13×13 r4 勾选框 + 标签；选中 brand 实心 + 深色 ✓，未选白 26% 描边 + textMid。 */
+/** 精密复选格：15×15 r4 勾选框 + 精准矢量对勾 + 11sp 标签。 */
 @Composable
 private fun CheckCell(
     text: String,
@@ -2379,9 +2524,7 @@ private fun CheckCell(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val boxShape = RoundedCornerShape(WotaShape.check)
-    // 画布 96「复选 Check key」：勾选/取消时 ✓ 走 alpha+scale 弹出（只动 transform，
-    // 颜色与 13×13 盒布局保持瞬时；reduced 由 MotionSpec 0ms 直达）。
+    val boxShape = RoundedCornerShape(4.dp)
     val motion = LocalMotion.current
     val checkKey by animateFloatAsState(
         targetValue = if (checked) 1f else 0f,
@@ -2390,45 +2533,47 @@ private fun CheckCell(
     )
     Row(
         modifier
-            .heightIn(min = WotaHit.min)
-            .clip(RoundedCornerShape(WotaShape.chip))
+            .heightIn(min = 38.dp)
+            .clip(RoundedCornerShape(7.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = WotaSpace.xxs),
+            .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             Modifier
-                .size(13.dp)
+                .size(15.dp)
                 .clip(boxShape)
-                .background(if (checked) WotaColor.accent else Color.Transparent)
+                .background(if (checked) Color(0xFF2563EB) else Color.White.copy(alpha = 0.04f))
                 .border(
                     width = 1.dp,
-                    color = if (checked) WotaColor.accent else Color.White.copy(alpha = 0.26f),
+                    color = if (checked) Color(0xFF60A5FA) else Color.White.copy(alpha = 0.24f),
                     shape = boxShape
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = "✓",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
-                    lineHeight = 10.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = Color(0xFF14100D),
-                modifier = Modifier.graphicsLayer {
-                    alpha = checkKey.coerceIn(0f, 1f)
-                    val s = 0.65f + 0.35f * checkKey
-                    scaleX = if (checkKey <= 0.001f) 0.65f else s
-                    scaleY = if (checkKey <= 0.001f) 0.65f else s
-                }
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier
+                    .size(11.dp)
+                    .graphicsLayer {
+                        alpha = checkKey.coerceIn(0f, 1f)
+                        val s = 0.65f + 0.35f * checkKey
+                        scaleX = if (checkKey <= 0.001f) 0.65f else s
+                        scaleY = if (checkKey <= 0.001f) 0.65f else s
+                    }
             )
         }
-        Spacer(Modifier.width(WotaSpace.xs))
+        Spacer(Modifier.width(7.dp))
         Text(
             text = text,
-            style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp, lineHeight = 14.sp),
-            color = if (checked) WotaColor.textHi else WotaColor.textMid,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
+                fontWeight = if (checked) FontWeight.Medium else FontWeight.Normal
+            ),
+            color = if (checked) Color(0xFFF1F5F9) else Color(0xFF8B95A5),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -2438,20 +2583,24 @@ private fun CheckCell(
 @Composable
 private fun InfoRow(label: String, value: String) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = WotaHit.min).padding(vertical = WotaSpace.xs),
+        Modifier.fillMaxWidth().heightIn(min = 42.dp).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             label,
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 16.sp),
-            color = WotaColor.textHi,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
+                fontWeight = FontWeight.Medium
+            ),
+            color = Color(0xFFF1F5F9),
             modifier = Modifier.weight(1f)
         )
         Spacer(Modifier.width(WotaSpace.s))
         Text(
             value,
-            style = MonoStyle.copy(fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Normal),
-            color = WotaColor.textMid,
+            style = MonoStyle.copy(fontSize = 10.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Normal),
+            color = Color(0xFF94A3B8),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.End
@@ -2635,22 +2784,26 @@ private fun UpdateSection() {
     ) {
         Text(
             text = stringResource(R.string.set_update),
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 16.sp),
-            color = WotaColor.textHi,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
+                fontWeight = FontWeight.Medium
+            ),
+            color = Color(0xFFF1F5F9),
             modifier = Modifier.weight(1f)
         )
         Spacer(Modifier.width(WotaSpace.s))
         Text(
             text = stringResource(statusRes),
-            style = MonoStyle.copy(fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Normal),
-            // 失败用 WotaRec 红强调（与权限「未授权」同语义）；其余小字灰安静态
-            color = if (rowState == UpdateRowState.Failed) WotaColor.warning else WotaColor.textMid
+            style = MonoStyle.copy(fontSize = 10.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Normal),
+            color = if (rowState == UpdateRowState.Failed) WotaColor.warning else Color(0xFF94A3B8)
         )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = "›",
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 16.sp),
-            color = WotaColor.textMid
+        Spacer(Modifier.width(4.dp))
+        Icon(
+            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            contentDescription = null,
+            tint = Color(0xFF8B95A5),
+            modifier = Modifier.size(16.dp)
         )
     }
 
@@ -2787,8 +2940,8 @@ private fun UpdatePromptDialog(
                 GlassSurface(
                     modifier = Modifier.fillMaxWidth(),
                     tier = WotaGlass.regular,
-                    corner = WotaShape.sheet,
-                    tint = WotaColor.surface,
+                    corner = 20.dp,
+                    tint = Color(0xFF131720),
                 ) {
                     Column(Modifier.fillMaxWidth().padding(20.dp)) {
                         UpdateDialogHeader(
@@ -2847,12 +3000,17 @@ private fun UpdateDialogHeader(
     onClose: (() -> Unit)?
 ) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = WotaHit.min),
+        Modifier.fillMaxWidth().heightIn(min = 36.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontSize = 14.5.sp,
+                lineHeight = 19.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.2.sp
+            ),
             color = titleColor,
             modifier = Modifier.weight(1f)
         )
@@ -2860,34 +3018,37 @@ private fun UpdateDialogHeader(
             Spacer(Modifier.width(WotaSpace.s))
             Text(
                 text = meta,
-                style = MonoStyle.copy(fontSize = 9.sp, lineHeight = 12.sp, fontWeight = FontWeight.Normal),
-                color = WotaColor.textMid,
+                style = MonoStyle.copy(fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium),
+                color = Color(0xFF93C5FD),
                 maxLines = 1
             )
         }
         if (onClose != null) {
-            Spacer(Modifier.width(WotaSpace.xs))
+            Spacer(Modifier.width(WotaSpace.s))
             Box(
                 Modifier
-                    .size(WotaHit.min)
+                    .size(28.dp)
                     .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.14f), CircleShape)
                     .clickable(onClick = onClose),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "×",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 16.sp),
-                    color = WotaColor.textMid
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.close),
+                    tint = Color.White.copy(alpha = 0.78f),
+                    modifier = Modifier.size(13.dp)
                 )
             }
         }
     }
 }
 
-/** 23 更新弹窗头部分隔线（画布 #3A3A3A@60%）。 */
+/** 更新弹窗头部分隔线（0.5dp 极细白 10%）。 */
 @Composable
 private fun UpdateDialogDivider() {
-    Box(Modifier.fillMaxWidth().height(1.dp).background(WotaColor.divider.copy(alpha = 0.6f)))
+    Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color.White.copy(alpha = 0.10f)))
 }
 
 /** 下载进度对话框：n% + 已下/总 MB + 取消；完成换「安装」，失败/安装拒绝换「关闭 + 重试」 */
@@ -2914,8 +3075,8 @@ private fun UpdateDownloadDialog(
                 GlassSurface(
                     modifier = Modifier.fillMaxWidth(),
                     tier = WotaGlass.regular,
-                    corner = WotaShape.sheet,
-                    tint = WotaColor.surface,
+                    corner = 20.dp,
+                    tint = Color(0xFF131720),
                 ) {
                     Column(Modifier.fillMaxWidth().padding(20.dp)) {
                         // Y46：安装启动失败先于 done 判定——两态不再可能同时渲染成「下载完成」。
@@ -3071,35 +3232,37 @@ private fun UpdateDialogActions(actions: List<Pair<String, () -> Unit>>) {
     val cancelLabel = stringResource(R.string.set_update_cancel)
     Row(
         Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
         verticalAlignment = Alignment.CenterVertically
     ) {
         actions.forEachIndexed { i, (label, action) ->
             val last = i == actions.lastIndex
-            // 下载/测速态只有一枚「取消」：它是次要动作（画布 23 状态 B），不涂成主按钮色
             val primary = last && !(actions.size == 1 && label == cancelLabel)
+            val btnShape = RoundedCornerShape(10.dp)
             Box(
                 Modifier
-                    .heightIn(min = 36.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                    .heightIn(min = 34.dp)
+                    .clip(btnShape)
                     .then(
                         if (primary) {
-                            Modifier.background(WotaColor.accent)
+                            Modifier
+                                .background(Color(0xFF2563EB).copy(alpha = 0.85f))
+                                .border(0.75.dp, Color(0xFF60A5FA), btnShape)
                         } else {
                             Modifier
-                                .background(WotaColor.surfaceHigh)
-                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .border(0.75.dp, Color.White.copy(alpha = 0.16f), btnShape)
                         }
                     )
                     .clickable(onClick = action)
-                    .padding(horizontal = 18.dp, vertical = 9.dp),
+                    .padding(horizontal = 16.dp, vertical = 7.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp, lineHeight = 14.sp),
                     color = Color.White,
-                    fontWeight = if (last) FontWeight.Bold else FontWeight.Normal
+                    fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium
                 )
             }
         }

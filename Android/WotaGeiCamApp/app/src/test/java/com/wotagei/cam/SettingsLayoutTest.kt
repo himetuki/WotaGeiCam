@@ -54,6 +54,7 @@ class SettingsLayoutTest {
         assertEquals(0, columnOfBlock(SettingsBlock.MOTION))
         assertEquals(0, columnOfBlock(SettingsBlock.BRIGHTNESS))
         assertEquals(0, columnOfBlock(SettingsBlock.TEXT))
+        assertEquals(0, columnOfBlock(SettingsBlock.SLIDER))
         assertEquals(0, columnOfBlock(SettingsBlock.PERM))
         assertEquals(0, columnOfBlock(SettingsBlock.STORAGE))
         assertEquals(0, columnOfBlock(SettingsBlock.FEEDBACK))
@@ -63,7 +64,6 @@ class SettingsLayoutTest {
         assertEquals(1, columnOfBlock(SettingsBlock.COMPARE))
         assertEquals(1, columnOfBlock(SettingsBlock.DIAG))
         assertEquals(1, columnOfBlock(SettingsBlock.ABOUT))
-        assertEquals(1, columnOfBlock(SettingsBlock.SLIDER))
     }
 
     @Test
@@ -98,7 +98,7 @@ class SettingsLayoutTest {
     @Test
     fun `两栏各自保持画布03的视觉顺序`() {
         val plan = layoutPlanOf(766)
-        // 画布 03：左 8 组（开机初始值→…→问题反馈）；右 6 组 + 滑杆吸附（画布未列）排最末
+        // 画布 03 + 滑杆迁至左栏（文本高度与权限状态之间）：左 9 组 / 右 6 组
         assertEquals(
             listOf(
                 SettingsBlock.DEFAULT,
@@ -106,6 +106,7 @@ class SettingsLayoutTest {
                 SettingsBlock.MOTION,
                 SettingsBlock.BRIGHTNESS,
                 SettingsBlock.TEXT,
+                SettingsBlock.SLIDER,
                 SettingsBlock.PERM,
                 SettingsBlock.STORAGE,
                 SettingsBlock.FEEDBACK,
@@ -120,7 +121,6 @@ class SettingsLayoutTest {
                 SettingsBlock.COMPARE,
                 SettingsBlock.DIAG,
                 SettingsBlock.ABOUT,
-                SettingsBlock.SLIDER,
             ),
             plan.right,
         )
@@ -136,6 +136,7 @@ class SettingsLayoutTest {
                 SettingsBlock.MOTION,
                 SettingsBlock.BRIGHTNESS,
                 SettingsBlock.TEXT,
+                SettingsBlock.SLIDER,
                 SettingsBlock.PERM,
                 SettingsBlock.STORAGE,
                 SettingsBlock.FEEDBACK,
@@ -150,7 +151,6 @@ class SettingsLayoutTest {
                 SettingsBlock.COMPARE,
                 SettingsBlock.DIAG,
                 SettingsBlock.ABOUT,
-                SettingsBlock.SLIDER,
             ),
             plan.right,
         )

@@ -4,10 +4,13 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -27,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
@@ -51,6 +55,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wotagei.cam.R
@@ -58,7 +63,9 @@ import com.wotagei.cam.ui.anim.LocalMotion
 import com.wotagei.cam.ui.design.WotaColor
 import com.wotagei.cam.ui.design.WotaGlass
 import com.wotagei.cam.ui.design.WotaHit
+import com.wotagei.cam.ui.design.WotaPillPopup
 import com.wotagei.cam.ui.design.WotaShape
+import com.wotagei.cam.ui.design.pillAnchor
 import com.wotagei.cam.ui.design.wotaGlass
 import com.wotagei.cam.ui.theme.MonoStyle
 import kotlin.math.roundToInt
@@ -84,6 +91,7 @@ data class SliderDomain(val min: Int, val max: Int, val step: Int = 1) {
  *
  * 灰显档点击回调 [onUnsupported]（上层弹「本机不支持」提示）；[zeroValue] 非空时双击数值文本归零。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TierPicker(
     label: String,
@@ -97,18 +105,17 @@ fun TierPicker(
     zeroValue: Int? = null,
     onUnsupported: () -> Unit = {},
     note: String? = null,
-    /** 画布 03 设置页：默认收成「label | 当前值 | ›」单行（48dp），点行展开原药丸选择器；弹窗保持默认 inline。 */
+    /** 设置页模式：收成「label | 值胶囊 | ›」单行，点击锚定弹出光学玻璃小弹窗（跟随动画风格）；弹窗内保持 inline。 */
     collapsedRow: Boolean = false
 ) {
     val continuousDomain = slider?.takeIf { it.usable }
     var continuous by remember(label) { mutableStateOf(false) }
     val showSlider = continuous && continuousDomain != null
     var expanded by remember(label) { mutableStateOf(false) }
+    var rowAnchor by remember(label) { mutableStateOf(IntRect.Zero) }
     val rowMotion = LocalMotion.current
     val rowInteraction = remember(label) { MutableInteractionSource() }
     val rowPressed by rowInteraction.collectIsPressedAsState()
-    // 画布 96「导航行 Sweep button」：按下白 6% 行底自左向右擦入，› 右移 4vp 回弹；
-    // 只动 graphicsLayer scale/translation，不改展开/选档/数值同帧更新。
     val sweep = remember { Animatable(0f) }
     LaunchedEffect(rowPressed) {
         sweep.animateTo(if (rowPressed) 1f else 0f, rowMotion.float)
@@ -120,7 +127,11 @@ fun TierPicker(
     )
     Column(modifier.fillMaxWidth()) {
         if (collapsedRow) {
-            Box(Modifier.fillMaxWidth()) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .pillAnchor { rowAnchor = it }
+            ) {
                 Box(
                     Modifier
                         .matchParentSize()
@@ -129,53 +140,146 @@ fun TierPicker(
                             transformOrigin = TransformOrigin(0f, 0.5f)
                         }
                         .background(
-                            Color.White.copy(alpha = 0.06f),
-                            RoundedCornerShape(WotaShape.chip)
+                            Color.White.copy(alpha = 0.05f),
+                            RoundedCornerShape(8.dp)
                         )
                 )
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .heightIn(min = WotaHit.min)
+                        .heightIn(min = 44.dp)
                         .clickable(
                             interactionSource = rowInteraction,
                             indication = null,
                             enabled = enabled
                         ) { expanded = !expanded }
-                        .padding(vertical = 2.dp),
+                        .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 16.sp),
-                    color = if (enabled) WotaColor.textHi else WotaColor.textMid,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = format(selected),
-                    style = MonoStyle.copy(fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Normal),
-                    color = if (enabled) WotaColor.textMid else WotaColor.textLo,
-                    maxLines = 1,
-                    modifier = if (zeroValue == null) Modifier
-                    else Modifier
-                        .widthIn(min = 56.dp, max = 110.dp)
-                        .height(26.dp)
-                        .pointerInput(zeroValue) {
-                            detectTapGestures(onDoubleTap = { onPick(zeroValue) })
-                        }
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "›",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 16.sp),
-                    color = WotaColor.textMid,
-                    modifier = Modifier.graphicsLayer {
-                        translationX = arrowShift * 4.dp.toPx()
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        color = if (enabled) Color(0xFFF1F5F9) else WotaColor.textMid,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    val badgeShape = RoundedCornerShape(7.dp)
+                    Box(
+                        Modifier
+                            .clip(badgeShape)
+                            .background(
+                                if (expanded) Color(0xFF2563EB).copy(alpha = 0.22f)
+                                else Color.White.copy(alpha = 0.06f)
+                            )
+                            .border(
+                                width = 0.75.dp,
+                                color = if (expanded) Color(0xFF60A5FA).copy(alpha = 0.80f)
+                                else Color.White.copy(alpha = 0.12f),
+                                shape = badgeShape
+                            )
+                            .then(
+                                if (zeroValue == null) Modifier
+                                else Modifier.pointerInput(zeroValue) {
+                                    detectTapGestures(onDoubleTap = { onPick(zeroValue) })
+                                }
+                            )
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = format(selected),
+                            style = MonoStyle.copy(
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = when {
+                                !enabled -> WotaColor.textLo
+                                expanded -> Color(0xFF93C5FD)
+                                else -> Color(0xFFDCE7F7)
+                            },
+                            maxLines = 1
+                        )
                     }
-                )
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = if (expanded) Color(0xFF93C5FD) else Color(0xFF8B95A5),
+                        modifier = Modifier
+                            .size(16.dp)
+                            .graphicsLayer {
+                                translationX = arrowShift * 3.dp.toPx()
+                            }
+                    )
+                }
+            }
+            if (expanded) {
+                WotaPillPopup(
+                    anchor = rowAnchor,
+                    onDismiss = { expanded = false },
+                    title = label,
+                    valueText = format(selected),
+                    maxWidth = 340.dp,
+                    contentPadding = 16.dp,
+                    verticalPadding = 12.dp,
+                    showDismiss = false
+                ) {
+                    val domain = continuousDomain
+                    if (showSlider && domain != null) {
+                        ContinuousSlider(
+                            label = label,
+                            value = selected.toFloat(),
+                            valueRange = domain.min.toFloat()..domain.max.toFloat(),
+                            onValueChange = { onPick(it.roundToInt()) },
+                            quantize = domain.step.toFloat(),
+                            enabled = enabled,
+                            zeroValue = zeroValue?.toFloat(),
+                            format = { format(it.roundToInt()) },
+                            modifier = Modifier.padding(vertical = 2.dp)
+                        )
+                    } else {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items.forEach { item ->
+                                TierPill(
+                                    text = item.label,
+                                    selected = item.value == selected,
+                                    supported = item.supported,
+                                    enabled = enabled,
+                                    onClick = {
+                                        if (item.supported) {
+                                            onPick(item.value)
+                                            expanded = false
+                                        } else {
+                                            onUnsupported()
+                                        }
+                                    },
+                                    onLongPress = { if (domain != null && enabled) continuous = true }
+                                )
+                            }
+                        }
+                    }
+                    if (!note.isNullOrBlank()) {
+                        Text(
+                            text = note,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                lineHeight = 14.sp
+                            ),
+                            color = Color(0xFF94A3B8),
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
                 }
             }
         } else {
@@ -187,58 +291,53 @@ fun TierPicker(
                 onToggleSlider = { continuous = !continuous },
                 enabled = enabled
             )
-        }
-        val domain = continuousDomain
-        val showPills = !collapsedRow || expanded
-        if (showSlider && domain != null) {
-            ContinuousSlider(
-                label = label,
-                value = selected.toFloat(),
-                valueRange = domain.min.toFloat()..domain.max.toFloat(),
-                onValueChange = { onPick(it.roundToInt()) },
-                quantize = domain.step.toFloat(),
-                enabled = enabled,
-                zeroValue = zeroValue?.toFloat(),
-                format = { format(it.roundToInt()) },
-                modifier = Modifier.padding(top = 2.dp)
-            )
-        } else if (showPills) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                items.forEach { item ->
-                    TierPill(
-                        text = item.label,
-                        selected = item.value == selected,
-                        supported = item.supported,
-                        enabled = enabled,
-                        onClick = {
-                            if (item.supported) {
-                                onPick(item.value)
-                                if (collapsedRow) expanded = false
-                            } else {
-                                onUnsupported()
-                            }
-                        },
-                        onLongPress = { if (domain != null && enabled) continuous = true }
-                    )
+            val domain = continuousDomain
+            if (showSlider && domain != null) {
+                ContinuousSlider(
+                    label = label,
+                    value = selected.toFloat(),
+                    valueRange = domain.min.toFloat()..domain.max.toFloat(),
+                    onValueChange = { onPick(it.roundToInt()) },
+                    quantize = domain.step.toFloat(),
+                    enabled = enabled,
+                    zeroValue = zeroValue?.toFloat(),
+                    format = { format(it.roundToInt()) },
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    items.forEach { item ->
+                        TierPill(
+                            text = item.label,
+                            selected = item.value == selected,
+                            supported = item.supported,
+                            enabled = enabled,
+                            onClick = {
+                                if (item.supported) {
+                                    onPick(item.value)
+                                } else {
+                                    onUnsupported()
+                                }
+                            },
+                            onLongPress = { if (domain != null && enabled) continuous = true }
+                        )
+                    }
                 }
             }
         }
         note?.let {
-            // 说明不限行数（2026-10-28 用户反馈：部分设备上「启动后自动亮屏」的说明被截断）——
-            // 说明句在窄屏/大字体下两行都装不下，maxLines=1+Ellipsis 会把关键尾句（"0 = 关闭"这类）
-            // 吞掉。消费方（设置页/参数弹层）都是纵向可滚容器，高度增长有处去。
             Text(
                 text = it,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 12.sp),
-                color = WotaColor.textMid,
-                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, lineHeight = 13.5.sp),
+                color = Color(0xFF8B95A5),
+                modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
             )
         }
     }
@@ -358,19 +457,18 @@ private fun TierPill(
         targetValue = if (pressed) motion.pressScale else 1f,
         animationSpec = motion.press
     )
-    // 2026-12-21 液态玻璃：纸面设置页档位药丸走 glassThin（与 ChipCell 同族）；选中 = brand 18% 洗底 +
-    // brand 55% 描边。保留 background(tierFill) 的修饰符顺序（alpha 在外、background 在内）。
-    val tierFill = if (selected) WotaColor.accent.copy(alpha = 0.18f) else Color.Transparent
+    // 专业摄影光学黑玻璃档位键：电影蓝微光激活态 + 利落 r8 圆角。
+    // 严格保留修饰符顺序：.alpha(tierAlpha) 排在 .background(tierFill) 之前（TierPillAlphaGuardTest）。
+    val tierShape = RoundedCornerShape(9.dp)
+    val tierFill = if (selected) Color(0xFF2563EB).copy(alpha = 0.26f) else Color.Transparent
     val tierAlpha by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (supported && enabled) 1f else 0.35f,
         animationSpec = motion.float
     )
-    // 禁用时数值色也退到暗阶（与 PillSlider 的 B11 口径同一枚"禁用态灰显"）：只靠 alpha 时
-    // 选中档的白字仍显得"活着"
     val tierTextColor = when {
         !enabled -> WotaColor.textLo
-        selected -> WotaColor.onAccent
-        else -> WotaColor.textHi
+        selected -> Color(0xFFF8FAFC)
+        else -> Color(0xFFCBD5E1)
     }
     Row(
         modifier = Modifier
@@ -378,13 +476,14 @@ private fun TierPill(
             .alpha(tierAlpha)
             .wotaGlass(
                 tier = WotaGlass.thin,
-                shape = WotaShape.pill,
-                tint = WotaColor.surface,
-                borderColor = if (selected) WotaColor.accent else Color.White,
-                borderAlpha = if (selected) 0.55f else WotaGlass.BORDER_ALPHA,
+                shape = tierShape,
+                tint = Color(0xFF1A202C),
+                tintAlpha = if (selected) 0.35f else 0.72f,
+                borderColor = if (selected) Color(0xFF60A5FA) else Color.White,
+                borderAlpha = if (selected) 0.85f else 0.14f,
             )
+            .clip(tierShape)
             .background(tierFill)
-            .clip(WotaShape.pill)
             .combinedClickable(
                 enabled = enabled,
                 onClick = onClick,
@@ -392,12 +491,16 @@ private fun TierPill(
                 interactionSource = interaction,
                 indication = null
             )
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 13.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontSize = 11.5.sp,
+                lineHeight = 15.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+            ),
             color = tierTextColor
         )
     }

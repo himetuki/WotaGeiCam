@@ -48,9 +48,9 @@
     <string name="set_frost_blur">HUD 毛玻璃背板</string>
     <string name="set_frost_blur_note">取景控件底板透出被模糊的实时画面。仅 GPU 模式生效；关掉即回到现在的观感。</string>
 
-    <!-- 滑杆吸附（2026-10-21：逐参数在刻度吸附 / 连续值之间切换） -->
-    <string name="set_group_slider">滑杆吸附</string>
-    <string name="set_slider_note">默认每根滑杆拖动都会吸附到刻度。点选下面某个参数，它的滑杆改为连续值，可以停在任意位置（例如变焦 1.2×、1.7×）。曝光补偿、斑马纹阈值、并入门槛本身按整数逐格取值，不在此列。</string>
+    <!-- 滑杆（2026-10-21：逐参数在刻度吸附 / 连续值之间切换；2026-12-22 精简标题与说明） -->
+    <string name="set_group_slider">滑杆</string>
+    <string name="set_slider_note">勾选的参数关闭刻度吸附，支持连续微调。</string>
 
     <!-- 参考线默认 -->
     <string name="set_group_refline">参考线默认</string>

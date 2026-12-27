@@ -799,15 +799,20 @@ fun WotaPillPopup(
             corner = WotaShape.sheet,
             tint = if (ambientBright) Color(0xFF0E1117) else Color(0xFF13161C),
         ) {
-            // API<31 无真实模糊：在 GlassSurface 0.72 实底之上补深沉烟熏玻璃层，
-            // 彻底隔绝底层参考线/文字叠影，同时保留通透光学质感。
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-                Box(
-                    Modifier
-                        .matchParentSize()
-                        .background(WotaColor.scrim.copy(alpha = if (ambientBright) 0.72f else 0.64f))
-                )
-            }
+            // 深沉烟熏光学玻璃底衬：彻底隔绝底层参考线/文字重影，同时保留通透微光层次。
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(
+                        Color(0xFF0E1118).copy(
+                            alpha = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                                if (ambientBright) 0.84f else 0.78f
+                            } else {
+                                if (ambientBright) 0.72f else 0.68f
+                            }
+                        )
+                    )
+            )
             Column(
                 Modifier.padding(horizontal = effContentPad, vertical = effVerticalPad),
                 verticalArrangement = Arrangement.spacedBy(gapDp.dp)

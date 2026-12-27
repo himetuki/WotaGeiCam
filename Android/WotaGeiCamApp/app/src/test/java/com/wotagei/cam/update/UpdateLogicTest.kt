@@ -106,12 +106,45 @@ class UpdateLogicTest {
         assertFalse(CompareVersions.isNewerAvailable("0.2.2.02", "v0.2.2.01"))
         // 旧 r 版本 → 新四位版本（0.2.2.01 > 0.0.12-r23）提示更新
         assertTrue(CompareVersions.isNewerAvailable("0.0.12-r23", "v0.2.2.01"))
+        assertTrue(CompareVersions.isNewerAvailable("0.0.12-r23-lite", "v0.2.2.84"))
+        assertTrue(CompareVersions.isNewerAvailable("0.0.7", "v0.2.2.01"))
+        assertTrue(CompareVersions.isNewerAvailable("0.0.10-r01", "v0.2.2"))
+        assertTrue(CompareVersions.isNewerAvailable("0.2.2", "v0.2.2.01"))
+        assertTrue(CompareVersions.isNewerAvailable("0.2.2-lite", "v0.2.2.01"))
         assertTrue(CompareVersions.isNewerAvailable("0.2.2.01-lite", "v0.2.2.02"))
         assertEquals(0, CompareVersions.compare("0.2.2.01-lite", "v0.2.2.01"))
         // 第四段必须两位检查点（旧保守口径：单段/三位/带 -r 的新格式一律解析失败）
         assertNull(CompareVersions.compare("0.2.2.01", "v0.2.2.1"))
         assertNull(CompareVersions.compare("0.2.2.01", "v0.2.2.001"))
         assertNull(CompareVersions.compare("0.2.2.01", "v0.2.2.01-r01"))
+    }
+
+    @Test
+    fun `跨版本格式探测编排_旧版0_0_12_r23_lite发现v0_2_2_84并绑定正确versionName`() {
+        val liteAsset = "WotaGeiCam-v0.2.2.84-lite-universal-release-Android.apk"
+        val fullAsset = "WotaGeiCam-v0.2.2.84-full-universal-release-Android.apk"
+        val json = """{"tag_name":"v0.2.2.84","assets":[
+            {"name":"$fullAsset","browser_download_url":"https://example.invalid/$fullAsset","size":10},
+            {"name":"$liteAsset","browser_download_url":"https://example.invalid/$liteAsset","size":8}
+        ]}"""
+        val liteRes = probeLatestRelease(
+            localVersionName = "0.0.12-r23-lite",
+            fetchJson = { json },
+            fetchRedirectLocation = { null },
+            flavor = "lite"
+        ) as ProbeResult.UpdateAvailable
+        assertEquals("v0.2.2.84", liteRes.latestTag)
+        assertEquals(liteAsset, liteRes.assetName)
+        assertEquals("0.2.2.84-lite", liteRes.selection.expectedVersionName)
+
+        val fullRes = probeLatestRelease(
+            localVersionName = "0.0.12-r23",
+            fetchJson = { json },
+            fetchRedirectLocation = { null },
+            flavor = "full"
+        ) as ProbeResult.UpdateAvailable
+        assertEquals(fullAsset, fullRes.assetName)
+        assertEquals("0.2.2.84", fullRes.selection.expectedVersionName)
     }
 
     @Test
