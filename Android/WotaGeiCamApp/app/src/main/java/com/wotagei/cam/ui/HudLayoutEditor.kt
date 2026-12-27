@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -619,7 +621,7 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier
             .fillMaxSize()
-            .background(WotaColor.bg)
+            .background(Color(0xFF0A0C10))
     ) {
         // ---- 安全区：位置表 (x, y) 的坐标参考，与录制页同一条（套 safeDrawing 之后那块）
         Box(
@@ -672,7 +674,7 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                             for (col in 1 until box.cols) {
                                 val x = col * cellPx.toFloat()
                                 drawLine(
-                                    WotaColor.divider,
+                                    Color.White.copy(alpha = 0.08f),
                                     Offset(x, 0f),
                                     Offset(x, size.height),
                                     strokeWidth = linkEdge.width,
@@ -684,7 +686,7 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                             for (row in 1 until box.rows) {
                                 val y = row * cellPx.toFloat()
                                 drawLine(
-                                    WotaColor.divider,
+                                    Color.White.copy(alpha = 0.08f),
                                     Offset(0f, y),
                                     Offset(size.width, y),
                                     strokeWidth = linkEdge.width,
@@ -995,6 +997,10 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         // 本批修掉上一批那条残留：用户把顶栏**整枚容器**拖进那三颗的矩形里，整枚容器被钳到操作栏下缘
         // 之下（[clampZonePos] 的 topZoneMinYDp），那几像素不再既点不到也拖不动。
         // ⚠ 录制页恒传 0（它的 topAvoidDp 是实测顶栏高、不是操作栏）⇒ 同一份表在两页渲染同一位置。
+        val barDensity = remember(density) {
+            Density(density.density, density.fontScale.coerceAtMost(1.05f))
+        }
+        CompositionLocalProvider(LocalDensity provides barDensity) {
         Column(
             Modifier
                 .align(Alignment.TopStart)
@@ -1108,8 +1114,9 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 )
             }
             hint?.let {
-                Text(text = it, style = WotaType.caption, color = WotaColor.accent)
+                Text(text = it, style = WotaType.caption, color = Color(0xFF93C5FD))
             }
+        }
         }
     }
 }

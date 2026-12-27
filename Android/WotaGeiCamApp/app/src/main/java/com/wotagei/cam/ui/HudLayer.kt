@@ -2221,9 +2221,9 @@ fun HudBottomZone(
     val dragY = rememberUpdatedState(drag?.onDragY)
     val drop = rememberUpdatedState(drag?.onDrop)
     val lensEntry = HudEntry.of(CamPill.LENS)
-    // 槽内文字在 88dp 基准坐标系下保持克制专业比例（左槽 64×48 内四周留足宽松边距）
-    val slotMainStyle = hudScaledTextStyle(11f, 13.5f, FontWeight.SemiBold)
-    val slotSubStyle = hudScaledTextStyle(8.5f, 10.5f, FontWeight.Normal)
+    // 槽内文字在 88dp 基准坐标系下与右侧 20dp 相册图标体量均衡（0.72x 缩放下实显清晰、四周仍留足边距）
+    val slotMainStyle = hudScaledTextStyle(12.5f, 15f, FontWeight.SemiBold)
+    val slotSubStyle = hudScaledTextStyle(9.5f, 11.5f, FontWeight.Medium)
     CompositionLocalProvider(LocalDensity provides density) {
     Box(
         modifier

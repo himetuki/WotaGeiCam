@@ -461,17 +461,15 @@ private fun WotaChipImpl(
      * 选中 = [WotaColor.accentSurface]——13sp 白字要过 AA 正文，白字对 #007DFF 只有 3.91:1，
      * 对旧蓝 5.55:1（scripts/contrast-audit.py 实测），所以承载小字的选中面不走 [WotaColor.accent]。
      */
-    val labelColor = if (selected) WotaColor.onAccent else WotaColor.textHi
-    // 2026-12-21 液态玻璃：纸面页（frost == null）统一走 glassThin；选中 = brand 18% 洗底 +
-    // accent 55% 描边（画布 87 工具胶囊选中态）。HUD 仍保留 GL 霜路径（wotaHudCard + accentSurface 实底），
-    // 等 P1 录制页换装时再迁。两路都保留 1vp 高光/描边纪律。
+    val labelColor = if (selected) Color(0xFFF8FAFC) else Color(0xFFCBD5E1)
+    // 专业摄影光学黑玻璃胶囊：纸面页走深邃光学暗玻璃 + 电影蓝微光激活态；HUD 仍保留 GL 霜路径。
     val chipGlass = Modifier.wotaGlass(
         tier = WotaGlass.thin,
         shape = chipShape,
-        tint = if (selected) WotaColor.accent else WotaColor.surface,
-        tintAlpha = if (selected) 0.18f else null,
-        borderColor = if (selected) WotaColor.accent else Color.White,
-        borderAlpha = if (selected) 0.55f else WotaGlass.BORDER_ALPHA,
+        tint = if (selected) Color(0xFF2563EB) else Color(0xFF161B26),
+        tintAlpha = if (selected) 0.26f else 0.72f,
+        borderColor = if (selected) Color(0xFF60A5FA) else Color.White,
+        borderAlpha = if (selected) 0.85f else 0.14f,
     )
     val surfaceModifier = if (frost != null) {
         Modifier
@@ -483,10 +481,6 @@ private fun WotaChipImpl(
     val clickable = if (onClick == null) modifier else modifier
         .clip(chipShape)
         .then(
-            // 点按与长按都开同一个就近面板（2026-10-17 用户拍板：点按出弹窗更顺手），
-            // 共用同一枚 interactionSource，按压缩放才不会只认其中一个手势
-            // enabled 走 Compose 的 Disabled 语义：点击/长按都不回调，无障碍树如实报 enabled=false。
-            // 灰显视觉不在这里做——调用方用 valueColor=textLo 表达（见 WotaChip 的 [enabled] 注）
             if (onLongClick == null) Modifier.clickable(
                 interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick
             ) else Modifier.combinedClickable(
@@ -499,27 +493,24 @@ private fun WotaChipImpl(
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .then(surfaceModifier)
             .clip(chipShape)
-            // 高 28dp = HDS 件高档（ohos_id_piece_height，component-map Top 8 #3）：
-            // 18sp 行高 + 2×5dp 内边距正好 28，heightIn 兜住更小字体缩放的情形，随字体放大照常长高。
             .heightIn(min = 28.dp)
             .padding(horizontal = tier.horizontalPad, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
     ) {
         if (dot != null) {
             Box(Modifier.size(7.dp).background(dot, CircleShape))
         }
         Text(
             text = label,
-            // 最短 3 个汉字长（全局档）：与设置页 ChipCell 同一条规则，避免两字标签配长胶囊。
-            // 档位在 tier 里，竖 Dock 那两处走 Dock 档（2 汉字 + 8dp），#70 B
             modifier = Modifier.widthIn(
                 min = (WotaType.chip.fontSize.value * tier.minLabelEm * LocalDensity.current.fontScale).dp
             ),
             style = WotaType.chip,
             color = valueColor ?: labelColor,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
         )
         if (secondary != null) {
             Text(

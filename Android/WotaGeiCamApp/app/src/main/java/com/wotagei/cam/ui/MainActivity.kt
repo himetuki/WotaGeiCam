@@ -25,10 +25,20 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -38,10 +48,20 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner as ComposeLocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -70,6 +90,9 @@ import com.wotagei.cam.ui.anim.EXTRA_MERGE_HOOK
 import com.wotagei.cam.ui.anim.MergeDebugHook
 import com.wotagei.cam.ui.anim.MotionMode
 import com.wotagei.cam.ui.anim.WotaMotionProvider
+import com.wotagei.cam.ui.design.WotaGlass
+import com.wotagei.cam.ui.design.WotaType
+import com.wotagei.cam.ui.design.wotaGlass
 import com.wotagei.cam.ui.theme.TextScaleLayer
 import com.wotagei.cam.ui.theme.WotaTheme
 
@@ -640,20 +663,118 @@ private fun WotaRoot() {
     }
 
     if (showPermissionPrompt) {
-        AlertDialog(
+        val baseDensity = LocalDensity.current
+        val damped = remember(baseDensity) {
+            Density(baseDensity.density, baseDensity.fontScale.coerceAtMost(1.05f))
+        }
+        Dialog(
             onDismissRequest = { showPermissionPrompt = false },
-            title = { Text(stringResource(R.string.cam_perm_title), style = MaterialTheme.typography.titleMedium) },
-            text = { Text(stringResource(R.string.perm_denied_settings), style = MaterialTheme.typography.bodyMedium) },
-            confirmButton = {
-                TextButton(onClick = {
-                    showPermissionPrompt = false
-                    context.openAppSettings()
-                }) { Text(stringResource(R.string.perm_open_settings)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPermissionPrompt = false }) { Text(stringResource(R.string.cancel)) }
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            CompositionLocalProvider(LocalDensity provides damped) {
+                Column(
+                    Modifier
+                        .widthIn(min = 300.dp, max = 380.dp)
+                        .padding(horizontal = 20.dp)
+                        .wotaGlass(
+                            tier = WotaGlass.thick,
+                            shape = RoundedCornerShape(18.dp),
+                            tint = Color(0xFF131720),
+                            tintAlpha = 0.96f,
+                            borderColor = Color.White,
+                            borderAlpha = 0.16f,
+                        )
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.cam_perm_title),
+                            style = WotaType.title.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                            color = Color(0xFFF8FAFC),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(
+                            Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .wotaGlass(
+                                    tier = WotaGlass.thin,
+                                    shape = CircleShape,
+                                    tint = Color.White,
+                                    tintAlpha = 0.08f,
+                                    borderColor = Color.White,
+                                    borderAlpha = 0.14f,
+                                )
+                                .clickable { showPermissionPrompt = false },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("×", fontSize = 15.sp, color = Color(0xFF94A3B8))
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.perm_denied_settings),
+                        style = WotaType.label.copy(fontSize = 13.sp, lineHeight = 19.sp),
+                        color = Color(0xFFCBD5E1),
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .wotaGlass(
+                                    tier = WotaGlass.thin,
+                                    shape = RoundedCornerShape(10.dp),
+                                    tint = Color.White,
+                                    tintAlpha = 0.07f,
+                                    borderColor = Color.White,
+                                    borderAlpha = 0.14f,
+                                )
+                                .clickable { showPermissionPrompt = false }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.cancel),
+                                style = WotaType.label.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
+                                color = Color(0xFFCBD5E1),
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .wotaGlass(
+                                    tier = WotaGlass.thin,
+                                    shape = RoundedCornerShape(10.dp),
+                                    tint = Color(0xFF2563EB),
+                                    tintAlpha = 0.28f,
+                                    borderColor = Color(0xFF60A5FA),
+                                    borderAlpha = 0.85f,
+                                )
+                                .clickable {
+                                    showPermissionPrompt = false
+                                    context.openAppSettings()
+                                }
+                                .padding(horizontal = 18.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.perm_open_settings),
+                                style = WotaType.label.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
+                                color = Color(0xFFE0F2FE),
+                            )
+                        }
+                    }
+                }
             }
-        )
+        }
     }
 }
 
@@ -676,10 +797,8 @@ private fun applyPageMode(activity: Activity?, route: String?) {
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             controller.hide(WindowInsetsCompat.Type.systemBars())
         }
-        // 播放页：状态栏 + 导航栏都隐藏（2026-10-29 用户反馈：带小白条的设备上播放器底部被
-        // 导航条占出一段白色空带）。此前只藏状态栏是为了"视频面尺寸恒定"（29 §6.5），但导航条
-        // 常驻本身就是那段空带的来源；两端都藏后播放器全屏，呼出行为仍是滑动临时显示。
-        route == WotaNav.PLAYER -> {
+        // 播放页 & 分屏对比页：状态栏 + 导航栏双隐藏，全沉浸审片监视器视野。
+        route == WotaNav.PLAYER || route == WotaNav.COMPARE -> {
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             controller.hide(
                 WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars()

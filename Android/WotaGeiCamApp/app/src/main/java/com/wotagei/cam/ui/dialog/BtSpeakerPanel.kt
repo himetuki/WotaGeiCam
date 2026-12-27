@@ -26,12 +26,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bluetooth
-import androidx.compose.material.icons.automirrored.filled.BluetoothSearching
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.outlined.Bluetooth
+import androidx.compose.material.icons.automirrored.outlined.BluetoothSearching
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material.icons.outlined.SkipPrevious
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -131,7 +131,7 @@ fun BtSpeakerPanel(controller: BtSpeakerController, editable: Boolean) {
                     .alpha(if (editable || scanning) 1f else 0.4f)
             ) {
                 Icon(
-                    if (scanning) Icons.AutoMirrored.Filled.BluetoothSearching else Icons.Filled.Bluetooth,
+                    if (scanning) Icons.AutoMirrored.Outlined.BluetoothSearching else Icons.Outlined.Bluetooth,
                     contentDescription = stringResource(
                         if (scanning) R.string.bt_stop_scan else R.string.bt_start_scan
                     ),
@@ -240,7 +240,7 @@ fun BtSpeakerPanel(controller: BtSpeakerController, editable: Boolean) {
         // 音量：滑杆只吃 0..1，档位换算留在这里，maxVolume 一律运行时取
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(
-                Icons.AutoMirrored.Filled.VolumeUp,
+                Icons.AutoMirrored.Outlined.VolumeUp,
                 contentDescription = stringResource(R.string.bt_volume),
                 tint = WotaColor.textMid
             )
@@ -277,7 +277,7 @@ fun BtSpeakerPanel(controller: BtSpeakerController, editable: Boolean) {
                         .wotaGlass(tier = WotaGlass.thin, shape = CircleShape)
                         .alpha(if (editable) 1f else 0.4f)
                 ) {
-                    Icon(Icons.Filled.SkipPrevious, contentDescription = stringResource(R.string.bt_prev), tint = WotaColor.textHi)
+                    Icon(Icons.Outlined.SkipPrevious, contentDescription = stringResource(R.string.bt_prev), tint = WotaColor.textHi)
                 }
                 IconButton(
                     onClick = { controller.playPause() },
@@ -287,10 +287,10 @@ fun BtSpeakerPanel(controller: BtSpeakerController, editable: Boolean) {
                         .alpha(if (editable) 1f else 0.4f)
                 ) {
                     Icon(
-                        Icons.Filled.PlayArrow,
+                        Icons.Outlined.PlayArrow,
                         contentDescription = stringResource(R.string.bt_play_pause),
-                        tint = WotaColor.accent,
-                        modifier = Modifier.size(36.dp)
+                        tint = Color(0xFF93C5FD),
+                        modifier = Modifier.size(32.dp)
                     )
                 }
                 IconButton(
@@ -300,7 +300,7 @@ fun BtSpeakerPanel(controller: BtSpeakerController, editable: Boolean) {
                         .wotaGlass(tier = WotaGlass.thin, shape = CircleShape)
                         .alpha(if (editable) 1f else 0.4f)
                 ) {
-                    Icon(Icons.Filled.SkipNext, contentDescription = stringResource(R.string.bt_next), tint = WotaColor.textHi)
+                    Icon(Icons.Outlined.SkipNext, contentDescription = stringResource(R.string.bt_next), tint = WotaColor.textHi)
                 }
             }
         }

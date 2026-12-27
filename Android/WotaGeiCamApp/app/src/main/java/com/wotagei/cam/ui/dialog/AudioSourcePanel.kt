@@ -145,18 +145,18 @@ private fun AudioTabSegment(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(WotaShape.chip)
+    val shape = RoundedCornerShape(9.dp)
     Box(
         modifier
             .fillMaxWidth()
-            .heightIn(min = 28.dp)
+            .heightIn(min = 30.dp)
             .wotaGlass(
                 tier = WotaGlass.thin,
                 shape = shape,
-                tint = if (selected) WotaColor.accent else Color.White,
-                tintAlpha = if (selected) 0.18f else 0.06f,
-                borderColor = if (selected) WotaColor.accent else Color.White,
-                borderAlpha = if (selected) 0.55f else 0.12f,
+                tint = if (selected) Color(0xFF2563EB) else Color(0xFF161B26),
+                tintAlpha = if (selected) 0.26f else 0.72f,
+                borderColor = if (selected) Color(0xFF60A5FA) else Color.White,
+                borderAlpha = if (selected) 0.85f else 0.14f,
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 5.dp),
@@ -165,7 +165,7 @@ private fun AudioTabSegment(
         Text(
             text = label,
             style = WotaType.chip,
-            color = if (selected) WotaColor.textHi else WotaColor.textMid,
+            color = if (selected) Color(0xFFF8FAFC) else Color(0xFF94A3B8),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

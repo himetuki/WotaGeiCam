@@ -3200,12 +3200,15 @@ private fun SplitPanel(
             .widthIn(max = 380.dp)
             .padding(WotaSpace.s)
             .wotaGlass(
-                tier = WotaGlass.regular,
-                shape = RoundedCornerShape(WotaShape.card),
-                tint = WotaColor.surface,
+                tier = WotaGlass.thick,
+                shape = RoundedCornerShape(18.dp),
+                tint = Color(0xFF131720),
+                tintAlpha = 0.94f,
+                borderColor = Color.White,
+                borderAlpha = 0.16f,
             )
-            .padding(WotaSpace.l),
-        verticalArrangement = Arrangement.spacedBy(WotaSpace.m)
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (compareOn) {
             // 返回是这一态的顶栏项：回模式列表不退出分屏（退出分屏另有一颗）。复用编辑页那枚「返回」串
@@ -3269,12 +3272,14 @@ private fun SplitPanel(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .height(42.dp)
                     .wotaGlass(
                         tier = WotaGlass.thin,
-                        shape = WotaShape.pill,
-                        tint = WotaColor.surfaceHigh,
-                        tintAlpha = 0.90f,
+                        shape = RoundedCornerShape(12.dp),
+                        tint = Color(0xFF1A202D),
+                        tintAlpha = 0.85f,
+                        borderColor = Color.White,
+                        borderAlpha = 0.14f,
                     )
                     .clickable(onClick = onExit),
                 contentAlignment = Alignment.Center
@@ -3282,10 +3287,10 @@ private fun SplitPanel(
                 Text(
                     text = stringResource(R.string.cam_split_exit),
                     style = MaterialTheme.typography.labelMedium.copy(
-                        fontSize = 11.sp,
+                        fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium
                     ),
-                    color = WotaColor.textHi
+                    color = Color(0xFFE2E8F0)
                 )
             }
         }
@@ -3297,8 +3302,16 @@ private fun SplitPanel(
 private fun SplitPanelClose(onExit: () -> Unit) {
     Box(
         Modifier
-            .size(32.dp)
+            .size(28.dp)
             .clip(CircleShape)
+            .wotaGlass(
+                tier = WotaGlass.thin,
+                shape = CircleShape,
+                tint = Color.White,
+                tintAlpha = 0.08f,
+                borderColor = Color.White,
+                borderAlpha = 0.14f,
+            )
             .clickable(
                 onClickLabel = stringResource(R.string.cam_split_exit),
                 onClick = onExit
@@ -3307,13 +3320,13 @@ private fun SplitPanelClose(onExit: () -> Unit) {
     ) {
         Text(
             text = "×",
-            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
-            color = WotaColor.textMid
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
+            color = Color(0xFF94A3B8)
         )
     }
 }
 
-/** 分屏选项行（画布 26）：r16 glassThin，选中 brand 18% 底 + 55% 边，禁用退 textLo。 */
+/** 分屏选项行（画布 26）：光学黑玻璃卡片，选中电影蓝微光，禁用退 textLo。 */
 @Composable
 private fun SplitPanelRow(
     label: String,
@@ -3322,18 +3335,18 @@ private fun SplitPanelRow(
     detail: String? = null,
     onClick: (() -> Unit)?,
 ) {
-    val shape = RoundedCornerShape(WotaShape.level6)
+    val shape = RoundedCornerShape(14.dp)
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 54.dp)
             .wotaGlass(
                 tier = WotaGlass.thin,
                 shape = shape,
-                tint = if (selected) WotaColor.accent else Color.White,
-                tintAlpha = if (selected) 0.18f else 0.06f,
-                borderColor = if (selected) WotaColor.accent else Color.White,
-                borderAlpha = if (selected) 0.55f else 0.12f,
+                tint = if (selected) Color(0xFF2563EB) else Color(0xFF1A202D),
+                tintAlpha = if (selected) 0.26f else 0.72f,
+                borderColor = if (selected) Color(0xFF60A5FA) else Color.White,
+                borderAlpha = if (selected) 0.85f else 0.11f,
             )
             .clickable(enabled = enabled && onClick != null) { onClick?.invoke() }
             .padding(horizontal = 16.dp, vertical = 10.dp),

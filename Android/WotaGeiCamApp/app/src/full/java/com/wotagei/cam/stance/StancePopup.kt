@@ -307,10 +307,10 @@ private fun ModeChip(text: String, selected: Boolean, enabled: Boolean = true, o
             .wotaGlass(
                 tier = WotaGlass.thin,
                 shape = shape,
-                tint = if (selected) WotaColor.accent else if (adaptive) HudAdaptive.fillColor(bright) else Color.White,
-                tintAlpha = if (selected) 0.18f else if (adaptive) HudAdaptive.fillAlpha(bright, 0.12f) else 0.06f,
-                borderColor = if (selected) WotaColor.accent else Color.White,
-                borderAlpha = if (selected) 0.55f else if (adaptive) HudAdaptive.borderAlpha(bright, 0.12f) else 0.12f,
+                tint = if (selected) Color(0xFF2563EB) else if (adaptive) HudAdaptive.fillColor(bright) else Color.White,
+                tintAlpha = if (selected) 0.26f else if (adaptive) HudAdaptive.fillAlpha(bright, 0.12f) else 0.06f,
+                borderColor = if (selected) Color(0xFF60A5FA) else Color.White,
+                borderAlpha = if (selected) 0.85f else if (adaptive) HudAdaptive.borderAlpha(bright, 0.12f) else 0.12f,
             )
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 4.dp),
@@ -367,10 +367,10 @@ private fun StanceTextButton(text: String, onClick: () -> Unit, accent: Boolean 
             .wotaGlass(
                 tier = WotaGlass.thin,
                 shape = shape,
-                tint = if (accent) WotaColor.accent else if (adaptive) HudAdaptive.fillColor(bright) else Color.White,
-                tintAlpha = if (accent) 0.18f else if (adaptive) HudAdaptive.fillAlpha(bright, 0.12f) else 0.06f,
-                borderColor = if (accent) WotaColor.accent else Color.White,
-                borderAlpha = if (accent) 0.55f else if (adaptive) HudAdaptive.borderAlpha(bright, 0.16f) else 0.16f,
+                tint = if (accent) Color(0xFF2563EB) else if (adaptive) HudAdaptive.fillColor(bright) else Color.White,
+                tintAlpha = if (accent) 0.26f else if (adaptive) HudAdaptive.fillAlpha(bright, 0.12f) else 0.06f,
+                borderColor = if (accent) Color(0xFF60A5FA) else Color.White,
+                borderAlpha = if (accent) 0.85f else if (adaptive) HudAdaptive.borderAlpha(bright, 0.16f) else 0.16f,
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 4.dp),
