@@ -129,6 +129,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -246,78 +247,73 @@ private val CLIP_POPUP_PROGRESS_WIDTH: Dp = 151.dp
 /** 播放器顶栏/进度卡更透玻璃档（2026-12-22：提高透明度显现更多画面；保留 thick 模糊半径）。 */
 private val PlayerBarGlass = GlassTier(
     name = "playerBarGlass",
-    alpha = 0.30f,
+    alpha = 0.56f,
     blur = WotaGlass.thick.blur
 )
 
 private val TopBarHeight: Dp = 46.dp
-private val TopBarDividerHeight: Dp = 1.dp
-private val TopBarIconHit: Dp = WotaHit.min
+private val TopBarDividerHeight: Dp = 0.5.dp
+private val TopBarIconHit: Dp = 42.dp
 private val TopBarGlyphSize: Dp = 18.dp
-private val TopBarBackGlyphSize: Dp = 20.dp
+private val TopBarBackGlyphSize: Dp = 18.dp
 private val CompactTopBarHeight: Dp = 36.dp
 private val CompactTopBarGlyph: Dp = 16.dp
 
-private val DockPanelWidth: Dp = 50.dp
-private val DockPanelMinHeight: Dp = 300.dp
-private val DockItemSize: Dp = 30.dp
+private val DockPanelWidth: Dp = 52.dp
+private val DockPanelMinHeight: Dp = 280.dp
+private val DockItemSize: Dp = 32.dp
 private val DockItemGlyph: Dp = 15.dp
 private val DockItemGap: Dp = 6.dp
 private val DockLabelGap: Dp = 3.dp
-private val DockHandleWidth: Dp = 22.dp
-private val DockHandleHeight: Dp = 48.dp
-private val DockHandleHitWidth: Dp = 48.dp
+private val DockHandleWidth: Dp = 20.dp
+private val DockHandleHeight: Dp = 46.dp
+private val DockHandleHitWidth: Dp = 44.dp
 private val DockHandleGlyph: Dp = 14.dp
-private val DockHandleAlpha: Float = 0.20f
+private val DockHandleAlpha: Float = 0.28f
 
-private val ProgressCardHeight: Dp = 48.dp
-private val TransportGroupWidth: Dp = 168.dp
-private val PlayButtonSize: Dp = 48.dp
-private val PlayGlyphSize: Dp = 18.dp
+private val ProgressCardHeight: Dp = 46.dp
+private val TransportGroupWidth: Dp = 152.dp
+private val PlayButtonSize: Dp = 46.dp
+private val PlayGlyphSize: Dp = 20.dp
 private val TransportGlyphSize: Dp = 18.dp
-private val TransportHitSize: Dp = WotaHit.min
+private val TransportHitSize: Dp = 40.dp
 
 private val SeekBarHeight: Dp = 24.dp
-private val SeekTrackHeight: Dp = 8.dp
-private val SeekAbTickWidth: Dp = 3.dp
-private val SeekAbTickHeight: Dp = 16.dp
-private val SeekThumbSize: Dp = 14.dp
+private val SeekTrackHeight: Dp = 4.5.dp
+private val SeekAbTickWidth: Dp = 2.dp
+private val SeekAbTickHeight: Dp = 14.dp
+private val SeekThumbSize: Dp = 12.dp
 
-private val PullOutWidth: Dp = 50.dp
-private val PullOutHeight: Dp = 26.dp
-private val PullOutGlyphSize: Dp = 10.dp
+private val PullOutWidth: Dp = 42.dp
+private val PullOutHeight: Dp = 24.dp
+private val PullOutGlyphSize: Dp = 14.dp
 
-/** 画布深色 glyph（P1-12：保留可配置常量，不改 token 命名）。 */
-private val PullOutGlyphColor = ComposeColor(0xFF0A1409)
-private val PlayGlyphColor = ComposeColor(0xFF120D09)
+private val PullOutGlyphColor = ComposeColor(0xFF86EFAC)
+private val PlayGlyphColor = ComposeColor(0xFFFFFFFF)
 
-private val TopBarDividerColor = ComposeColor.White.copy(alpha = 0.12f)
+private val TopBarDividerColor = ComposeColor.White.copy(alpha = 0.10f)
 
-private val PlayerTopBarTitleStyle = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
-private val PlayerFpsStyle = TextStyle(fontSize = 20.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal)
-private val PlayerTimeStyle = MonoStyle.copy(fontSize = 13.sp, lineHeight = 16.sp)
-private val PlayerDockLabelStyle = TextStyle(fontSize = 9.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium)
-private val PlayerCompactTitleStyle = TextStyle(fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
-private val PlayerCardTitleStyle = TextStyle(fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium)
-private val PlayerCardDetailStyle = TextStyle(fontSize = 9.sp, lineHeight = 13.sp, fontWeight = FontWeight.Normal)
-private val PlayerZoomBadgeStyle = MonoStyle.copy(fontSize = 9.sp, lineHeight = 12.sp)
+private val PlayerTopBarTitleStyle = TextStyle(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp)
+private val PlayerFpsStyle = MonoStyle.copy(fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
+private val PlayerTimeStyle = MonoStyle.copy(fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
+private val PlayerDockLabelStyle = TextStyle(fontSize = 8.5.sp, lineHeight = 11.sp, fontWeight = FontWeight.Medium)
+private val PlayerCompactTitleStyle = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
+private val PlayerCardTitleStyle = TextStyle(fontSize = 11.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold)
+private val PlayerCardDetailStyle = TextStyle(fontSize = 9.5.sp, lineHeight = 13.sp, fontWeight = FontWeight.Normal)
+private val PlayerZoomBadgeStyle = MonoStyle.copy(fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium)
 
-// ---- 画布 28/29/30/31/66/67/72–75 播放侧弹窗公共视觉（2026-12-21 P2；只换壳/行/分段/按钮呈现） ----
-private val PlayerPopupTitleStyle = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
-private val PlayerPopupBodyStyle = TextStyle(fontSize = 10.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.Normal)
-private val PlayerPopupLabelStyle = TextStyle(fontSize = 9.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium)
-private val PlayerPopupNoteStyle = TextStyle(fontSize = 9.sp, lineHeight = 13.sp, fontWeight = FontWeight.Normal)
-private val PlayerPopupSectionTitleStyle = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
-private val PlayerPopupButtonStyle = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
-private val PlayerPopupPercentStyle = MonoStyle.copy(fontSize = 10.sp, lineHeight = 14.sp)
+// ---- 播放侧弹窗公共视觉（专业光学黑玻璃体系） ----
+private val PlayerPopupTitleStyle = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp)
+private val PlayerPopupBodyStyle = TextStyle(fontSize = 11.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.Normal)
+private val PlayerPopupLabelStyle = TextStyle(fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium)
+private val PlayerPopupNoteStyle = TextStyle(fontSize = 9.5.sp, lineHeight = 13.5.sp, fontWeight = FontWeight.Normal)
+private val PlayerPopupSectionTitleStyle = TextStyle(fontSize = 11.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold)
+private val PlayerPopupButtonStyle = TextStyle(fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
+private val PlayerPopupPercentStyle = MonoStyle.copy(fontSize = 10.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
 
-/**
- * 弹窗内容宽：壳（WotaPillPopup）自身左右 10dp + 内容左右 10dp = 画布 20dp 内边距，
- * 壳外宽 = 内容宽 + 20；不改 PopupMetrics 默认值（画布 28/30:380；66:200；72:400）。
- */
-private val PlayerPopupContentWidth: Dp = 360.dp
-private val PlayerSpeedPopupContentWidth: Dp = 180.dp
-private val ClipPopupContentWidth: Dp = 380.dp
+private val PlayerPopupContentWidth: Dp = 340.dp
+private val PlayerSpeedPopupContentWidth: Dp = 176.dp
+private val ClipPopupContentWidth: Dp = 360.dp
 private val PlayerPopupButtonHeight: Dp = 36.dp
 
 /** 倍速档位文案（05 文档档位定版：0.1 / 0.3 / 0.5 / 0.75 / 1.0） */
@@ -761,8 +757,14 @@ fun PlayerScreen(
     val aFrac = if (ab.aMs >= 0 && duration > 0) ab.aMs.toFloat() / duration.toFloat() else null
     val bFrac = if (ab.bMs >= 0 && duration > 0) ab.bMs.toFloat() / duration.toFloat() else null
 
-    // 屏上没有 M3 Surface/Scaffold 兜底，环境色必须在根上给一次，否则裸 Text/Icon 落回黑色
-    CompositionLocalProvider(LocalContentColor provides WotaText) {
+    // 屏上没有 M3 Surface/Scaffold 兜底，环境色必须在根上给一次；同时阻尼系统超大字体（≤1.05×）
+    val dampedPlayerDensity = remember(playerDensity) {
+        Density(playerDensity.density, playerDensity.fontScale.coerceAtMost(1.05f))
+    }
+    CompositionLocalProvider(
+        LocalContentColor provides WotaText,
+        LocalDensity provides dampedPlayerDensity
+    ) {
         Box(Modifier.fillMaxSize().background(WotaBg)) {
             // 视频层：fillMaxSize + RESIZE_MODE_FIT（尺寸恒定硬约束；所有控件都是覆盖层，不参与避让）
             Box(
@@ -822,7 +824,7 @@ fun PlayerScreen(
                 ) {
                     PlayerDockLetterItem(
                         letter = "A",
-                        letterSize = 18.sp,
+                        letterSize = 14.sp,
                         description = stringResource(R.string.player_ab_a),
                         selected = ab.aMs >= 0,
                         onClick = {
@@ -833,7 +835,7 @@ fun PlayerScreen(
                     )
                     PlayerDockLetterItem(
                         letter = "B",
-                        letterSize = 21.sp,
+                        letterSize = 14.sp,
                         description = stringResource(R.string.player_ab_b),
                         selected = ab.bMs >= 0,
                         onClick = {
@@ -1526,8 +1528,8 @@ private fun DockPanel(
             .heightIn(min = minPanelHeight, max = maxPanelHeight)
             .pointerInput(Unit) {},
         tier = WotaGlass.regular,
-        corner = WotaShape.level6,
-        tint = WotaColor.surface
+        corner = 14.dp,
+        tint = ComposeColor(0xFF11151E)
     ) {
         Column(
             modifier = Modifier
@@ -1577,10 +1579,10 @@ private fun DockHandle(side: DockSide, collapsed: Boolean, onToggle: () -> Unit)
                 .wotaGlass(
                     tier = WotaGlass.thin,
                     shape = shape,
-                    tint = WotaColor.brand,
+                    tint = ComposeColor(0xFF2563EB),
                     tintAlpha = DockHandleAlpha,
-                    borderColor = ComposeColor.White,
-                    borderAlpha = 0.24f
+                    borderColor = ComposeColor(0xFF60A5FA),
+                    borderAlpha = 0.65f
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -1628,10 +1630,10 @@ private fun PlayerDockItem(
                 .wotaGlass(
                     tier = WotaGlass.thin,
                     shape = CircleShape,
-                    tint = if (selected) WotaColor.accent else WotaColor.surface,
-                    tintAlpha = if (selected) 0.18f else null,
-                    borderColor = if (selected) WotaColor.accent else ComposeColor.White,
-                    borderAlpha = if (selected) 0.55f else borderAlpha
+                    tint = if (selected) ComposeColor(0xFF2563EB) else ComposeColor(0xFF161B26),
+                    tintAlpha = if (selected) 0.28f else 0.72f,
+                    borderColor = if (selected) ComposeColor(0xFF60A5FA) else ComposeColor.White,
+                    borderAlpha = if (selected) 0.88f else 0.15f
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -1641,7 +1643,7 @@ private fun PlayerDockItem(
             Text(
                 text = label,
                 style = PlayerDockLabelStyle,
-                color = WotaColor.textMid,
+                color = if (selected) ComposeColor(0xFF93C5FD) else ComposeColor(0xFF94A3B8),
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
@@ -1671,7 +1673,7 @@ private fun PlayerDockIconItem(
         Icon(
             imageVector = image,
             contentDescription = description,
-            tint = if (selected) WotaColor.accent else ComposeColor.White.copy(alpha = 0.92f),
+            tint = if (selected) ComposeColor(0xFF93C5FD) else ComposeColor.White.copy(alpha = 0.90f),
             modifier = Modifier.size(DockItemGlyph)
         )
     }
@@ -1691,12 +1693,12 @@ private fun PlayerDockLetterItem(
         modifier = modifier,
         label = null,
         selected = selected,
-        borderAlpha = 0.30f
+        borderAlpha = 0.20f
     ) {
         Text(
             text = letter,
-            style = TextStyle(fontSize = letterSize, lineHeight = letterSize, fontWeight = FontWeight.Medium),
-            color = if (selected) WotaColor.accent else WotaColor.textHi,
+            style = MonoStyle.copy(fontSize = letterSize, lineHeight = letterSize, fontWeight = FontWeight.SemiBold),
+            color = if (selected) ComposeColor(0xFF93C5FD) else ComposeColor(0xFFF1F5F9),
             modifier = Modifier.semantics { contentDescription = description }
         )
     }
@@ -1794,25 +1796,23 @@ private fun ProgressCard(
     GlassSurface(
         modifier = modifier,
         tier = PlayerBarGlass,
-        corner = WotaShape.level7,
-        tint = WotaColor.surface
+        corner = 18.dp,
+        tint = ComposeColor(0xFF11151E)
     ) {
         Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp).pointerInput(Unit) {},
+            modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp).pointerInput(Unit) {},
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(formatDuration(pos), style = PlayerTimeStyle, color = WotaColor.textHi, maxLines = 1)
+            Text(formatDuration(pos), style = PlayerTimeStyle, color = ComposeColor(0xFFF3F5F9), maxLines = 1)
             WotaSeekBar(
                 fraction = fraction,
                 aFraction = aFrac,
                 bFraction = bFrac,
                 onDrag = onDrag,
                 onDragEnd = onDragEnd,
-                modifier = Modifier.weight(1f).padding(horizontal = 10.dp)
+                modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
             )
-            Text(formatDuration(duration), style = PlayerTimeStyle, color = WotaColor.textMid, maxLines = 1)
-            // 「拉出」钮（画布 18）：只在顶栏收起时渲染；整页唯一绿色元素 = confirm #64BB5C 实底 pill
-            // + 深色 ▾；点按展开顶栏并落盘（行为不变）。
+            Text(formatDuration(duration), style = PlayerTimeStyle, color = ComposeColor(0xFF8B95A5), maxLines = 1)
             if (chrome.pullOut) {
                 PullOutButton(onClick = onPullOut)
             }
@@ -1824,8 +1824,8 @@ private fun ProgressCard(
 private fun PullOutButton(onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .padding(start = 4.dp)
-            .size(width = WotaHit.min, height = WotaHit.min)
+            .padding(start = 6.dp)
+            .size(width = 44.dp, height = 44.dp)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -1837,7 +1837,8 @@ private fun PullOutButton(onClick: () -> Unit) {
             Modifier
                 .size(width = PullOutWidth, height = PullOutHeight)
                 .clip(WotaShape.pill)
-                .background(WotaColor.confirm),
+                .background(ComposeColor(0xFF16A34A).copy(alpha = 0.28f))
+                .border(0.75.dp, ComposeColor(0xFF4ADE80).copy(alpha = 0.80f), WotaShape.pill),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -1850,7 +1851,7 @@ private fun PullOutButton(onClick: () -> Unit) {
     }
 }
 
-/** 右下运输组（画布 02）：帧后退 / 64 蓝圆播放暂停（深色 glyph）/ 帧步进；命中 ≥48。 */
+/** 右下运输组：帧后退 / 电影蓝微光播放暂停 / 帧步进。 */
 @Composable
 private fun TransportGroup(
     modifier: Modifier = Modifier,
@@ -1862,7 +1863,7 @@ private fun TransportGroup(
     Row(
         modifier = modifier.pointerInput(Unit) {},
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
     ) {
         TransportButton(Icons.Outlined.SkipPrevious, stringResource(R.string.player_step_back), onStepBack)
         PlayPauseButton(playing = playing, onClick = onPlayPause)
@@ -1879,6 +1880,14 @@ private fun TransportButton(
     Box(
         modifier = Modifier
             .size(TransportHitSize)
+            .wotaGlass(
+                tier = WotaGlass.thin,
+                shape = CircleShape,
+                tint = ComposeColor(0xFF141822),
+                tintAlpha = 0.72f,
+                borderColor = ComposeColor.White,
+                borderAlpha = 0.16f
+            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -1889,7 +1898,7 @@ private fun TransportButton(
         Icon(
             imageVector = image,
             contentDescription = description,
-            tint = ComposeColor.White.copy(alpha = 0.92f),
+            tint = ComposeColor(0xFFE2E8F0),
             modifier = Modifier.size(TransportGlyphSize)
         )
     }
@@ -1901,7 +1910,8 @@ private fun PlayPauseButton(playing: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .size(PlayButtonSize)
             .clip(CircleShape)
-            .background(WotaColor.brand)
+            .background(ComposeColor(0xFF2563EB).copy(alpha = 0.90f))
+            .border(1.dp, ComposeColor(0xFF60A5FA), CircleShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -2148,15 +2158,14 @@ private fun PlayerPopupHeader(
     meta: String? = null
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // 画布 28–31/66/67/72–75：头部 44dp 带（与投放壳一致），× 命中槽 44×44。
         Row(
-            Modifier.fillMaxWidth().height(44.dp),
+            Modifier.fillMaxWidth().height(36.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = title,
                 style = PlayerPopupTitleStyle,
-                color = WotaColor.textHi,
+                color = ComposeColor(0xFFF3F5F9),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
@@ -2164,16 +2173,18 @@ private fun PlayerPopupHeader(
             if (meta != null) {
                 Text(
                     text = meta,
-                    style = PlayerPopupLabelStyle,
-                    color = WotaColor.textMid,
+                    style = MonoStyle.copy(fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium),
+                    color = ComposeColor(0xFF93C5FD),
                     maxLines = 1,
                     modifier = Modifier.padding(end = 8.dp)
                 )
             }
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(28.dp)
                     .clip(CircleShape)
+                    .background(ComposeColor.White.copy(alpha = 0.08f))
+                    .border(0.75.dp, ComposeColor.White.copy(alpha = 0.14f), CircleShape)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -2184,8 +2195,8 @@ private fun PlayerPopupHeader(
                 Icon(
                     imageVector = Icons.Outlined.Close,
                     contentDescription = stringResource(R.string.pill_dismiss),
-                    tint = WotaColor.textMid,
-                    modifier = Modifier.size(16.dp)
+                    tint = ComposeColor.White.copy(alpha = 0.80f),
+                    modifier = Modifier.size(14.dp)
                 )
             }
         }
@@ -2193,31 +2204,28 @@ private fun PlayerPopupHeader(
     }
 }
 
-/** 弹窗内分隔线 1vp（画布 #3A3A3A@0.80）。 */
 @Composable
 private fun PlayerPopupDivider(modifier: Modifier = Modifier) {
     Box(
         modifier
             .fillMaxWidth()
-            .height(WotaStroke.hairline)
-            .background(WotaColor.divider.copy(alpha = 0.8f))
+            .height(0.5.dp)
+            .background(ComposeColor.White.copy(alpha = 0.10f))
     )
 }
 
-/** 分组小标题（画布 meta 9sp textMid）。 */
 @Composable
 private fun PlayerPopupSectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         style = PlayerPopupLabelStyle,
-        color = WotaColor.textMid,
+        color = ComposeColor(0xFF94A3B8),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier
     )
 }
 
-/** 分段/选项行：撑满内容宽、子项用 weight(1f) 等分（fillMaxWidth 收在公共件里）。 */
 @Composable
 private fun PlayerPopupSegmentRow(
     modifier: Modifier = Modifier,
@@ -2231,7 +2239,6 @@ private fun PlayerPopupSegmentRow(
     )
 }
 
-/** 选项行：左侧 9sp 标签 + 右侧 chips（WotaChip P0 选中 accent 18%/55% 边）。 */
 @Composable
 private fun PlayerPopupOptionRow(
     label: String,
@@ -2246,7 +2253,7 @@ private fun PlayerPopupOptionRow(
         Text(
             text = label,
             style = PlayerPopupLabelStyle,
-            color = WotaColor.textMid,
+            color = ComposeColor(0xFF94A3B8),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
@@ -2255,7 +2262,6 @@ private fun PlayerPopupOptionRow(
     }
 }
 
-/** 主按钮（画布：brand 实底 + 白字，高 36、pill）；enabled=false 走 valueColor 灰显（WotaTextDim）。 */
 @Composable
 private fun PlayerPopupPrimaryButton(
     label: String,
@@ -2264,13 +2270,21 @@ private fun PlayerPopupPrimaryButton(
     enabled: Boolean = true,
     valueColor: ComposeColor? = null
 ) {
-    val shape = WotaShape.pill
+    val shape = RoundedCornerShape(10.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(PlayerPopupButtonHeight)
             .clip(shape)
-            .background(if (enabled) WotaColor.brand else WotaColor.layer)
+            .background(
+                if (enabled) ComposeColor(0xFF2563EB).copy(alpha = 0.88f)
+                else ComposeColor.White.copy(alpha = 0.06f)
+            )
+            .border(
+                0.75.dp,
+                if (enabled) ComposeColor(0xFF60A5FA) else ComposeColor.White.copy(alpha = 0.10f),
+                shape
+            )
             .clickable(
                 enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },
@@ -2282,14 +2296,13 @@ private fun PlayerPopupPrimaryButton(
         Text(
             text = label,
             style = PlayerPopupButtonStyle,
-            color = if (enabled) WotaColor.onAccent else (valueColor ?: WotaTextDim),
+            color = if (enabled) ComposeColor.White else (valueColor ?: WotaTextDim),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
     }
 }
 
-/** 次按钮（画布：白 6% 底 + 白 16% 边 + 白字；accent=true 为导出取消 pill：brand 22% 底 + brand 90% 边）。 */
 @Composable
 private fun PlayerPopupSecondaryButton(
     label: String,
@@ -2298,19 +2311,19 @@ private fun PlayerPopupSecondaryButton(
     enabled: Boolean = true,
     accent: Boolean = false
 ) {
-    val shape = WotaShape.pill
+    val shape = RoundedCornerShape(10.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(PlayerPopupButtonHeight)
             .clip(shape)
             .background(
-                if (accent) WotaColor.accent.copy(alpha = 0.22f)
-                else ComposeColor.White.copy(alpha = 0.06f)
+                if (accent) ComposeColor(0xFF2563EB).copy(alpha = 0.24f)
+                else ComposeColor.White.copy(alpha = 0.08f)
             )
             .border(
-                WotaStroke.hairline,
-                if (accent) WotaColor.accent.copy(alpha = 0.90f)
+                0.75.dp,
+                if (accent) ComposeColor(0xFF60A5FA).copy(alpha = 0.85f)
                 else ComposeColor.White.copy(alpha = 0.16f),
                 shape
             )
@@ -2325,14 +2338,13 @@ private fun PlayerPopupSecondaryButton(
         Text(
             text = label,
             style = PlayerPopupButtonStyle,
-            color = if (enabled) WotaColor.textHi else WotaTextDim,
+            color = if (enabled) ComposeColor(0xFFF1F5F9) else WotaTextDim,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
     }
 }
 
-/** 可选行（画布 28 选轨行）：glassThin r8；选中 accent 18% 底 + accent 55% 边 + 右 ✓。 */
 @Composable
 private fun PlayerPopupSelectableRow(
     label: String,
@@ -2341,17 +2353,18 @@ private fun PlayerPopupSelectableRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val rowShape = RoundedCornerShape(10.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 40.dp)
             .wotaGlass(
                 tier = WotaGlass.thin,
-                shape = RoundedCornerShape(WotaShape.chip),
-                tint = if (selected) WotaColor.accent else WotaColor.surface,
-                tintAlpha = if (selected) 0.18f else null,
-                borderColor = if (selected) WotaColor.accent else ComposeColor.White,
-                borderAlpha = if (selected) 0.55f else WotaGlass.BORDER_ALPHA
+                shape = rowShape,
+                tint = if (selected) ComposeColor(0xFF2563EB) else ComposeColor(0xFF1A202C),
+                tintAlpha = if (selected) 0.24f else 0.65f,
+                borderColor = if (selected) ComposeColor(0xFF60A5FA) else ComposeColor.White,
+                borderAlpha = if (selected) 0.85f else 0.12f
             )
             .clickable(
                 enabled = enabled,
@@ -2364,8 +2377,8 @@ private fun PlayerPopupSelectableRow(
     ) {
         Text(
             text = label,
-            style = PlayerPopupBodyStyle,
-            color = if (enabled) WotaColor.textHi else WotaTextDim,
+            style = PlayerPopupBodyStyle.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
+            color = if (enabled) ComposeColor(0xFFF1F5F9) else WotaTextDim,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
@@ -2374,8 +2387,8 @@ private fun PlayerPopupSelectableRow(
             Icon(
                 imageVector = Icons.Outlined.Check,
                 contentDescription = null,
-                tint = WotaColor.accent,
-                modifier = Modifier.size(14.dp)
+                tint = ComposeColor(0xFF93C5FD),
+                modifier = Modifier.size(15.dp)
             )
         }
     }
@@ -2400,13 +2413,11 @@ internal fun SpeedTierPopup(
     onPick: (Float) -> Unit,
     onDismiss: () -> Unit
 ) {
-    // 画布 66/67：外宽 200（内容 180 + 壳 20），标题 15sp 白 + ×，五档行高 34、行间分隔 1px、
-    // 选中行右 ✓ accent；档位/回调/标题串全部保持既有口径。
-    WotaPillPopup(anchor, onDismiss) {
+    WotaPillPopup(anchor, onDismiss, showDismiss = false) {
         Column(
             Modifier
                 .width(PlayerSpeedPopupContentWidth)
-                .padding(horizontal = 10.dp)
+                .padding(horizontal = 6.dp)
         ) {
             PlayerPopupHeader(
                 title = stringResource(R.string.player_speed_title),
@@ -2415,18 +2426,25 @@ internal fun SpeedTierPopup(
             Spacer(Modifier.height(4.dp))
             PlayerSpeedTiers.TIERS.forEachIndexed { index, tier ->
                 val picked = tier == current
+                val rowShape = RoundedCornerShape(8.dp)
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .height(34.dp)
-                        .clickable { onPick(tier) },
+                        .clip(rowShape)
+                        .background(if (picked) ComposeColor(0xFF2563EB).copy(alpha = 0.22f) else ComposeColor.Transparent)
+                        .clickable { onPick(tier) }
+                        .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = stringResource(speedLabelRes(tier)),
-                        style = PlayerPopupBodyStyle,
-                        // 选中语义由右侧 accent 对勾承担（蓝小字压底对比度不足，沿用既有裁决）
-                        color = WotaColor.textHi,
+                        style = MonoStyle.copy(
+                            fontSize = 12.sp,
+                            lineHeight = 15.sp,
+                            fontWeight = if (picked) FontWeight.SemiBold else FontWeight.Normal
+                        ),
+                        color = if (picked) ComposeColor(0xFFF8FAFC) else ComposeColor(0xFFCBD5E1),
                         maxLines = 1,
                         modifier = Modifier.weight(1f)
                     )
@@ -2434,7 +2452,7 @@ internal fun SpeedTierPopup(
                         Icon(
                             Icons.Outlined.Check,
                             contentDescription = null,
-                            tint = WotaColor.accent,
+                            tint = ComposeColor(0xFF93C5FD),
                             modifier = Modifier.size(15.dp)
                         )
                     }
@@ -2443,12 +2461,12 @@ internal fun SpeedTierPopup(
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .height(WotaStroke.hairline)
-                            .background(WotaColor.divider.copy(alpha = 0.4f))
+                            .height(0.5.dp)
+                            .background(ComposeColor.White.copy(alpha = 0.06f))
                     )
                 }
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
         }
     }
 }
@@ -2492,7 +2510,8 @@ private fun ClipExportPopup(
     WotaPillPopup(
         anchor = anchor,
         onDismiss = onDismiss,
-        modifier = Modifier.widthIn(min = CLIP_POPUP_MIN_WIDTH)
+        modifier = Modifier.widthIn(min = CLIP_POPUP_MIN_WIDTH),
+        showDismiss = false
     ) {
         // 画布 72–75：外宽 400（内容 380 + 壳 20）；标题 15sp + × / 区间读数 / 分段 / 效果 chips / 实心主按钮。
         Column(
@@ -2838,9 +2857,7 @@ private fun TrackPickPopup(
     onPick: (SelectedTrack) -> Unit,
     onDismiss: () -> Unit
 ) {
-    // 画布 28：外宽 380（内容 360 + 壳 20）；标题 15sp 白 + ×；玻璃选轨行（选中 accent 18% 底 +
-    // 55% 边 + 右 ✓）；只换呈现，不改双音轨门/置灰/选轨回调。
-    WotaPillPopup(anchor, onDismiss) {
+    WotaPillPopup(anchor, onDismiss, showDismiss = false) {
         Column(
             Modifier
                 .width(PlayerPopupContentWidth)
@@ -2895,7 +2912,8 @@ private fun TrackExportPopup(
     WotaPillPopup(
         anchor = anchor,
         onDismiss = onDismiss,
-        modifier = Modifier.widthIn(min = CLIP_POPUP_MIN_WIDTH)
+        modifier = Modifier.widthIn(min = CLIP_POPUP_MIN_WIDTH),
+        showDismiss = false
     ) {
         Column(
             Modifier
@@ -3115,10 +3133,7 @@ private fun ArcRepairPopup(
 ) {
     val deadband by params.arcMergeDeadband.collectAsState()
     var l5Choice by remember { mutableStateOf(com.wotagei.cam.record.L5ExportTarget.AT_24) }
-    // 画布 30/31：外宽 380（内容 360 + 壳 20）；标题 15sp 白 + ×；目标帧率/取亮方式走等宽分段
-    // （WotaChip：选中 accent 18% 底 + 55% 边）；并入门槛 PillSlider 直连 setArcMergeDeadband；
-    // 动作组保留 Button/OutlinedButton 两枚（GPU 填充 / CPU 描边）；L5 区块与取消入口原样保留。
-    WotaPillPopup(anchor, onDismiss) {
+    WotaPillPopup(anchor, onDismiss, showDismiss = false) {
         Column(
             Modifier
                 .width(PlayerPopupContentWidth)
@@ -3369,7 +3384,7 @@ private fun PlayerTopBar(
             modifier = Modifier.fillMaxWidth(),
             tier = PlayerBarGlass,
             corner = 0.dp,
-            tint = WotaColor.surface
+            tint = ComposeColor(0xFF0E1117)
         ) {
             if (narrow) {
                 // 窄屏（<560dp）：主行只留 返回/标题/fps/收起，其余动作进第二行横向滚动，避免 8×48dp 把标题挤成 0
@@ -3442,20 +3457,37 @@ private fun PlayerTopBar(
                     Text(
                         clip.name,
                         style = PlayerTopBarTitleStyle,
-                        color = WotaColor.textHi,
+                        color = ComposeColor(0xFFF3F5F9),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
+                        modifier = Modifier.weight(1f).padding(horizontal = 6.dp)
                     )
-                    // fps 读数（画布 02 x=1182 24sp 白）：fpsStepLabelRes 原口径不动
-                    Text(
-                        stringResource(fpsStepLabelRes(fps), fps),
-                        style = PlayerFpsStyle,
-                        color = WotaColor.textHi,
-                        maxLines = 1,
-                        modifier = Modifier.padding(end = 8.dp)
-                    )
+                    // 电影机遥测微胶囊：精密 Mono 帧率读数
+                    val fpsShape = RoundedCornerShape(7.dp)
+                    Box(
+                        Modifier
+                            .padding(end = 8.dp)
+                            .clip(fpsShape)
+                            .background(ComposeColor.White.copy(alpha = 0.06f))
+                            .border(0.75.dp, ComposeColor.White.copy(alpha = 0.13f), fpsShape)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            stringResource(fpsStepLabelRes(fps), fps),
+                            style = PlayerFpsStyle,
+                            color = ComposeColor(0xFFDCE7F7),
+                            maxLines = 1
+                        )
+                    }
                     actionIcons()
+                    Box(
+                        Modifier
+                            .padding(horizontal = 2.dp)
+                            .width(0.5.dp)
+                            .height(16.dp)
+                            .background(ComposeColor.White.copy(alpha = 0.16f))
+                    )
                     collapseAction()
                 }
             }
@@ -3601,23 +3633,32 @@ fun WotaSeekBar(
             val capInset = (trackW / 2f).coerceAtMost(w / 2f)
             val startX = capInset
             val endX = (w - capInset).coerceAtLeast(startX)
-            drawLine(WotaColor.sliderRest, Offset(startX, cy), Offset(endX, cy), strokeWidth = trackW, cap = StrokeCap.Round)
+            drawLine(ComposeColor.White.copy(alpha = 0.18f), Offset(startX, cy), Offset(endX, cy), strokeWidth = trackW, cap = StrokeCap.Round)
+            // A/B 区间高亮带（两者都打点时清晰标示循环片段）
+            if (aFraction != null && bFraction != null) {
+                val ax = (w * aFraction.coerceIn(0f, 1f)).coerceIn(startX, endX)
+                val bx = (w * bFraction.coerceIn(0f, 1f)).coerceIn(startX, endX)
+                if (bx > ax) {
+                    drawLine(ComposeColor(0xFF3B82F6).copy(alpha = 0.42f), Offset(ax, cy), Offset(bx, cy), strokeWidth = trackW + 2.dp.toPx(), cap = StrokeCap.Round)
+                }
+            }
             if (f > 0f) {
                 val fillX = (w * f).coerceIn(startX, endX)
-                drawLine(WotaColor.sliderFill, Offset(startX, cy), Offset(fillX, cy), strokeWidth = trackW, cap = StrokeCap.Round)
+                drawLine(ComposeColor(0xFFE2E8F0), Offset(startX, cy), Offset(fillX, cy), strokeWidth = trackW, cap = StrokeCap.Round)
             }
             val tickHalf = SeekAbTickHeight.toPx() / 2f
             val tickW = SeekAbTickWidth.toPx()
             aFraction?.let {
                 val x = (w * it.coerceIn(0f, 1f)).coerceIn(0f, w)
-                drawLine(WotaColor.accent, Offset(x, cy - tickHalf), Offset(x, cy + tickHalf), strokeWidth = tickW, cap = StrokeCap.Round)
+                drawLine(ComposeColor(0xFF60A5FA), Offset(x, cy - tickHalf), Offset(x, cy + tickHalf), strokeWidth = tickW, cap = StrokeCap.Round)
             }
             bFraction?.let {
                 val x = (w * it.coerceIn(0f, 1f)).coerceIn(0f, w)
-                drawLine(WotaColor.accent, Offset(x, cy - tickHalf), Offset(x, cy + tickHalf), strokeWidth = tickW, cap = StrokeCap.Round)
+                drawLine(ComposeColor(0xFF60A5FA), Offset(x, cy - tickHalf), Offset(x, cy + tickHalf), strokeWidth = tickW, cap = StrokeCap.Round)
             }
-            val thumbR = ((SeekThumbSize / 2) + if (dragging) 1.dp else 0.dp).toPx()
-            drawCircle(WotaColor.accent, radius = thumbR, center = Offset(w * f, cy))
+            val thumbR = ((SeekThumbSize / 2) + if (dragging) 1.5.dp else 0.dp).toPx()
+            drawCircle(ComposeColor(0xFF3B82F6), radius = thumbR, center = Offset(w * f, cy))
+            drawCircle(ComposeColor.White, radius = thumbR * 0.45f, center = Offset(w * f, cy))
         }
     }
 }

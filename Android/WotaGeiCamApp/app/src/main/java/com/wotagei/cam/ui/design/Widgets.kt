@@ -701,7 +701,7 @@ fun WotaMenuPopup(
                     .padding(horizontal = 12.dp, vertical = 12.dp)
                     .widthIn(min = 216.dp, max = Popups.compact.width),
                 tier = WotaGlass.regular,
-                corner = 18.dp,
+                corner = WotaShape.menu,
                 tint = Color(0xFF131720),
             ) {
                 Box(

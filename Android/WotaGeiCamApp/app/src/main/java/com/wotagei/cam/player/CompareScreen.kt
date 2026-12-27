@@ -14,7 +14,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -771,8 +777,13 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
 
     // pointerInput(Unit)长期驻留：通过State转交最新闭包，也同步setPlaying内的时间线/黑层状态。
     val onDoubleTap by rememberUpdatedState { setPlaying(!playing) }
+    val rawCompareDensity = LocalDensity.current
+    val dampedCompareDensity = remember(rawCompareDensity) {
+        Density(rawCompareDensity.density, rawCompareDensity.fontScale.coerceAtMost(1.05f))
+    }
 
-    Box(Modifier.fillMaxSize().background(WotaBg)) {
+    CompositionLocalProvider(LocalDensity provides dampedCompareDensity) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF0A0C10))) {
         // ① 视频层：铺满整屏（仿参考图的沉浸式）。单击显隐控制层、双击启停（TapArbiter 与
         //    单播放页同一套仲裁）；控制层没吃掉的空档，指头会落到这一层的 onTap 上。
         //    双指缩放挂各栏自己的 Box（#4 的 10-01 修订）：压哪栏缩哪栏，两窗倍率互不相干。
@@ -815,19 +826,42 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                 ZoomBadge(zoomL.floatValue, Modifier.align(Alignment.TopStart).padding(8.dp))
                 SideLabel(stringResource(R.string.compare_left, left.name), Modifier.align(Alignment.TopEnd))
             }
-            Box(Modifier.width(2.dp).fillMaxHeight().background(WotaDivider)) {}
+            Box(Modifier.width(1.dp).fillMaxHeight().background(Color.White.copy(alpha = 0.14f))) {}
             Box(Modifier.weight(1f - split).fillMaxHeight().clipToBounds().pinchZoom(zoomR, panR)) {
                 if (r == null) {
-                    // 占位底色与另一栏的信箱同色：用 WotaSurface 会让两栏"看起来一高一低"，
-                    // 实际两栏 Box 都是 fillMaxHeight 等高的
-                    Box(Modifier.fillMaxSize().background(WotaBg), contentAlignment = Alignment.Center) {
-                        Text(
-                            stringResource(R.string.compare_pick_right),
-                            // 默认字阶即 bodyLarge（正文）：textLo 压 bg 只有 3.82 过不了 4.5，升 textMid；
-                            // 可点语义由整块 12dp 内边距的点击区承担
-                            color = WotaColor.textMid,
-                            modifier = Modifier.clickable { launchPicker() }.padding(12.dp)
-                        )
+                    Box(Modifier.fillMaxSize().background(Color(0xFF0A0C10)), contentAlignment = Alignment.Center) {
+                        val cardShape = RoundedCornerShape(16.dp)
+                        Column(
+                            Modifier
+                                .clip(cardShape)
+                                .background(Color(0xFF131720).copy(alpha = 0.85f))
+                                .border(0.75.dp, Color.White.copy(alpha = 0.14f), cardShape)
+                                .clickable { launchPicker() }
+                                .padding(horizontal = 24.dp, vertical = 18.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF2563EB).copy(alpha = 0.22f))
+                                    .border(0.75.dp, Color(0xFF60A5FA).copy(alpha = 0.75f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Add,
+                                    contentDescription = null,
+                                    tint = Color(0xFF93C5FD),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Text(
+                                stringResource(R.string.compare_pick_right),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                                color = Color(0xFFE2E8F0)
+                            )
+                        }
                     }
                 } else {
                     WotaPlayerSurface(engine = rightEngine, modifier = Modifier.fillMaxSize(), scale = zoomR.floatValue, pan = panR.value, rotation = rotateR * 90, mirror = mirror == 2 || mirror == 3)
@@ -1310,6 +1344,7 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
             },
             modifier = Modifier.align(Alignment.TopStart)
         )
+    }
     }
 }
 
