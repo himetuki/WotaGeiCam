@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,9 +29,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import com.wotagei.cam.R
@@ -87,16 +90,22 @@ fun AudioSourcePanel(
     val tabs = audioSourceTabs(captureState, editable, onEnableCapture, capture, bt, ambientEnabled, onToggleAmbient)
     var selected by remember { mutableStateOf(tabs.first().key) }
     val motion = LocalMotion.current
-    // 画布 62/63：400 宽壳、内距 20（标题行 + 分隔线由 WotaPillPopup 统一绘制）。
-    // 右上当前值（环境音/蓝牙）没有对应 string 资源，按 C10 默认不新增文案，valueText 不传。
+    val rawDensity = LocalDensity.current
+    val dampedDensity = remember(rawDensity) {
+        Density(rawDensity.density, rawDensity.fontScale.coerceAtMost(1.05f))
+    }
+    // 画布 62/63：400 宽壳、内距 20（标题行 + 右上圆底 × + 分隔线由 WotaPillPopup 统一绘制；
+    // showDismiss = false 去掉与右上 × 重复的底部「收起」，为蓝牙权限说明与按钮留出充裕纵高）。
     WotaPillPopup(
         anchor,
         onDismiss,
         title = stringResource(R.string.audio_panel_title),
         maxWidth = 400.dp,
-        contentPadding = 20.dp,
+        contentPadding = 18.dp,
         verticalPadding = 12.dp,
+        showDismiss = false,
     ) {
+        CompositionLocalProvider(LocalDensity provides dampedDensity) {
         // A4 录制中只读：弹窗可开，两个开关禁用（BT 不在可调白名单）
         if (!editable) Text(
             text = stringResource(R.string.cam_recording_readonly),
@@ -130,6 +139,7 @@ fun AudioSourcePanel(
             label = "AudioSourcePanelTabs"
         ) { key ->
             tabs.first { it.key == key }.content()
+        }
         }
     }
 }

@@ -114,38 +114,18 @@ fun BtSpeakerPanel(controller: BtSpeakerController, editable: Boolean) {
         // 2026-12-21：内容随 400dp 弹窗铺满（原 240dp 封宽解除，弹窗宽度由页签行决定）；
         // 画布 63 的蓝牙页音量行/设备行都是撑满内宽。
         Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 标题与「收起」由外层 WotaPillPopup 提供，这里只把搜索开关靠右留着
+        // 状态与扫描钮合一：省去单独一行 48dp 空白，保证下方说明卡与操作按钮在横屏完整可见
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            IconButton(
-                // 录制中允许停掉已经在跑的扫描（只是收手，不改任何配置）；起扫仍走 editable 闸
-                onClick = { if (scanning) controller.stopScan() else controller.startScan() },
-                enabled = editable || scanning,
-                modifier = Modifier
-                    .wotaGlass(tier = WotaGlass.thin, shape = CircleShape)
-                    .alpha(if (editable || scanning) 1f else 0.4f)
-            ) {
-                Icon(
-                    if (scanning) Icons.AutoMirrored.Outlined.BluetoothSearching else Icons.Outlined.Bluetooth,
-                    contentDescription = stringResource(
-                        if (scanning) R.string.bt_stop_scan else R.string.bt_start_scan
-                    ),
-                    tint = if (scanning) WotaColor.accent else WotaColor.textMid
-                )
-            }
-        }
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = if (active == null) stringResource(R.string.bt_no_active)
                 else stringResource(R.string.bt_active, active?.displayLabel().orEmpty()),
                 style = MaterialTheme.typography.bodyMedium,
-                // 有设备名是本行主信息给 textHi；未连接的提示降一档给 textMid（两档压玻璃底都过 AA 正文）
                 color = if (active == null) WotaColor.textMid else WotaColor.textHi,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -159,8 +139,32 @@ fun BtSpeakerPanel(controller: BtSpeakerController, editable: Boolean) {
                     color = WotaColor.textMid
                 )
             } else if (active != null) {
-                // 连上了但不报电量（多数音箱不给 A2DP 通道上报），明确写「未知」而不是空着
                 Text(stringResource(R.string.bt_battery_unknown), style = MaterialTheme.typography.labelSmall, color = WotaColor.textMid)
+            }
+            IconButton(
+                // 录制中允许停掉已经在跑的扫描（只是收手，不改任何配置）；起扫仍走 editable 闸
+                onClick = { if (scanning) controller.stopScan() else controller.startScan() },
+                enabled = editable || scanning,
+                modifier = Modifier
+                    .size(34.dp)
+                    .wotaGlass(
+                        tier = WotaGlass.thin,
+                        shape = CircleShape,
+                        tint = if (scanning) Color(0xFF2563EB) else Color(0xFF1A202D),
+                        tintAlpha = if (scanning) 0.26f else 0.78f,
+                        borderColor = if (scanning) Color(0xFF60A5FA) else Color.White,
+                        borderAlpha = if (scanning) 0.85f else 0.14f,
+                    )
+                    .alpha(if (editable || scanning) 1f else 0.4f)
+            ) {
+                Icon(
+                    if (scanning) Icons.AutoMirrored.Outlined.BluetoothSearching else Icons.Outlined.Bluetooth,
+                    contentDescription = stringResource(
+                        if (scanning) R.string.bt_stop_scan else R.string.bt_start_scan
+                    ),
+                    tint = if (scanning) Color(0xFF93C5FD) else WotaColor.textMid,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
 
@@ -356,37 +360,41 @@ private fun BtActionButton(
     modifier: Modifier = Modifier,
     primary: Boolean = false,
 ) {
-    val shape = RoundedCornerShape(WotaShape.button)
+    val shape = RoundedCornerShape(10.dp)
     val surface = if (primary) {
-        Modifier
-            .clip(shape)
-            .background(if (enabled) WotaColor.accent else WotaColor.accent.copy(alpha = 0.38f))
-            .border(WotaStroke.hairline, Color.White.copy(alpha = 0.20f), shape)
+        Modifier.wotaGlass(
+            tier = WotaGlass.thin,
+            shape = shape,
+            tint = Color(0xFF2563EB),
+            tintAlpha = if (enabled) 0.28f else 0.14f,
+            borderColor = Color(0xFF60A5FA),
+            borderAlpha = if (enabled) 0.85f else 0.30f,
+        )
     } else {
         Modifier.wotaGlass(
             tier = WotaGlass.thin,
             shape = shape,
-            tint = Color.White,
-            tintAlpha = 0.06f,
+            tint = Color(0xFF1A202D),
+            tintAlpha = 0.80f,
             borderColor = Color.White,
-            borderAlpha = 0.12f,
+            borderAlpha = 0.14f,
         )
     }
     Box(
         modifier
-            .heightIn(min = 48.dp)
+            .heightIn(min = 36.dp)
             .then(surface)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             style = WotaType.chip,
             color = when {
-                primary && enabled -> WotaColor.onAccent
-                primary -> WotaColor.onAccent.copy(alpha = 0.55f)
-                enabled -> WotaColor.textHi
+                primary && enabled -> Color(0xFFE0F2FE)
+                primary -> Color(0xFFE0F2FE).copy(alpha = 0.45f)
+                enabled -> Color(0xFFE2E8F0)
                 else -> WotaColor.textLo
             },
             maxLines = 1,

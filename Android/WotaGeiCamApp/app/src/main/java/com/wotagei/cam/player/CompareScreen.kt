@@ -824,7 +824,10 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                 // 两窗就被常驻纯黑永久盖死（2026-10-06 双黑真因，与 domBlack 位无关）。
                 Box(Modifier.fillMaxSize().alpha(if (domBlackL) 1f else 0f).background(Color.Black))
                 ZoomBadge(zoomL.floatValue, Modifier.align(Alignment.TopStart).padding(8.dp))
-                SideLabel(stringResource(R.string.compare_left, left.name), Modifier.align(Alignment.TopEnd))
+                SideLabel(
+                    stringResource(R.string.compare_left, left.name),
+                    Modifier.align(Alignment.TopEnd).padding(top = if (controlsVisible) 46.dp else 0.dp)
+                )
             }
             Box(Modifier.width(1.dp).fillMaxHeight().background(Color.White.copy(alpha = 0.14f))) {}
             Box(Modifier.weight(1f - split).fillMaxHeight().clipToBounds().pinchZoom(zoomR, panR)) {
@@ -868,7 +871,10 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                     // alpha 在 background 之前（同上：反过来黑底恒不透明 → 右窗永久黑）
                     Box(Modifier.fillMaxSize().alpha(if (domBlackR) 1f else 0f).background(Color.Black))
                     ZoomBadge(zoomR.floatValue, Modifier.align(Alignment.TopStart).padding(8.dp))
-                    SideLabel(stringResource(R.string.compare_right, r.name), Modifier.align(Alignment.TopEnd))
+                    SideLabel(
+                        stringResource(R.string.compare_right, r.name),
+                        Modifier.align(Alignment.TopEnd).padding(top = if (controlsVisible) 46.dp else 0.dp)
+                    )
                     // 右窗旋转钮（观看辅助，逆时针 90°/按）：计划原定右上角与左上 ZoomBadge 对称，
                     // 但右上角已被片名标签 SideLabel 占着（叠放互相遮），按「避开已有控件」条款
                     // 落右缘竖直居中——离上方芯片行/片名标签、下方控制层都最远。钮在 surface 层

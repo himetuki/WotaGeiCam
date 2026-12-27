@@ -654,9 +654,16 @@ private fun WotaRoot() {
         }
         composable(ROUTE_HUD_EDITOR) {
             DestinationPresence(windowOwner, ROUTE_HUD_EDITOR) {
-                // 编辑的是录制页的控件，文本高度也走录制页那一档，两边量出来的宽度才同一个数
+                // 编辑的是录制页的控件，文本高度也走录制页那一档；同时与录制页保持一致阻尼系统超大字号，
+                // 避免水印和底栏伴随胶囊（残影/降噪）在系统大字号下膨胀臃肿。
                 TextScaleLayer(WotaSettings.textScale(prefs, WotaSettings.KEY_TEXT_SCALE_CAMERA)) {
-                    HudLayoutEditorScreen(onBack = { navigateBack() })
+                    val baseDensity = LocalDensity.current
+                    val dampedEditor = remember(baseDensity) {
+                        Density(baseDensity.density, baseDensity.fontScale.coerceAtMost(1.05f))
+                    }
+                    CompositionLocalProvider(LocalDensity provides dampedEditor) {
+                        HudLayoutEditorScreen(onBack = { navigateBack() })
+                    }
                 }
             }
         }
