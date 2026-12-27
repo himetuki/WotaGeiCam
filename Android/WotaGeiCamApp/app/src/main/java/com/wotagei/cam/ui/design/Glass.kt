@@ -5,19 +5,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
@@ -79,6 +75,46 @@ private fun glassAlphaFor(tier: GlassTier, layer: Int, supportsBlur: Boolean): F
 }
 
 /**
+ * 贴合圆角/圆弧轮廓的液态玻璃渐变描边：上缘微亮柔和过渡至两侧与底缘，
+ * 避免用水平直线模拟高光在圆钮/胶囊顶部切出突兀白线。
+ */
+private fun glassEdgeBrush(borderColor: Color, borderAlpha: Float): Brush {
+    val topAlpha = (borderAlpha * 1.28f).coerceAtMost(0.44f)
+    val midAlpha = (borderAlpha * 0.68f).coerceAtLeast(0.06f)
+    val botAlpha = (borderAlpha * 0.38f).coerceAtLeast(0.04f)
+    return Brush.verticalGradient(
+        0.0f to borderColor.copy(alpha = topAlpha),
+        0.32f to borderColor.copy(alpha = midAlpha),
+        1.0f to borderColor.copy(alpha = botAlpha),
+    )
+}
+
+/**
+ * 光学玻璃纵深微渐变底色：顶部略带极淡通透亮膜，中下沉静深邃，
+ * 替代单色平涂，呈现专业摄影硬件/光学镜片级层次感。
+ */
+private fun glassBodyBrush(tint: Color, alpha: Float): Brush {
+    val topLift = Color(
+        red = (tint.red + 0.06f).coerceAtMost(1f),
+        green = (tint.green + 0.07f).coerceAtMost(1f),
+        blue = (tint.blue + 0.09f).coerceAtMost(1f),
+        alpha = (alpha * 0.94f).coerceIn(0f, 1f),
+    )
+    val mid = tint.copy(alpha = alpha)
+    val bottom = Color(
+        red = (tint.red * 0.72f).coerceIn(0f, 1f),
+        green = (tint.green * 0.75f).coerceIn(0f, 1f),
+        blue = (tint.blue * 0.80f).coerceIn(0f, 1f),
+        alpha = (alpha * 1.06f).coerceIn(0f, 0.96f),
+    )
+    return Brush.verticalGradient(
+        0.0f to topLift,
+        0.38f to mid,
+        1.0f to bottom,
+    )
+}
+
+/**
  * 玻璃容器：背景层做模糊/tint，内容层保持清晰。
  *
  * 与直接给整个节点挂 `Modifier.blur` 的区别：`blur` 只挂在空的背景层上，
@@ -99,34 +135,18 @@ fun GlassSurface(
     val alpha = glassAlphaFor(tier, layer, supportsBlur)
     val clipModifier = Modifier.clip(shape)
     Box(modifier.then(clipModifier)) {
-        // 背景层：API 31+ 才真的上模糊；只画 tint，不承载任何内容
+        // 背景层：API 31+ 才真的上模糊；采用光学微渐变底色增强玻璃厚度感
         Box(
             Modifier
                 .matchParentSize()
                 .then(if (supportsBlur && !degrade) Modifier.blur(tier.blur) else Modifier)
-                .background(tint.copy(alpha = alpha))
+                .background(glassBodyBrush(tint, alpha))
         )
-        // 1vp 描边（白 20%）
+        // 贴合轮廓的 0.75dp 细腻液态玻璃渐变描边（上柔光过渡至底缘，无硬切水平白线）
         Box(
             Modifier
                 .matchParentSize()
-                .border(WotaStroke.hairline, Color.White.copy(alpha = tier.borderAlpha), shape)
-        )
-        // 1vp 顶部高光（白 30%），被外层圆角裁剪：用 matchParentSize+drawBehind 绘制。
-        // 旧写法 fillMaxWidth() 会把 GlassSurface 的 Box 测量到 widthIn(max) 上限，
-        // 导致所有内容定宽弹窗（尤其播放侧 180dp 倍速弹）被强制撑满最大宽 400dp。
-        Box(
-            Modifier
-                .matchParentSize()
-                .drawBehind {
-                    val y = 0.5.dp.toPx()
-                    drawLine(
-                        color = Color.White.copy(alpha = tier.highlightAlpha),
-                        start = Offset(0f, y),
-                        end = Offset(size.width, y),
-                        strokeWidth = WotaStroke.hairline.toPx()
-                    )
-                }
+                .border(0.75.dp, glassEdgeBrush(Color.White, tier.borderAlpha), shape)
         )
         CompositionLocalProvider(LocalGlassLayer provides layer + 1) {
             content()
@@ -138,7 +158,7 @@ fun GlassSurface(
  * 玻璃控件的绘制修饰（不模糊内容）：用于 chip / 按钮 / 分段 / 开关轨道 / 滑杆轨道等
  * 「容器内控件」——按规范与容器同一材质族（通常 [WotaGlass.thin]），不混实心填充。
  *
- * 1vp 顶部高光用 [drawBehind] 画在背景之上、内容之下，并受 [clip] 裁剪。
+ * 描边采用贴合 [shape] 轮廓的 0.75dp 垂直渐变柔光边，避免水平直线在圆钮/胶囊顶部产生硬白边。
  */
 @Composable
 fun Modifier.wotaGlass(
@@ -154,17 +174,8 @@ fun Modifier.wotaGlass(
     val alpha = tintAlpha ?: glassAlphaFor(tier, layer, supportsBlur)
     return this
         .clip(shape)
-        .background(tint.copy(alpha = alpha), shape)
-        .border(WotaStroke.hairline, borderColor.copy(alpha = borderAlpha), shape)
-        .drawBehind {
-            val y = 0.5.dp.toPx()
-            drawLine(
-                color = Color.White.copy(alpha = tier.highlightAlpha),
-                start = Offset(0f, y),
-                end = Offset(size.width, y),
-                strokeWidth = WotaStroke.hairline.toPx()
-            )
-        }
+        .background(glassBodyBrush(tint, alpha), shape)
+        .border(0.75.dp, glassEdgeBrush(borderColor, borderAlpha), shape)
 }
 
 /** 纸面页面卡片的玻璃底（设置页/相册/播放器/弹窗内容卡）：glassUltra + 24vp 大卡圆角。 */

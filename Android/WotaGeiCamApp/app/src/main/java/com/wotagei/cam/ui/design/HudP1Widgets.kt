@@ -27,6 +27,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FiberManualRecord
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -49,6 +52,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -75,8 +79,18 @@ import com.wotagei.cam.ui.anim.MotionMode
  */
 
 /**
+ * 相机精密仪表字号阻尼系数：抵消系统大字号（如 1.35×）把相机 HUD 圆钮标签、顶栏与底栏撑爆的问题，
+ * 保留应用内「文本高度」的微调范围，使相机仪表文字始终与图标、圆钮保持专业工业比例。
+ */
+@Composable
+fun hudFontDampening(): Float {
+    val sys = LocalDensity.current.fontScale
+    return if (sys > 1.04f) 1.04f / sys else 1f
+}
+
+/**
  * 由 MaterialTheme.typography 推出 HUD 小字样式：保留当前屏「文本高度」缩放（TextScaleLayer 会把
- * labelSmall 的基准 11sp 按比例缩放），但字号/行高按画布 token 走；字体锁等宽（数字不跳字）。
+ * labelSmall 的基准 11sp 按比例缩放），同时经 [hudFontDampening] 阻尼系统大字体膨胀；字体锁等宽。
  */
 @Composable
 private fun hudTextStyle(
@@ -86,7 +100,7 @@ private fun hudTextStyle(
 ): TextStyle {
     val base = MaterialTheme.typography.labelSmall
     val baseSp = base.fontSize.value
-    val scale = if (baseSp > 0f) baseSp / 11f else 1f
+    val scale = (if (baseSp > 0f) baseSp / 11f else 1f).coerceIn(0.85f, 1.12f) * hudFontDampening()
     return base.copy(
         fontFamily = FontFamily.Monospace,
         fontSize = (sizeSp * scale).sp,
@@ -163,19 +177,19 @@ fun WotaTopIconButton(
                 .wotaGlass(
                     tier = WotaGlass.thin,
                     shape = shape,
-                    tint = if (selected) WotaColor.brand else HudAdaptive.fillColor(bright),
-                    tintAlpha = if (selected) HudTopButtonSpec.Default.selectedFillAlpha
-                    else HudAdaptive.fillAlpha(bright, darkSceneWhiteAlpha = 0.16f),
-                    borderColor = if (selected) WotaColor.brand else Color.White,
-                    borderAlpha = if (selected) HudTopButtonSpec.Default.selectedBorderAlpha
-                    else HudAdaptive.borderAlpha(bright, HudTopButtonSpec.Default.borderAlpha),
+                    tint = if (selected) Color(0xFF2563EB) else HudAdaptive.darkGlassFillColor(bright, Color(0xFF14171D)),
+                    tintAlpha = if (selected) 0.28f
+                    else HudAdaptive.darkGlassFillAlpha(bright, 0.68f),
+                    borderColor = if (selected) Color(0xFF60A5FA) else Color.White,
+                    borderAlpha = if (selected) 0.85f
+                    else HudAdaptive.borderAlpha(bright, 0.18f),
                 ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = image,
                 contentDescription = description,
-                tint = if (selected) WotaColor.accent else Color.White.copy(alpha = 0.92f),
+                tint = if (selected) Color(0xFFDBEAFE) else Color.White.copy(alpha = 0.88f),
                 modifier = Modifier.size(iconSize),
             )
         }
@@ -255,27 +269,31 @@ fun WotaRoundToolButton(
                 .wotaGlass(
                     tier = WotaGlass.thin,
                     shape = CircleShape,
-                    tint = if (selected) WotaColor.brand else HudAdaptive.fillColor(bright),
-                    tintAlpha = if (selected) spec.selectedFillAlpha
-                    else HudAdaptive.fillAlpha(bright, darkSceneWhiteAlpha = 0.20f),
-                    borderColor = if (selected) WotaColor.brand else Color.White,
-                    borderAlpha = if (selected) spec.selectedBorderAlpha
-                    else HudAdaptive.borderAlpha(bright, spec.borderAlpha),
+                    tint = if (selected) Color(0xFF2563EB) else HudAdaptive.darkGlassFillColor(bright, Color(0xFF12151B)),
+                    tintAlpha = if (selected) 0.26f
+                    else HudAdaptive.darkGlassFillAlpha(bright, 0.74f),
+                    borderColor = if (selected) Color(0xFF60A5FA) else Color.White,
+                    borderAlpha = if (selected) 0.85f
+                    else HudAdaptive.borderAlpha(bright, 0.16f),
                 ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = image,
                 contentDescription = null,
-                tint = if (selected) WotaColor.accent else spec.iconTint,
+                tint = if (selected) Color(0xFFDBEAFE) else Color.White.copy(alpha = 0.90f),
                 modifier = Modifier.size(iconSize),
             )
         }
         Spacer(Modifier.height(spec.dotGap))
         Text(
             text = label,
-            style = resolvedLabelStyle,
-            color = if (selected) WotaColor.accent else HudAdaptive.bareText(bright, spec.labelColor),
+            style = resolvedLabelStyle.copy(
+                letterSpacing = 0.3.sp,
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                shadow = HudAdaptive.bareTextShadow(bright),
+            ),
+            color = if (selected) Color(0xFF93C5FD) else HudAdaptive.bareText(bright, Color(0xFFB4BAC6)),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -317,12 +335,12 @@ fun HudReadoutText(
     val defaultLabelStyle = hudTextStyle(
         sizeSp = spec.label.value,
         lineHeightSp = spec.labelLineHeight.value,
-        fontWeight = FontWeight.Normal,
-    )
+        fontWeight = FontWeight.Medium,
+    ).copy(letterSpacing = 0.4.sp)
     val defaultValueStyle = hudTextStyle(
         sizeSp = spec.value.value,
         lineHeightSp = spec.valueLineHeight.value,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
     )
     val resolvedLabelStyle = labelStyle ?: defaultLabelStyle
     val resolvedValueStyle = valueStyle ?: defaultValueStyle
@@ -343,6 +361,7 @@ fun HudReadoutText(
             onClick = onClick,
         )
     }
+    val textShadow = HudAdaptive.bareTextShadow(bright)
     Column(
         modifier = modifier
             .graphicsLayer {
@@ -355,7 +374,7 @@ fun HudReadoutText(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = label,
-                style = resolvedLabelStyle,
+                style = resolvedLabelStyle.copy(shadow = textShadow),
                 color = HudAdaptive.bareText(bright, spec.labelColor),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -364,7 +383,7 @@ fun HudReadoutText(
                 Spacer(Modifier.width(4.dp))
                 Text(
                     text = secondary,
-                    style = resolvedLabelStyle,
+                    style = resolvedLabelStyle.copy(shadow = textShadow),
                     color = HudAdaptive.bareSubText(bright, WotaColor.textLo),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -381,7 +400,7 @@ fun HudReadoutText(
         }
         Text(
             text = value,
-            style = resolvedValueStyle,
+            style = resolvedValueStyle.copy(shadow = textShadow),
             color = effValueColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -762,5 +781,87 @@ fun WotaToolCapsule(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/**
+ * 电影机级主角录制键（开源 Material Icons 录制语义控件，取代旧星环自绘）：
+ * - 精密双层机械感快门结构：外环 2.5dp 金属柔白精密圆环（录制中平滑切换为录制红环），
+ *   中间留出清晰深黑机械槽缝，内嵌开源 `material-icons-extended` 标准语义图标：
+ *   待机 [Icons.Rounded.FiberManualRecord]、录制中 [Icons.Rounded.Stop]；
+ * - 默认 70dp 基准外径，在 88dp Dock 内稳居视觉绝对主角，不越界、无穿模。
+ */
+@Composable
+@OptIn(ExperimentalFoundationApi::class)
+fun WotaRecordIconButton(
+    recording: Boolean,
+    busy: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onLongClick: (() -> Unit)? = null,
+    hitSize: Dp = WotaHit.recordTouch,
+    outerSize: Dp = 70.dp,
+    description: String? = null,
+) {
+    val motion = LocalMotion.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) motion.pressScale else 1f,
+        animationSpec = motion.press,
+        label = "recordIconPress",
+    )
+    val clickModifier = if (onLongClick != null) {
+        Modifier.combinedClickable(
+            interactionSource = interaction,
+            indication = null,
+            enabled = enabled,
+            onClick = onClick,
+            onLongClick = onLongClick,
+        )
+    } else {
+        Modifier.clickable(
+            interactionSource = interaction,
+            indication = null,
+            enabled = enabled,
+            onClick = onClick,
+        )
+    }
+    val semanticsModifier = if (description != null) {
+        val desc = description
+        Modifier.semantics { this.contentDescription = desc }
+    } else {
+        Modifier
+    }
+    val ringColor = if (recording) WotaColor.rec.copy(alpha = 0.95f) else Color(0xFFF0F3F8).copy(alpha = 0.92f)
+    val innerAlpha = if (busy) 0.40f else 1f
+    Box(
+        modifier = modifier
+            .size(maxOf(hitSize, outerSize))
+            .then(clickModifier)
+            .then(semanticsModifier)
+            .alpha(if (enabled) 1f else 0.38f),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(outerSize)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+                .clip(CircleShape)
+                .background(Color(0xFF0A0C10).copy(alpha = 0.65f), CircleShape)
+                .border(2.5.dp, ringColor, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (recording) Icons.Rounded.Stop else Icons.Rounded.FiberManualRecord,
+                contentDescription = null,
+                tint = WotaColor.rec.copy(alpha = innerAlpha),
+                modifier = Modifier.size(if (recording) 32.dp else 56.dp),
+            )
+        }
     }
 }

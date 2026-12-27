@@ -25,7 +25,7 @@ data class DockMetrics(
     val sideSlotHeight: Dp = 48.dp,
     val sideSlotCorner: Dp = 24.dp,
     val slotGap: Dp = 37.dp,
-    val bodyAlpha: Float = 0.32f,
+    val bodyAlpha: Float = 0.55f,
     val borderAlpha: Float = 0.49f,
     val ring: RingSpec = RingSpec(),
 )

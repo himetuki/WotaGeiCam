@@ -345,6 +345,9 @@ private fun WotaIconButton(
         modifier = modifier,
         selected = selected,
         onLongClick = onLongClick,
+        size = 34.dp,
+        iconSize = 16.dp,
+        corner = 9.dp,
         hitSize = WotaHit.iconButton
     )
 }
@@ -1626,9 +1629,10 @@ fun CameraScreen(
     val leftRailArea = if (p1TallScreen) {
         leftArea.copy(topAvoidDp = 0, bottomAvoidDp = 0)
     } else {
-        // 手机横屏：Compact 6 件（298dp）需要约 304dp 带高，不再为底栏额外让底部；
+        // 手机横屏：为左上角「预览：原片」读数留出清晰呼吸间距，不再与左轨首颗圆钮紧贴；
         // 左右轨都在屏幕两侧，与居中的 Dock 横向不重叠。
-        leftArea.copy(bottomAvoidDp = 0)
+        val previewExtraTop = if (renderMode == RenderMode.GPU) 20 else 0
+        leftArea.copy(topAvoidDp = leftArea.topAvoidDp + previewExtraTop, bottomAvoidDp = 0)
     }
     val rightRailArea = if (p1TallScreen) {
         rightArea.copy(topAvoidDp = 0, bottomAvoidDp = 0)
@@ -2668,21 +2672,38 @@ fun CameraScreen(
                             }
                         }
                     }
+                    // 弹窗/浮层打开时，四周 HUD（左右轨、右上俯仰仪、底 Dock、右下参数读数）统一向边缘平滑收起，
+                    // 彻底避免弹窗与底 Dock / 右下读数 / 俯仰仪重叠冲突；关闭时丝滑弹回。
+                    val dockSlideMotion = LocalMotion.current
+                    val docksOut = sheet != Sheet.NONE || pop != null
+                    val hudOut = docksOut || stanceControlsOpen
+                    val dockSlide = remember { Animatable(0f) }
+                    LaunchedEffect(hudOut) {
+                        val target = if (hudOut) 1f else 0f
+                        if (dockSlide.value != target) dockSlide.animateTo(target, dockSlideMotion.float)
+                    }
+                    val hudEdgePadPx = with(hudDensity) { HudEdgePad.toPx() }
+                    val hudRootView = LocalView.current.rootView
                     // 右上独立水平俯仰仪（画布 05 §1.3 / 15 / 90）：位于顶栏 4 钮下方、右侧安全区。
-                    // 点击切换图示/数值形态的逻辑由 AttitudeCard 自身保留；card=true 走 glassRegular+r16。
+                    // 弹窗弹出时随右侧 HUD 一起淡出收起，避免与右侧弹窗重叠。
                     if (levelFromRightRail && levelEnabled) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                // 画布 05：俯仰仪 y≈65dp（顶栏下方）、右上角内缩；短屏则左让右轨宽度防重叠。
+                                // 精密光学水平俯仰仪（54×54dp）：紧随顶栏右端下方并与右轨留出清晰缝隙
                                 .padding(
-                                    top = topBarH.dp + 10.dp,
-                                    end = if (p1TallScreen) 16.dp else 72.dp
+                                    top = topBarH.dp + 6.dp,
+                                    end = if (p1TallScreen) 16.dp else 64.dp
                                 )
                                 // 实测矩形喂给 marker 浮层右缘保留区（min(俯仰仪左缘, 右轨左缘)）。
                                 .onGloballyPositioned {
                                     val r = it.boundsInWindow()
                                     if (r != attitudeCardRect) attitudeCardRect = r
+                                }
+                                .graphicsLayer {
+                                    val s = dockSlide.value
+                                    translationX = s * (attitudeCardRect?.let { (hudRootView.width - it.left).coerceAtLeast(0f) + hudEdgePadPx } ?: 0f)
+                                    alpha = (1f - s).coerceIn(0f, 1f)
                                 }
                         ) {
                             AttitudeCard(
@@ -2725,43 +2746,45 @@ fun CameraScreen(
                         area = baseArea,
                         modifier = Modifier
                             .widthIn(max = topBarMaxWidthDp)
-                            .padding(start = 16.dp),
+                            .padding(start = 16.dp)
+                            .graphicsLayer {
+                                alpha = if (recording) 1f else (1f - dockSlide.value).coerceIn(0f, 1f)
+                            },
                         nativeTopMinDp = 26,
                         onCardRect = { putCardRect(HudZone.TOP, it) }
                     ) {
                         HudTopZone(hudLayout.visibleOrderOf(HudZone.TOP, visibleEntries), hudCtx)
                     }
-                    // ---- 左右竖 Dock：有浮层打开时向各自外侧滑出、关闭滑回（不再随面板硬卸载）----
-                    // 常驻组合是刻意的：zoneRects 的实测宽持续回报，dockBottomAvoidDp 那套避让账
-                    // 不因滑出归零，回滑时布局不抖。位移走 HudZoneBox 的 graphicsLayer 通道
-                    // （shiftXPx 只在 layer 块里读，动画不触发整页重组）；滑出到位后内容整体在屏外，
-                    // 触摸自然不可达，无需再挂禁用开关。
-                    //
-                    // 触发判据**只认浮层本身开着**，不记控件在哪枚容器里：就近胶囊（[pop]）与整块面板
-                    // （[sheet]）都是"有弹窗的控件"开出来的——竖 Dock 内的条目、底栏左右侧那两颗
-                    // （镜头 / 码率）、顶栏胶囊组全走这两条路。理由：本项目有「编辑控件位置」，
-                    // 同颗控件可被挪到任意栏位，按栏位写死触发条件（"只有左 Dock 的才滑"）会在控件
-                    // 被挪动后静默失配；按浮层态触发则与位置表无关，控件挪到哪都自动正确。
-                    // 弹窗锚点取的是**布局期**回报的窗口矩形（pillAnchorReport → boundsInWindow），
-                    // graphicsLayer 位移不触发 onGloballyPositioned 回调，所以滑出期间弹窗钉在原地
-                    // 不动、不会跟着 Dock 一起被拖出屏外（霜板那条链是反过来的需求，另见 HudDockZone）。
-                    val dockSlideMotion = LocalMotion.current
-                    val docksOut = sheet != Sheet.NONE || pop != null
-                    // 可被用户连续打断的场景（连点不同胶囊 = 滑出/收回互相打断）：必须用
-                    // Animatable.animateTo —— 它默认 `initialVelocity = velocity`，液态档的弹簧
-                    // 因此从**当前运动状态**接着走、继承打断瞬间的速度；换成 snapTo + 重新计时
-                    // 就会速度归零重启（"突然一顿再起步"，正是这次改版要消除的观感）。
-                    val dockSlide = remember { Animatable(0f) }
-                    LaunchedEffect(docksOut) {
-                        val target = if (docksOut) 1f else 0f
-                        if (dockSlide.value != target) dockSlide.animateTo(target, dockSlideMotion.float)
+                    // 左右两轨绝对对称共享规格：杜绝左 5 右 4 各自降档导致的“左小右大”视觉失衡。
+                    val leftItemsResolved = if (p1LeftRailEntries != null) {
+                        p1LeftRailEntries.map { HudGridItem(it, GridCell.DEFAULT) }
+                    } else {
+                        val p1LeftExtra = buildList {
+                            if (echoEntry in visibleEntries && hudLayout.sourceZoneOf(echoEntry) == HudZone.BOTTOM) add(echoEntry)
+                            if (denoiseEntry in visibleEntries && hudLayout.sourceZoneOf(denoiseEntry) == HudZone.BOTTOM) add(denoiseEntry)
+                        }
+                        hudLayout.gridItems(HudZone.LEFT, gridPlan) +
+                            p1LeftExtra.map { HudGridItem(it, GridCell.DEFAULT) }
                     }
-                    // 完全出屏的账：以**实测窗口缘**为锚——左 Dock 平移「卡片右缘 + 一枚设计留白」、
-                    // 右 Dock 平移「窗口宽 − 卡片左缘 + 同一枚」。不再用“槽起点 8dp + 卡宽”反推：
-                    // 霜板实际绘制宽含内边距账，反推量恒少一截，滑出后右缘永远留 ~20dp 残段压弹窗
-                    // （2026-10-04 真机取证：残影 3 秒落定后仍在，非动画未完）。
-                    val hudEdgePadPx = with(hudDensity) { HudEdgePad.toPx() }
-                    val hudRootView = LocalView.current.rootView
+                    val leftBandH = zoneBandHeight(HudZone.LEFT, leftRailArea)
+                    val rightBandH = zoneBandHeight(HudZone.RIGHT, rightRailArea)
+                    val unifiedRailSpec = if (p1TallScreen) {
+                        com.wotagei.cam.ui.design.HudRailSpec.Standard
+                    } else {
+                        // 手机横屏精密对称档：34dp 光学圆钮 + 16dp 匀称图标 + 8.5sp 阻尼仪表小字，
+                        // 5~6 项对称居中舒展，彻底摆脱 30dp 小扣子 vs 40dp 大饼的不协调感。
+                        com.wotagei.cam.ui.design.HudRailSpec(
+                            button = 34.dp,
+                            icon = 16.dp,
+                            label = 8.5.sp,
+                            dotGap = 3.dp,
+                            itemGap = 6.dp,
+                            edgeInset = 14.dp,
+                            pitch = 54.dp,
+                            labelLineHeight = 11.sp,
+                        )
+                    }
+                    // ---- 左右竖 Dock：有浮层打开时向各自外侧滑出、关闭滑回（与上方共享 dockSlide）----
                     HudZoneBox(
                         zone = HudZone.LEFT,
                         placement = placementOf(HudZone.LEFT),
@@ -2772,40 +2795,22 @@ fun CameraScreen(
                         nativeTopMinDp = 0,   // 只有 TOP 的原生对齐读它（#69：无默认值必传）
                         onCardRect = { putCardRect(HudZone.LEFT, it) }
                     ) {
-                        // 画布 05 左轨顺序（降噪/防抖/残影/色调/光晕/曲线）在默认布局下走 p1LeftRailEntries；
-                        // 自定义布局保留旧路径（底栏 ECHO/DENOISE 仍归属 BOTTOM 时追加进左轨）。
-                        val leftItems = if (p1LeftRailEntries != null) {
-                            p1LeftRailEntries.map { HudGridItem(it, GridCell.DEFAULT) }
-                        } else {
-                            val p1LeftExtra = buildList {
-                                if (echoEntry in visibleEntries && hudLayout.sourceZoneOf(echoEntry) == HudZone.BOTTOM) add(echoEntry)
-                                if (denoiseEntry in visibleEntries && hudLayout.sourceZoneOf(denoiseEntry) == HudZone.BOTTOM) add(denoiseEntry)
-                            }
-                            hudLayout.gridItems(HudZone.LEFT, gridPlan) +
-                                p1LeftExtra.map { HudGridItem(it, GridCell.DEFAULT) }
-                        }
                         HudDockZone(
                             HudZone.LEFT,
-                            leftItems,
+                            leftItemsResolved,
                             hudCtx,
-                            zoneBandHeight(HudZone.LEFT, leftRailArea),
-                            // #80：默认表格子 = 格长与预留档数的唯一来源（不看谁摆到哪一格），所以拖一颗不动别颗
+                            leftBandH,
                             hudLayout.defaultGridOf(HudZone.LEFT, gridPlan),
-                            frostVisible = !docksOut
+                            frostVisible = !docksOut,
+                            overrideRailSpec = unifiedRailSpec
                         )
                     }
-                    // 右缘只留 HudEdgePad 那枚 8dp 设计留白（与左竖 Dock 的起始边同一枚令牌），贴边避让全在
-                    // 外层那层 safeDrawingPadding()：挖孔落到哪条边它就避哪条，本层不再按方向补让位量
-                    // （任务 #68 删掉的就是那笔写死的 34dp，出处见 docs/plan/13 §九·补）。
-                    // 上下夹在顶栏与底栏之间：整栏占满全高时，录制中出现音量表会把姿态仪顶到设置钮上。
                     HudZoneBox(
                         zone = HudZone.RIGHT,
                         placement = placementOf(HudZone.RIGHT),
                         area = rightRailArea,
                         shiftXPx = { dockSlide.value * ((hudRootView.width - (zoneRects[HudZone.RIGHT] ?: IntRect.Zero).left.coerceAtLeast(0)) + hudEdgePadPx) },
-                        nativeTopMinDp = 0,   // 同上：非顶栏容器不读这条下限
-                        // 站位线浮层的右侧保留区：槽的**左缘**（含卡片内边距，比卡片左缘更保守）。
-                        // 用实测而不是手算——右 Dock 的宽度随 HUD 条目变化，写死就会在换设备后又压上去。
+                        nativeTopMinDp = 0,
                         modifier = (if (p1TallScreen) Modifier.padding(end = 12.dp) else Modifier)
                             .onGloballyPositioned {
                                 val r = it.boundsInWindow()
@@ -2815,51 +2820,46 @@ fun CameraScreen(
                     ) {
                         HudDockZone(
                             HudZone.RIGHT,
-                            rightRailItems,   // 画布 05 顺序（默认布局）或 LEVEL 剔除后的用户布局
+                            rightRailItems,
                             hudCtx,
-                            zoneBandHeight(HudZone.RIGHT, rightRailArea),
-                            hudLayout.defaultGridOf(HudZone.RIGHT, gridPlan),   // #80 锚定与预留的唯一来源
-                            frostVisible = !docksOut
+                            rightBandH,
+                            hudLayout.defaultGridOf(HudZone.RIGHT, gridPlan),
+                            frostVisible = !docksOut,
+                            overrideRailSpec = unifiedRailSpec
                         )
                     }
                     // READOUT/底栏/码率 chip 维持与面板互斥的硬卸载：读数与快门在录制语义里本就不该
                     // 和面板同屏，这轮只有两枚竖 Dock 换装成滑出动画
                     if (sheet == Sheet.NONE) {
-                        // 六项第 4 条：快门速度 / 帧率这几颗常驻读数搬到**录制键右侧**（横屏右手拇指可达）；
-                        // 码率已挪 Dock 外同带（10-01 布局批，见下面 BOTTOM 那枚 HudZoneBox 之后的 chip）。
-                        // 它不进底栏那枚 Dock：Dock 内左右两槽必须等宽快门才居中，读数进去就把整枚 Dock 撑到
-                        // 500dp 以上，横屏 800dp 宽都嫌挤、竖屏直接溢出。
-                        // #70 A：这块的底边与带高读的是 readoutArea（planReadoutRow 那次决策），不再读 baseArea——
-                        // 后者带的是"底栏那一排的带高"，把它当 padding(bottom=) 用就是把读数手算抬到 Dock 上方，
-                        // 那是 §14.2 里被点名第二次的写法。绝对落位那一支（placementOf）也走同一个 areaOf 出口，
-                        // 所以钳制带与原生对齐带不会分叉。
+                        // 弹窗弹出时，右下参数读数与底 Dock 同步向下收起隐藏，彻底避免重叠冲突。
                         HudZoneBox(
                             zone = HudZone.READOUT,
                             placement = placementOf(HudZone.READOUT),
                             area = readoutArea,
+                            shiftYPx = {
+                                val top = (zoneRects[HudZone.READOUT] ?: IntRect.Zero).top
+                                val dist = if (top > 0) (hudRootView.height - top).coerceAtLeast(0) else hudRootView.height / 3
+                                dockSlide.value * (dist + hudEdgePadPx)
+                            },
                             nativeTopMinDp = 0,   // 同上：非顶栏容器不读这条下限
                             onCardRect = { putCardRect(HudZone.READOUT, it) }
                         ) {
+                            // 横屏默认 profile 下使用 Pixso 05 的 3 列 × 2 行紧凑裸文字布局，与底 Dock 同带齐平
+                            val effectiveReadoutPerRow = if (p1ReadoutProfile && isLandscape && safeW >= 560) {
+                                3
+                            } else {
+                                readoutPlan.perRow
+                            }
                             HudReadoutZone(
                                 readoutDisplayItems,
                                 hudCtx,
                                 zoneBandHeight(HudZone.READOUT, readoutArea),
-                                // #80：读数块只预留**列数**（透明底板 ⇒ 不花观感钱），纵向那一轴是有意留的缺口，
-                                // 理由与两条出路都写在 GridAnchor 的文件头
                                 hudLayout.defaultGridOf(HudZone.READOUT, gridPlan),
-                                // 与 planReadoutRow 同源的 perRow：窄宽/分屏 plan=2 时不再硬排 3 列
-                                perRow = readoutPlan.perRow,
-                                // 手机短屏：右缘让出右轨（8dp 边距 + 48dp 命中宽）⇒ 3×2 读数与右轨不重叠
-                                modifier = Modifier.padding(end = if (p1TallScreen) 0.dp else 56.dp)
+                                perRow = effectiveReadoutPerRow,
+                                // 手机短屏：右缘让出右轨与清晰呼吸间距
+                                modifier = Modifier.padding(end = if (p1TallScreen) 0.dp else 62.dp)
                             )
                         }
-                        // 这枚 Dock 的居中父区域 = 套了 safeDrawingPadding() 之后的**整宽安全区** ⇒ 快门中心就是
-                        // 可视窗口水平中心，挖孔落到左短边还是右短边都跟着中心走。旧写法在这里又扣一笔写死的 34dp
-                        // （外层已经避过让位了，等于双重让位），于是两个横屏姿态都往**左**偏 34px：带在左时中心落在
-                        // 800px（应为 834px）、带在右时 732px（应为 766px）。任务 #68 已删那笔扣减。
-                        // S2-2 C：整排实测高回报给三处下边界。第 8 条：长按这枚底板 → 吸收两颗 → 上下拖（只进
-                        // graphicsLayer）→ 松手落上栏/下栏，**只有 y 进表**（x 恒哨兵，见 onDrop 那段）。
-                        // 镜头那颗被挪去别的容器时这枚 Dock 只留等宽空槽（右槽实测宽归 0，槽宽回到 34dp 那一档）
                         HudZoneBox(
                             zone = HudZone.BOTTOM,
                             placement = placementOf(HudZone.BOTTOM),
@@ -2867,21 +2867,18 @@ fun CameraScreen(
                             // P1-C：Dock 额外底部留白 18（与 BottomBarOuterPadV 6 合为画布 05 的 24）；
                             // 只加在本容器外层，不改全局常量；zoneRects[BOTTOM] 仍回报 334×88 卡片本体。
                             modifier = Modifier.padding(bottom = DockP1BottomExtraPad),
-                            shiftYPx = { if (dockDragging) dockShiftPx else 0f },
+                            shiftYPx = {
+                                if (dockDragging) {
+                                    dockShiftPx
+                                } else {
+                                    val top = (zoneRects[HudZone.BOTTOM] ?: IntRect.Zero).top
+                                    val dist = if (top > 0) (hudRootView.height - top).coerceAtLeast(0) else hudRootView.height / 3
+                                    dockSlide.value * (dist + hudEdgePadPx)
+                                }
+                            },
                             nativeTopMinDp = 0,   // 同上：非顶栏容器不读这条下限
                             onCardRect = { putCardRect(HudZone.BOTTOM, it) },
-                            // ---- 底栏 Dock 左侧、同一带的两枚 chip（10-01 布局批的码率读数 + 2026-10-26
-                            // 的降噪胶囊）。落位账全在 [BottomBandChips] 里：贴 Dock 左缘、装不下退屏幕
-                            // 左缘、再装不下上移一条带——两枚 chip 一起进退（一条 Row），不会互相压上。
-                            // 走 b 案（伴随条目挂在**容器槽里**）不选 a 案（Row 包 BOTTOM 的 HudZoneBox）：
-                            // BOTTOM 槽位是 `align(BottomCenter) + fillMaxWidth`，Row 里先摆 chip 再摆 Dock
-                            // 会把 Dock 的居中基准从"整宽安全区"改成"扣掉 chip 的剩余宽"，录制键中心≠可视
-                            // 水平中心，不变量②当场崩。伴随条目与 Dock 是同一枚槽 Box 的**两个兄弟**，
-                            // Dock 的居中一个字都不受影响。
                             bandExtra = { dockLeftPx ->
-                                // P1-C（画布 05 §1.5）：底栏不再画 ECHO/DENOISE/码率伴随 chip
-                                // （降噪/残影已接进左轨、码率回到读数网格）。BottomBandChips 调用点与
-                                // HudBottomBandEntry 渲染入口保留（守卫锚点），实参置空 ⇒ 函数内早退零绘制。
                                 BottomBandChips(
                                     dockLeftPx = dockLeftPx,
                                     dockStripH = dockStripH,
@@ -2897,7 +2894,8 @@ fun CameraScreen(
                             HudBottomZone(
                                 showLens = lensInBottomDock,
                                 ctx = hudCtx,
-                                drag = dockDrag
+                                drag = dockDrag,
+                                frostVisible = !docksOut
                             )
                         }
                     }
@@ -2967,16 +2965,15 @@ fun CameraScreen(
         // 画布 64/65：曲线浮层打开时隐藏这组 HUD 辅助读数，避免「预览：原片」亮红字
         // 压在曲线面板顶边被切；关闭即恢复（不改预览/浮层 scrim/锚点逻辑）。
         if (renderMode == RenderMode.GPU && !splitOn && sheet != Sheet.CURVE) {
-            // 画布 05 §1.1：顶栏左块为「SIZE 行 + STORAGE 行」两行；预览档读数必须挂在
-            // 整个顶栏左块（两行的最下缘）之下，否则「预览：原片」会压住存储读数行（WIKO 实测）。
+            // 弹窗打开时同步隐藏辅助预览读数，避免与长弹窗叠影
+            val popupHidden = pop != null || stanceControlsOpen
             val rawSizeAnchor = pillAnchors[PillKey.SIZE]
             val storageAnchor = pillAnchors[PillKey.STORAGE]
-            val previewShiftPx = if (p1TallScreen) 0 else with(hudDensity) { 84.dp.roundToPx() }
             val sizeAnchor = rawSizeAnchor?.let { a ->
                 val bottom = maxOf(a.bottom, storageAnchor?.bottom ?: a.bottom)
-                IntRect(a.left + previewShiftPx, bottom, a.right + previewShiftPx, bottom)
+                IntRect(a.left, bottom, a.right, bottom)
             }
-            if (sizeAnchor != null && sizeAnchor.width > 0) {
+            if (sizeAnchor != null && sizeAnchor.width > 0 && !popupHidden) {
                 DisplayScaleReadout(displayScale, sizeAnchor)
                 // 等号档实测读数行（方案 31）：与上面那行同锚点，钉在「预览：<档位>」正下方一行；
                 // 手动曝光且实际下发值在场才显示（组件内部判定）
@@ -5387,24 +5384,25 @@ private fun DisplayScaleReadout(scale: DisplayScale, anchor: IntRect) {
     val label = displayScaleReadoutLabel(scale, stringResource(R.string.cam_display_scale_orig))
     val text = stringResource(R.string.cam_display_scale_readout, label)
     val density = LocalDensity.current
-    val gap = with(density) { 4.dp.roundToPx() }
-    val outline = with(density) { 1.2.dp.toPx() }
-    // 2026-10-28 用户口径：再透一些、再小一些（她点名这块读数抢画面）。
-    // 字号 11sp→9sp、填充白 40%→30%、描边红从全亮降到 55%——仍可读，但不与画面争。
+    val clamped = androidx.compose.ui.unit.Density(density.density, density.fontScale.coerceAtMost(1.0f))
+    val gap = with(density) { 2.dp.roundToPx() }
+    val outline = with(density) { 0.65.dp.toPx() }
     val style = WotaType.label.copy(fontSize = 9.sp, lineHeight = 12.sp)
-    Box(Modifier.offset { IntOffset(anchor.left, anchor.bottom + gap) }) {
-        Text(
-            text = text,
-            color = WotaColor.rec.copy(alpha = 0.55f),
-            style = style.copy(drawStyle = Stroke(width = outline)),
-            maxLines = 1
-        )
-        Text(
-            text = text,
-            color = WotaColor.textLo.copy(alpha = 0.75f),
-            style = style,
-            maxLines = 1
-        )
+    CompositionLocalProvider(LocalDensity provides clamped) {
+        Box(Modifier.offset { IntOffset(anchor.left + with(density) { 6.dp.roundToPx() }, anchor.bottom + gap) }) {
+            Text(
+                text = text,
+                color = WotaColor.rec.copy(alpha = 0.55f),
+                style = style.copy(drawStyle = Stroke(width = outline)),
+                maxLines = 1
+            )
+            Text(
+                text = text,
+                color = WotaColor.textLo.copy(alpha = 0.75f),
+                style = style,
+                maxLines = 1
+            )
+        }
     }
 }
 

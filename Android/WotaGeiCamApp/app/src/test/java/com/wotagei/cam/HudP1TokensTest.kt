@@ -217,7 +217,7 @@ class HudP1TokensTest {
         assertEquals(48.dp, d.sideSlotHeight)
         assertEquals(24.dp, d.sideSlotCorner)
         assertEquals(37.dp, d.slotGap)
-        assertEquals(0.32f, d.bodyAlpha, 0f)
+        assertEquals(0.55f, d.bodyAlpha, 0f)
         assertEquals(0.49f, d.borderAlpha, 0f)
         // 三段账：22 + 64 + 37 + 88 + 37 + 64 + 22 = 334
         assertEquals(334.dp, d.padding * 2 + d.sideSlotWidth * 2 + d.slotGap * 2 + d.ring.ringDiameter)

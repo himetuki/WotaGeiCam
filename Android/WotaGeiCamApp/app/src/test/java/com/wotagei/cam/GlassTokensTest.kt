@@ -109,7 +109,7 @@ class GlassTokensTest {
         assertEquals(48.dp, d.sideSlotHeight)
         assertEquals(24.dp, d.sideSlotCorner)
         assertEquals(37.dp, d.slotGap)
-        assertEquals(0.32f, d.bodyAlpha, 0f)
+        assertEquals(0.55f, d.bodyAlpha, 0f)
         assertEquals(0.49f, d.borderAlpha, 0f)
         assertEquals(56.dp, WotaStarRing.spec.planetDiameter)
         assertEquals(88.dp, WotaStarRing.spec.ringDiameter)

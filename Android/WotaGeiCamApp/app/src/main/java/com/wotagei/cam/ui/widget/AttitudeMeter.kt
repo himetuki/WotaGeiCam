@@ -26,17 +26,23 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.CompositionLocalProvider
 import com.wotagei.cam.R
 import com.wotagei.cam.camera.LevelSensor
 import com.wotagei.cam.ui.anim.LocalMotion
+import com.wotagei.cam.ui.design.HudAdaptive
+import com.wotagei.cam.ui.design.LocalHudBright
 import com.wotagei.cam.ui.design.WotaColor
 import com.wotagei.cam.ui.design.WotaGlass
 import com.wotagei.cam.ui.design.WotaShape
@@ -124,20 +130,27 @@ fun AttitudeCard(roll: Float, pitch: Float, enabled: Boolean, card: Boolean = tr
         kotlin.math.abs(pitch) <= LevelSensor.LEVEL_TOLERANCE_DEG
     // 会话态：点击整卡在图示/数值两种形态间切换，不持久化，退出页面即重置
     var numeric by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(WotaShape.level6)
+    val bright = LocalHudBright.current
+    val baseDensity = LocalDensity.current
+    val clampedDensity = Density(baseDensity.density, baseDensity.fontScale.coerceAtMost(1.04f))
+    val shape = RoundedCornerShape(WotaShape.level5)
     val surfaceModifier = if (card) {
         Modifier.wotaGlass(
             tier = WotaGlass.regular,
             shape = shape,
+            tint = HudAdaptive.darkGlassFillColor(bright, Color(0xFF14171D)),
+            tintAlpha = HudAdaptive.darkGlassFillAlpha(bright, 0.56f),
+            borderAlpha = HudAdaptive.borderAlpha(bright, 0.16f),
         )
     } else {
         Modifier
     }
     val sizeModifier = if (numeric) {
-        Modifier.width(61.dp).height(83.dp)
+        Modifier.width(58.dp).height(76.dp)
     } else {
-        Modifier.size(64.dp)
+        Modifier.size(54.dp)
     }
+    CompositionLocalProvider(LocalDensity provides clampedDensity) {
     Box(
         modifier = surfaceModifier
             .then(sizeModifier)
@@ -150,7 +163,7 @@ fun AttitudeCard(roll: Float, pitch: Float, enabled: Boolean, card: Boolean = tr
     ) {
         if (numeric) {
             Column(
-                Modifier.padding(start = 12.dp, top = 7.dp),
+                Modifier.padding(start = 10.dp, top = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
@@ -161,11 +174,11 @@ fun AttitudeCard(roll: Float, pitch: Float, enabled: Boolean, card: Boolean = tr
                 )
                 Text(
                     text = stringResource(R.string.level_angle_value, roll),
-                    style = MonoStyle.copy(fontSize = 13.sp, lineHeight = 16.sp),
+                    style = MonoStyle.copy(fontSize = 12.sp, lineHeight = 15.sp),
                     color = if (kotlin.math.abs(roll) > 15f) WotaColor.warn else WotaColor.textHi,
                     maxLines = 1
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(3.dp))
                 Text(
                     text = stringResource(R.string.level_tag_pitch),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 10.sp),
@@ -174,7 +187,7 @@ fun AttitudeCard(roll: Float, pitch: Float, enabled: Boolean, card: Boolean = tr
                 )
                 Text(
                     text = stringResource(R.string.level_angle_value, pitch),
-                    style = MonoStyle.copy(fontSize = 13.sp, lineHeight = 16.sp),
+                    style = MonoStyle.copy(fontSize = 12.sp, lineHeight = 15.sp),
                     color = if (kotlin.math.abs(pitch) > 15f) WotaColor.warn else WotaColor.textHi,
                     maxLines = 1
                 )
@@ -183,19 +196,21 @@ fun AttitudeCard(roll: Float, pitch: Float, enabled: Boolean, card: Boolean = tr
             HorizonBadge(roll, pitch, level)
         }
     }
+    }
 }
 
 /** 俯仰仪图示态中心气泡色：回正标准 → confirm 绿；偏斜 → accent 蓝。 */
 internal fun horizonBubbleColor(level: Boolean): androidx.compose.ui.graphics.Color =
     if (level) WotaColor.confirm else WotaColor.accent
 
-/** 画布 05 §1.3 图示态：在 64×64 卡内按 50/30/24/10 几何绘制（坐标按画布 1:1）。 */
+/** 精密光学水平俯仰仪图示态：0.75dp 超细刻度圆环 + 中央微缺口十字准星 + 柔和气泡光晕。 */
 @Composable
 private fun HorizonBadge(roll: Float, pitch: Float, level: Boolean) {
     Canvas(Modifier.fillMaxSize()) {
         val unit = size.minDimension / 64f
         val c = Offset(size.width / 2f, size.height / 2f)
-        val hair = 1.dp.toPx()
+        val hair = 0.75.dp.toPx()
+        val innerGap = 6f * unit
         drawCircle(
             color = WotaColor.textHi.copy(alpha = 0.16f),
             radius = 25f * unit,
@@ -203,39 +218,30 @@ private fun HorizonBadge(roll: Float, pitch: Float, level: Boolean) {
             style = Stroke(width = hair)
         )
         drawCircle(
-            color = WotaColor.textHi.copy(alpha = 0.10f),
+            color = WotaColor.textHi.copy(alpha = 0.09f),
             radius = 15f * unit,
             center = c,
             style = Stroke(width = hair)
         )
-        drawLine(
-            color = WotaColor.textHi.copy(alpha = 0.12f),
-            start = Offset(c.x - 25f * unit, c.y),
-            end = Offset(c.x + 25f * unit, c.y),
-            strokeWidth = hair
-        )
-        drawLine(
-            color = WotaColor.textHi.copy(alpha = 0.12f),
-            start = Offset(c.x, c.y - 25f * unit),
-            end = Offset(c.x, c.y + 25f * unit),
-            strokeWidth = hair
-        )
-        // 回正圈：回正时 confirm 50%，否则低亮白；只作状态色，不加文字行
+        // 带中央微缺口的精密光学十字准星
+        drawLine(WotaColor.textHi.copy(alpha = 0.14f), Offset(c.x - 25f * unit, c.y), Offset(c.x - innerGap, c.y), hair)
+        drawLine(WotaColor.textHi.copy(alpha = 0.14f), Offset(c.x + innerGap, c.y), Offset(c.x + 25f * unit, c.y), hair)
+        drawLine(WotaColor.textHi.copy(alpha = 0.14f), Offset(c.x, c.y - 25f * unit), Offset(c.x, c.y - innerGap), hair)
+        drawLine(WotaColor.textHi.copy(alpha = 0.14f), Offset(c.x, c.y + innerGap), Offset(c.x, c.y + 25f * unit), hair)
+        // 回正圈：回正时翡翠绿，偏斜时低亮细白
         drawCircle(
-            color = if (level) WotaColor.confirm.copy(alpha = 0.55f)
-            else WotaColor.textHi.copy(alpha = 0.12f),
-            radius = 12f * unit,
+            color = if (level) WotaColor.confirm.copy(alpha = 0.70f)
+            else WotaColor.textHi.copy(alpha = 0.18f),
+            radius = 11f * unit,
             center = c,
-            style = Stroke(width = hair)
+            style = Stroke(width = if (level) 1.dp.toPx() else hair)
         )
-        // 气泡：横滚/俯仰映射到内圈半径（±10dp），超量程钳边
         val dx = (roll / ROLL_FULL_SCALE_DEG).coerceIn(-1f, 1f) * 10f * unit
         val dy = (-pitch / PITCH_FULL_SCALE_DEG).coerceIn(-1f, 1f) * 10f * unit
-        drawCircle(
-            // 回正标准态：中心圆由蓝转绿（用户 2026-12-22 口径）；偏斜时保持 accent 蓝
-            color = horizonBubbleColor(level),
-            radius = 5f * unit,
-            center = Offset(c.x + dx, c.y + dy)
-        )
+        val bubbleCenter = Offset(c.x + dx, c.y + dy)
+        val bubbleColor = horizonBubbleColor(level)
+        // 柔和光学外光晕 + 精密中心点
+        drawCircle(color = bubbleColor.copy(alpha = 0.25f), radius = 8.5f * unit, center = bubbleCenter)
+        drawCircle(color = bubbleColor, radius = 4.6f * unit, center = bubbleCenter)
     }
 }

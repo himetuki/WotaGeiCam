@@ -48,24 +48,25 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.BlurOn
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.FlashAuto
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.FlashlightOn
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.GridOn
-import androidx.compose.material.icons.filled.NoiseControlOff
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.ShowChart
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Vibration
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material.icons.outlined.CenterFocusWeak
+import androidx.compose.material.icons.outlined.Deblur
+import androidx.compose.material.icons.outlined.Flare
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.GridOn
+import androidx.compose.material.icons.outlined.MotionPhotosOn
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Vibration
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -153,6 +154,7 @@ import com.wotagei.cam.ui.design.LocalHudRailSpec
 import com.wotagei.cam.ui.design.LocalHudReadoutSpec
 import com.wotagei.cam.ui.design.HudReadoutText
 import com.wotagei.cam.ui.design.HudTopBar
+import com.wotagei.cam.ui.design.hudFontDampening
 import com.wotagei.cam.ui.design.WotaChip
 import com.wotagei.cam.ui.design.WotaChipTier
 import com.wotagei.cam.ui.design.LocalPreviewOverlaysOn
@@ -161,6 +163,7 @@ import com.wotagei.cam.ui.design.WotaDock
 import com.wotagei.cam.ui.design.WotaDockChip
 import com.wotagei.cam.ui.design.WotaHit
 import com.wotagei.cam.ui.design.WotaIconButton
+import com.wotagei.cam.ui.design.WotaRecordIconButton
 import com.wotagei.cam.ui.design.WotaRoundToolButton
 import com.wotagei.cam.ui.design.WotaShape
 import com.wotagei.cam.ui.design.WotaSpace
@@ -846,7 +849,7 @@ fun HudEntryItem(
             // 描边/读屏锚点原样保留给非工具轨场景（AudioChipOutlineGuardTest / AudioSourceWiringGuardTest）
             CamPill.BT -> if (tier == WotaChipTier.Dock) {
                 WotaRoundToolButton(
-                    image = Icons.Filled.GraphicEq,
+                    image = Icons.Outlined.GraphicEq,
                     label = stringResource(R.string.cam_pill_bt),
                     onClick = ctx.onBtClick,
                     modifier = anchor.then(modifier),
@@ -866,31 +869,25 @@ fun HudEntryItem(
             CamPill.ZOOM -> TierChip(
                 tier, ctx.zoomLabel, false, anchor.then(modifier),
                 gatedClick(clicksAccepted, ctx.onZoomClick), frost,
-                railIcon = Icons.Filled.ZoomIn,
+                railIcon = Icons.Outlined.ZoomIn,
                 railLabel = stringResource(R.string.cam_pill_zoom)
             )
             CamPill.FOCUS -> TierChip(
                 tier, ctx.focusLabel, ctx.focusActive,
-                // 能力给不了（定焦镜头）：在场但半透明禁用——点了给解释而不是面板，
-                // 槽位也不留洞（2026-10-26 反馈：整颗隐藏后用户对着空格子无从理解）
                 anchor.then(modifier).alpha(if (ctx.focusUsable) 1f else 0.38f),
                 gatedClick(clicksAccepted, ctx.onFocusClick), frost,
-                railIcon = Icons.Filled.CenterFocusStrong,
+                railIcon = Icons.Outlined.CenterFocusWeak,
                 railLabel = stringResource(R.string.cam_pill_focus)
             )
             CamPill.STAB -> TierChip(
                 tier, ctx.stabLabel, ctx.stabActive, anchor.then(modifier),
                 gatedClick(clicksAccepted, ctx.onStabClick), frost,
-                railIcon = Icons.Filled.Vibration,
+                railIcon = Icons.Outlined.Vibration,
                 railLabel = stringResource(R.string.cam_pill_stab)
             )
-            // 参考线（2026-10-28 用户口径）：圆形钮从 38dp 收到 30dp（与顶栏那排同款 size/glyph 令牌），
-            // 实测高 76px→60px ⇒ 竖 Dock 里从占 2 档降到 1 档，四周空白随之消失、整条 Dock 省出 1 档。
-            // 命中盒 30dp 仍 ≥ 图标钮最小可点档（顶栏 8 枚同尺寸已在真机长期使用）
-            // P1-B：工具轨里改成 40 圆钮 + 9sp「参考线」；非工具轨仍保留原 30dp 图标钮。
             CamPill.REFLINE -> if (tier == WotaChipTier.Dock) {
                 WotaRoundToolButton(
-                    image = Icons.Filled.GridOn,
+                    image = Icons.Outlined.GridOn,
                     label = stringResource(R.string.cam_pill_refline),
                     onClick = ctx.onRefLineClick,
                     modifier = anchor.then(modifier),
@@ -912,47 +909,40 @@ fun HudEntryItem(
             CamPill.MONITOR -> TierChip(
                 tier, ctx.monitorLabel, ctx.monitorActive, anchor.then(modifier),
                 gatedClick(clicksAccepted, ctx.onMonitorClick), frost,
-                railIcon = Icons.Filled.Visibility,
+                railIcon = Icons.Outlined.Visibility,
                 railLabel = stringResource(R.string.cam_p_monitor)
             )
-            // 曲线开的是整块面板，没有就近锚点（[HudEntry.pillKey] 返回 null）；与斑马纹同级，是创作项
             CamPill.CURVE -> TierChip(
                 tier, stringResource(R.string.cam_p_curve), ctx.curveOn, anchor.then(modifier),
                 gatedClick(clicksAccepted, ctx.onCurveClick), frost,
-                railIcon = Icons.Filled.ShowChart,
-                // 画布 05 左轨名称是两字「曲线」（资源 cam_p_curve 是全名 RGB 曲线，9sp 标签下会过宽）
+                railIcon = Icons.AutoMirrored.Outlined.ShowChart,
                 railLabel = "曲线"
             )
-            // 降噪（2026-10-26）：一颗胶囊管音频+画面两件事，读数走 TierChip 短名（点开是面板）
             CamPill.DENOISE -> TierChip(
                 tier, ctx.denoiseLabel, ctx.denoiseActive, anchor.then(modifier),
                 gatedClick(clicksAccepted, ctx.onDenoiseClick), frost,
-                railIcon = Icons.Filled.NoiseControlOff,
+                railIcon = Icons.Outlined.Deblur,
                 railLabel = stringResource(R.string.cam_pill_denoise)
             )
-            // Glow（2026-10-27）：scene layer，读数恒取控件名；DIRECT 下**在场但禁用**
-            // （alpha 0.38，对齐对焦那颗：不藏控件、不摆洞，点了由调用方给解释）
             CamPill.GLOW -> TierChip(
                 tier, ctx.glowLabel, ctx.glowActive,
                 anchor.then(modifier).alpha(if (ctx.glowUsable) 1f else 0.38f),
                 gatedClick(clicksAccepted, ctx.onGlowClick), frost,
-                railIcon = Icons.Filled.AutoAwesome,
+                railIcon = Icons.Outlined.Flare,
                 railLabel = stringResource(R.string.cam_pill_glow)
             )
-            // TONE（29 §4.4）：scene layer，读数恒取控件名；DIRECT 下在场但禁用（与 Glow 同口径）
             CamPill.TONE -> TierChip(
                 tier, ctx.toneLabel, ctx.toneActive,
                 anchor.then(modifier).alpha(if (ctx.toneUsable) 1f else 0.38f),
                 gatedClick(clicksAccepted, ctx.onToneClick), frost,
-                railIcon = Icons.Filled.Tune,
+                railIcon = Icons.Outlined.Tune,
                 railLabel = stringResource(R.string.cam_pill_tone)
             )
-            // 残影（R2，2026-11-05）：scene layer，读数恒取控件名；DIRECT 下在场但禁用（与 Glow/TONE 同口径）
             CamPill.ECHO -> TierChip(
                 tier, ctx.echoLabel, ctx.echoActive,
                 anchor.then(modifier).alpha(if (ctx.echoUsable) 1f else 0.38f),
                 gatedClick(clicksAccepted, ctx.onEchoClick), frost,
-                railIcon = Icons.Filled.BlurOn,
+                railIcon = Icons.Outlined.MotionPhotosOn,
                 railLabel = stringResource(R.string.cam_pill_echo)
             )
             CamPill.FLASH -> if (tier == WotaChipTier.Dock) {
@@ -1056,25 +1046,24 @@ private fun TopSegment(
     subLabel: String? = null,
     primary: Boolean = false
 ) {
-    val mainStyle = if (primary) {
-        hudScaledTextStyle(15f, 20f, FontWeight.Medium)
-    } else {
-        hudScaledTextStyle(11f, 14f, FontWeight.Normal)
-    }
-    val subStyle = hudScaledTextStyle(11f, 14f, FontWeight.Normal)
     val bright = LocalHudBright.current
+    val textShadow = HudAdaptive.bareTextShadow(bright)
+    val mainStyle = if (primary) {
+        hudScaledTextStyle(13.5f, 17f, FontWeight.SemiBold).copy(shadow = textShadow)
+    } else {
+        hudScaledTextStyle(9.5f, 13f, FontWeight.Normal).copy(letterSpacing = 0.2.sp, shadow = textShadow)
+    }
+    val subStyle = hudScaledTextStyle(10f, 14f, FontWeight.Medium).copy(letterSpacing = 0.2.sp, shadow = textShadow)
     // 亮场景裸读数转深色（值若为 rec/warn 等语义色保留；暗场景原白/灰不变）
     val mainColor = if (bright && (tint == WotaColor.textHi || tint == HudP1Colors.textMid)) {
         HudAdaptive.bareText(true, tint)
     } else tint
-    // 宽屏/横屏主值与副标同一行；360dp 竖屏顶栏宽不足时副标自然换到第二行，
-    // 不再把「25p · 4:3」压成省略号（FlowRow 无需新增固定宽度/改动锚点点击）。
     FlowRow(
         modifier = modifier
             .clip(RoundedCornerShape(percent = 50))
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 1.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.Center
     ) {
         Text(
@@ -1085,23 +1074,31 @@ private fun TopSegment(
             overflow = TextOverflow.Ellipsis
         )
         if (!subLabel.isNullOrEmpty()) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterVertically)
+                    .width(1.dp)
+                    .height(10.dp)
+                    .background(HudAdaptive.bareSubText(bright, Color.White.copy(alpha = 0.24f)))
+            )
             Text(
                 text = subLabel,
                 style = subStyle,
-                color = HudAdaptive.bareSubText(bright, HudP1Colors.textMid),
+                color = HudAdaptive.bareSubText(bright, Color(0xFF9CA3B2)),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.CenterVertically)
             )
         }
     }
 }
 
-/** P1 读数用的小字样式：跟随录制屏「文本高度」缩放（与 HudP1Widgets.hudTextStyle 同一口径） */
+/** P1 读数用的小字样式：跟随录制屏「文本高度」缩放并经 [hudFontDampening] 阻尼系统大字畸变 */
 @Composable
 private fun hudScaledTextStyle(sizeSp: Float, lineHeightSp: Float, weight: FontWeight): TextStyle {
     val base = MaterialTheme.typography.labelSmall
     val baseSp = base.fontSize.value
-    val scale = if (baseSp > 0f) baseSp / 11f else 1f
+    val scale = (if (baseSp > 0f) baseSp / 11f else 1f).coerceIn(0.85f, 1.12f) * hudFontDampening()
     return base.copy(
         fontFamily = FontFamily.Monospace,
         fontSize = (sizeSp * scale).sp,
@@ -1688,14 +1685,9 @@ fun HudDockZone(
     bandHeightDp: Int,
     /** 该容器的默认表格子（#80，[HudLayoutTable.defaultGridOf]）：格长与预留档数的唯一来源，无默认值 */
     defaultCells: Map<HudEntry, GridCell>,
-    /**
-     * 霜板是否在屏（录制页：面板打开整枚 Dock 滑出屏外时为 false）。滑出期间内容已离屏，
-     * 但 GL 霜板矩形走布局期注册（[wotaHudCard] 的"已知不吃位移"注释）不随 graphicsLayer 位移——
-     * 不撤板就会留一块"背影"在原地（用户 2026-10-04 真机投诉）。false ⇒ 板切到吃父板模式
-     * （不注册矩形，GL 下一帧不再画，fill 让位无实底），滑回时自动恢复注册。编辑页恒 true。
-     */
     frostVisible: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    overrideRailSpec: HudRailSpec? = null
 ) {
     if (items.isEmpty()) return
     // #70 B：本容器内所有"控件胶囊"统一走这一档，读数条目不受影响（见 chipTierFor 的注释）
@@ -1706,8 +1698,8 @@ fun HudDockZone(
     val frostSlot = rememberFrostSlot(HudFrost.intent)
     val frostCovered = HudFrost.isCovered(frostSlot)
     val overlaysOn = LocalPreviewOverlaysOn.current
-    // 画布 05 工具轨按节距排：按实际带高与条目数动态选 Standard(63)/Compact(50)/Mini(43)。
-    val railSpec = railSpecFor(bandHeightDp, items.size)
+    // 左右轨由调用方传入对称共享的 overrideRailSpec，彻底消除“左小右大”的不对称比例失衡。
+    val railSpec = overrideRailSpec ?: railSpecFor(bandHeightDp, items.size)
     // 每个控件按自身背景：控件落在取景内容 FIT 矩形外（黑边）时保持暗场景白透，不随亮画面变深。
     val globalBright = LocalHudBright.current
     val previewRect = LocalHudPreviewRect.current
@@ -1817,16 +1809,16 @@ fun HudReadoutZone(
     // 画布 05 §1.4 精确列位：列左缘 x=1212/1351/1490（1600 宽基准）→ 列距 139、内容格宽 53；
     // 右缘容器 8dp + 块内边距 6dp 后 53×3 + 86×2 = 331dp，起点恰落 1212dp。
     val wide = LocalConfiguration.current.screenHeightDp >= 800
-    val cellWidth = if (wide) 53.dp else 46.dp
-    val colGap = if (wide) 86.dp else 6.dp
-    val rowGap = if (wide) 12.dp else 8.dp
+    val cellWidth = if (wide) 53.dp else 54.dp
+    val colGap = if (wide) 86.dp else 10.dp
+    val rowGap = if (wide) 12.dp else 7.dp
     val readoutSpec = if (wide) HudReadoutSpec() else HudReadoutSpec(
-        label = 8.sp,
-        labelLineHeight = 10.sp,
-        value = 12.sp,
+        label = 8.5.sp,
+        labelLineHeight = 11.sp,
+        value = 12.5.sp,
         valueLineHeight = 16.sp,
         labelToValueGap = 2.dp,
-        rowGap = 8.dp,
+        rowGap = 7.dp,
         rowPitch = 36.dp,
     )
     CompositionLocalProvider(LocalHudReadoutSpec provides readoutSpec) {
@@ -1898,7 +1890,7 @@ internal fun VolumeLeds(db: Float, card: Boolean = true) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(
-            Icons.Filled.GraphicEq,
+            Icons.Outlined.GraphicEq,
             contentDescription = stringResource(R.string.cam_volume_meter),
             tint = WotaColor.textLo,
             modifier = Modifier.size(13.dp)
@@ -2015,9 +2007,12 @@ fun BoxScope.HudTopChrome(
             // P1-B（画布 05 §1.1）：顶栏 4 钮统一 32×32 r12（level5）方钮 / 14 图标 / 白 8% 底 + 白 18% 边。
             // 命中盒沿用 38dp（WotaHit.iconButton）以保持顶栏整排 44dp 的既有实测高（TopBarSpace 兜底）。
             WotaTopIconButton(
-                image = Icons.Filled.Settings,
+                image = Icons.Outlined.Settings,
                 description = stringResource(R.string.cam_settings),
                 onClick = onSettingsClick,
+                size = 34.dp,
+                iconSize = 16.dp,
+                corner = 9.dp,
                 hitSize = WotaHit.iconButton
             )
         }
@@ -2185,12 +2180,18 @@ fun HudBottomZone(
     showLens: Boolean,
     ctx: HudCtx,
     drag: HudDockDrag?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    frostVisible: Boolean = true
 ) {
     val baseDensity = LocalDensity.current
     val cfg = LocalConfiguration.current
-    val dockScale = dockScaleFor(cfg.screenWidthDp.toFloat(), cfg.screenHeightDp.toFloat())
-    val density = if (dockScale >= 0.999f) baseDensity else androidx.compose.ui.unit.Density(baseDensity.density * dockScale, baseDensity.fontScale)
+    // 电影机级主角底栏比例：手机横屏下保证 ≥0.72（约 240×63dp），让 50dp 主角录制键沉稳居中心、
+    // 绝不因过度压缩沦为扁平小药丸；大屏仍保持 1.0 原尺寸。
+    val dockScale = maxOf(dockScaleFor(cfg.screenWidthDp.toFloat(), cfg.screenHeightDp.toFloat()), 0.72f)
+    val density = if (dockScale >= 0.999f) baseDensity else androidx.compose.ui.unit.Density(
+        baseDensity.density * dockScale,
+        baseDensity.fontScale.coerceAtMost(1.04f)
+    )
     val metrics = WotaDock.metrics
     val dockShape = RoundedCornerShape(metrics.corner)
     val slotShape = RoundedCornerShape(metrics.sideSlotCorner)
@@ -2220,9 +2221,9 @@ fun HudBottomZone(
     val dragY = rememberUpdatedState(drag?.onDragY)
     val drop = rememberUpdatedState(drag?.onDrop)
     val lensEntry = HudEntry.of(CamPill.LENS)
-    // 缩放后补偿字号：物理字号保持画布 10sp/7sp，槽宽紧凑时仍完整显示「长焦/27mm」
-    val slotMainStyle = hudScaledTextStyle(10f / dockScale, 12f / dockScale, FontWeight.Medium)
-    val slotSubStyle = hudScaledTextStyle(7f / dockScale, 9f / dockScale, FontWeight.Normal)
+    // 槽内文字在 88dp 基准坐标系下保持克制专业比例（左槽 64×48 内四周留足宽松边距）
+    val slotMainStyle = hudScaledTextStyle(11f, 13.5f, FontWeight.SemiBold)
+    val slotSubStyle = hudScaledTextStyle(8.5f, 10.5f, FontWeight.Normal)
     CompositionLocalProvider(LocalDensity provides density) {
     Box(
         modifier
@@ -2264,20 +2265,19 @@ fun HudBottomZone(
             ),
         contentAlignment = Alignment.Center
     ) {
-        // 底板：334×88 r45；玻璃效果走统一 wotaGlass；透明度拉高 + 场景自适应
-        // （暗场白透/亮场深透；几何/描边/霜注册语义不变）。
+        // 底板：334×88 r45 光学黑玻璃主体 + 0.75dp 细腻镜面渐变光边 + 霜注册联动
         Box(
             Modifier
                 .matchParentSize()
                 .wotaGlass(
                     tier = WotaGlass.thick,
                     shape = dockShape,
-                    tint = HudAdaptive.fillColor(bright),
-                    tintAlpha = HudAdaptive.fillAlpha(bright, metrics.bodyAlpha),
+                    tint = HudAdaptive.darkGlassFillColor(bright, Color(0xFF13161C)),
+                    tintAlpha = HudAdaptive.darkGlassFillAlpha(bright, 0.72f),
                     borderColor = Color.White,
-                    borderAlpha = HudAdaptive.borderAlpha(bright, metrics.borderAlpha)
+                    borderAlpha = HudAdaptive.borderAlpha(bright, 0.24f)
                 )
-                .then(Modifier.hudFrostDockRegistrar(cornerPx, true, dockFrostSlot))
+                .then(Modifier.hudFrostDockRegistrar(cornerPx, frostVisible, dockFrostSlot))
         )
         // 左槽：镜头（64×48 r24；主标 10sp 白 + 副标 7sp 灰），点按/长按开 LENS 面板
         Box(
@@ -2309,7 +2309,7 @@ fun HudBottomZone(
                         tier = WotaGlass.thin,
                         shape = slotShape,
                         tint = HudAdaptive.fillColor(bright),
-                        tintAlpha = HudAdaptive.fillAlpha(bright, darkSceneWhiteAlpha = 0.16f),
+                        tintAlpha = HudAdaptive.fillAlpha(bright, darkSceneWhiteAlpha = HudDockSlotSpec.FILL_ALPHA),
                         borderColor = Color.White,
                         borderAlpha = HudAdaptive.borderAlpha(bright, HudDockSlotSpec.BORDER_ALPHA)
                     )
@@ -2348,8 +2348,8 @@ fun HudBottomZone(
                 }
             }
         }
-        // 中：星环录制键（88 环 / 行星 56 可配置 / 112×30 轨道；点击=ctx.onRecordClick，z 序压侧槽）
-        WotaStarRingButton(
+        // 中：开源 Icon 库标准录制键（替换旧星环自绘，居中内嵌不越界，z 序压侧槽）
+        WotaRecordIconButton(
             recording = ctx.recording,
             busy = ctx.busy,
             onClick = ctx.onRecordClick,
@@ -2396,7 +2396,7 @@ fun HudBottomZone(
                         tier = WotaGlass.thin,
                         shape = slotShape,
                         tint = HudAdaptive.fillColor(bright),
-                        tintAlpha = HudAdaptive.fillAlpha(bright, darkSceneWhiteAlpha = 0.16f),
+                        tintAlpha = HudAdaptive.fillAlpha(bright, darkSceneWhiteAlpha = HudDockSlotSpec.FILL_ALPHA),
                         borderColor = Color.White,
                         borderAlpha = HudAdaptive.borderAlpha(bright, HudDockSlotSpec.BORDER_ALPHA)
                     )
@@ -2409,22 +2409,13 @@ fun HudBottomZone(
                 if (uri != null) {
                     VideoThumbnail(uri = uri, modifier = Modifier.matchParentSize(), px = 160)
                 } else {
-                    val iconShape = RoundedCornerShape(HudDockSlotSpec.galleryCardCorner)
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
-                            Modifier
-                                .size(HudDockSlotSpec.galleryCardWidth, HudDockSlotSpec.galleryTopHeight)
-                                .clip(iconShape)
-                                .background(HudDockSlotSpec.galleryTop)
-                        )
-                        Box(
-                            Modifier
-                                .size(HudDockSlotSpec.galleryCardWidth, HudDockSlotSpec.galleryCardHeight)
-                                .clip(iconShape)
-                                .background(HudDockSlotSpec.galleryCard)
-                                .border(WotaStroke.hairline, HudDockSlotSpec.galleryBorder, iconShape)
-                        )
-                    }
+                    // 专业单色摄影媒体库图标，彻底替代低保真彩色积木占位框
+                    Icon(
+                        imageVector = Icons.Outlined.PhotoLibrary,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.84f),
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
             }
         }

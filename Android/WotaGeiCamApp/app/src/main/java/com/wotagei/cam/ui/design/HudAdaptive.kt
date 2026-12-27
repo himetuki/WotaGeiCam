@@ -4,6 +4,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -57,18 +58,25 @@ fun hudBrightForWindowRect(rect: IntRect, preview: Rect?, globalBright: Boolean)
 }
 
 object HudAdaptive {
-    /** 控件玻璃底色：暗场景白、亮场景深色 */
+    /** 轻透白玻璃控件（顶栏 4 钮 / Dock 侧槽）：暗场保持 Pixso 极淡白透，亮场切深墨玻璃防白底消失 */
     fun fillColor(bright: Boolean): Color =
-        if (bright) Color(0xFF101418) else Color.White
+        if (bright) Color(0xFF0E1116) else Color.White
 
     fun fillAlpha(bright: Boolean, darkSceneWhiteAlpha: Float): Float =
-        if (bright) 0.42f else darkSceneWhiteAlpha
+        if (bright) 0.54f else darkSceneWhiteAlpha
 
-    /** 描边 alpha：亮场景允许更实的浅描边分隔深底，暗场景维持浅白描边 */
+    /** 深邃黑玻璃容器/控件（Dock / 左右工具圆钮 / 俯仰仪）：暗场还原 Pixso 黑玻璃不发灰，亮场加深保清晰 */
+    fun darkGlassFillColor(bright: Boolean, darkBase: Color = Color(0xFF1A1A1A)): Color =
+        if (bright) Color(0xFF0C0F14) else darkBase
+
+    fun darkGlassFillAlpha(bright: Boolean, darkAlpha: Float): Float =
+        if (bright) (darkAlpha + 0.16f).coerceIn(0.62f, 0.86f) else darkAlpha
+
+    /** 描边 alpha：亮场景适当提亮分隔深底，暗场景维持克制细描边 */
     fun borderAlpha(bright: Boolean, baseAlpha: Float = 0.18f): Float =
         if (bright) maxOf(baseAlpha, 0.28f) else baseAlpha
 
-    /** 暗场景（默认）白透填充；亮场景深色高效防白底消失 */
+    /** 暗场景（默认）白透填充；亮场景深色防白底消失 */
     fun fill(bright: Boolean, darkSceneWhiteAlpha: Float): Color =
         fillColor(bright).copy(alpha = fillAlpha(bright, darkSceneWhiteAlpha))
 
@@ -83,4 +91,12 @@ object HudAdaptive {
     /** 裸次级文字：亮背景深灰，暗背景保持传入的中灰 */
     fun bareSubText(bright: Boolean, darkScene: Color): Color =
         if (bright) Color(0xFF2E3338) else darkScene
+
+    /** 裸文字柔和衬底阴影：暗场防高光处吃字，亮场轻浅微光保边缘干净 */
+    fun bareTextShadow(bright: Boolean): Shadow =
+        if (bright) {
+            Shadow(color = Color.White.copy(alpha = 0.45f), offset = Offset(0f, 0.5f), blurRadius = 2f)
+        } else {
+            Shadow(color = Color.Black.copy(alpha = 0.65f), offset = Offset(0f, 1f), blurRadius = 3f)
+        }
 }

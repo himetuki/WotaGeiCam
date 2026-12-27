@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.wotagei.cam.R
 import com.wotagei.cam.core.ArcConvertMode
 import com.wotagei.cam.core.ArcMergeDeadband
@@ -408,7 +409,7 @@ private fun SizePill(
     }
     WotaPillPopup(
         anchor, onClose,
-        frameless = true,
+        frameless = false,
         title = stringResource(R.string.cam_p_size),
         valueText = sizeText(size),
         maxWidth = 400.dp,
@@ -569,7 +570,7 @@ private fun FpsPill(
     }
     WotaPillPopup(
         anchor, onClose,
-        frameless = true,
+        frameless = false,
         title = stringResource(R.string.cam_p_fps),
         valueText = fps.value.toString(),
         maxWidth = 400.dp,
@@ -791,7 +792,7 @@ private fun ShutterPill(
     }
     WotaPillPopup(
         anchor, onClose,
-        frameless = true,
+        frameless = false,
         title = stringResource(R.string.cam_p_shutter),
         valueText = currentText,
         maxWidth = 360.dp,
@@ -923,7 +924,7 @@ private fun IsoPill(
     val hi = iso.range?.endInclusive ?: 0
     WotaPillPopup(
         anchor, onClose,
-        frameless = true,
+        frameless = false,
         title = stringResource(R.string.cam_p_iso),
         valueText = iso.value.toString(),
         maxWidth = 380.dp,
@@ -966,7 +967,7 @@ private fun EvPill(
     val hi = ev.range?.endInclusive ?: 0
     WotaPillPopup(
         anchor, onClose,
-        frameless = true,
+        frameless = false,
         title = stringResource(R.string.cam_p_ev),
         valueText = evText(ev.value, evStep),
         maxWidth = 380.dp,
@@ -1013,7 +1014,7 @@ private fun WbPill(
     val names = WbPreset.values().map { stringResource(wbLabelRes(it)) }
     WotaPillPopup(
         anchor, onClose,
-        frameless = true,
+        frameless = false,
         title = stringResource(R.string.cam_p_wb),
         valueText = names.getOrElse(wbMode.ordinal) { "" },
         maxWidth = 380.dp,
@@ -1113,7 +1114,7 @@ private fun ZoomPill(
     val hi = zoom.range?.endInclusive ?: 1f
     WotaPillPopup(
         anchor, onClose,
-        frameless = true,
+        frameless = false,
         title = stringResource(R.string.cam_p_zoom),
         valueText = fmtX(zoom.value),
         maxWidth = 380.dp,
@@ -1154,23 +1155,26 @@ private fun WideChoiceButton(
     val bright = com.wotagei.cam.ui.design.LocalHudBright.current
     Box(
         modifier
-            .heightIn(min = 36.dp)
+            .heightIn(min = 34.dp)
             .wotaGlass(
                 tier = WotaGlass.thin,
                 shape = shape,
-                tint = if (selected) WotaColor.accent else if (adaptive) com.wotagei.cam.ui.design.HudAdaptive.fillColor(bright) else Color.White,
-                tintAlpha = if (selected) 0.18f else if (adaptive) com.wotagei.cam.ui.design.HudAdaptive.fillAlpha(bright, 0.12f) else 0.06f,
-                borderColor = if (selected) WotaColor.accent else Color.White,
-                borderAlpha = if (selected) 0.55f else if (adaptive) com.wotagei.cam.ui.design.HudAdaptive.borderAlpha(bright, 0.12f) else 0.12f,
+                tint = if (selected) Color(0xFF2563EB) else if (adaptive) com.wotagei.cam.ui.design.HudAdaptive.fillColor(bright) else Color.White,
+                tintAlpha = if (selected) 0.24f else if (adaptive) com.wotagei.cam.ui.design.HudAdaptive.fillAlpha(bright, 0.12f) else 0.05f,
+                borderColor = if (selected) Color(0xFF60A5FA) else Color.White,
+                borderAlpha = if (selected) 0.85f else if (adaptive) com.wotagei.cam.ui.design.HudAdaptive.borderAlpha(bright, 0.11f) else 0.11f,
             )
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            style = WotaType.chip,
-            color = if (!enabled) WotaColor.textLo else WotaColor.textHi,
+            style = WotaType.chip.copy(
+                fontSize = if (label.length >= 6) 11.sp else 11.5.sp,
+                fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Medium else androidx.compose.ui.text.font.FontWeight.Normal,
+            ),
+            color = if (!enabled) WotaColor.textLo else Color.White.copy(alpha = if (selected) 0.96f else 0.84f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -1204,7 +1208,7 @@ private fun FocusPill(
     val lockUsable = afMode != AfMode.MANUAL && autoFocusSupported
     WotaPillPopup(
         anchor, onClose,
-        frameless = true,
+        frameless = false,
         title = stringResource(R.string.pill_focus),
         valueText = names.getOrElse(afMode.ordinal) { "" },
         maxWidth = 360.dp,
@@ -1320,7 +1324,7 @@ private fun BitratePill(anchor: IntRect, params: WotaParams, editable: Boolean, 
     val bitrate by params.bitrate.observed()
     WotaPillPopup(
         anchor, onClose,
-        frameless = true,
+        frameless = false,
         title = stringResource(R.string.cam_p_bitrate),
         valueText = "${bitrate / 1_000_000} Mbps",
         maxWidth = 380.dp,
@@ -1377,7 +1381,7 @@ private fun FlashPill(
     val available = ability?.flashAvailable == true
     WotaPillPopup(
         anchor, onClose,
-        frameless = true,
+        frameless = false,
         title = stringResource(R.string.cam_p_flash),
         valueText = names.getOrElse(flash.ordinal) { "" },
         maxWidth = 360.dp,
@@ -1422,7 +1426,7 @@ private fun RefLinePill(anchor: IntRect, params: WotaParams, editable: Boolean, 
     val types = RefLineType.ALL
     WotaPillPopup(
         anchor, onClose,
-        frameless = true,
+        frameless = false,
         title = stringResource(R.string.cam_refline_title),
         valueText = stringResource(R.string.cam_refline_count, RefLineType.typesOf(mask).size),
         maxWidth = 420.dp,
@@ -1477,7 +1481,7 @@ private fun MonitorPill(
     )
     WotaPillPopup(
         anchor, onClose,
-        frameless = true,
+        frameless = false,
         title = stringResource(R.string.cam_monitor_title),
         valueText = if (!gpuMode) stringResource(R.string.cam_monitor_direct_meta)
         else effectNames.getOrElse(effect.ordinal) { "" },
@@ -1627,7 +1631,7 @@ private fun GlowPill(
     }
     WotaPillPopup(
         anchor, onClose,
-        frameless = true,
+        frameless = false,
         title = stringResource(R.string.cam_pill_glow),
         valueText = stringResource(
             if (glow.colorOnly) R.string.cam_glow_color_wheel else R.string.cam_glow_color_pixel
@@ -1922,7 +1926,7 @@ private fun EchoPill(
     }
     WotaPillPopup(
         anchor, onClose,
-        frameless = true,
+        frameless = false,
         title = stringResource(R.string.cam_pill_echo),
         valueText = stringResource(
             if (trail) R.string.cam_echo_mode_trail else R.string.cam_echo_mode_keep
@@ -2135,7 +2139,7 @@ private fun TonePill(
     }
     WotaPillPopup(
         anchor, onClose,
-        frameless = true,
+        frameless = false,
         title = stringResource(R.string.cam_tone_title),
         maxWidth = 360.dp,
         contentPadding = 20.dp,
@@ -2243,7 +2247,7 @@ private fun LensPill(
     }
     WotaPillPopup(
         anchor, onClose,
-        frameless = true,
+        frameless = false,
         title = stringResource(R.string.cam_p_lens),
         valueText = currentLabel,
         maxWidth = 400.dp,
@@ -2315,7 +2319,7 @@ private fun StabPill(
     val names = Stabilize.values().map { stringResource(stabLabelRes(it)) }
     WotaPillPopup(
         anchor, onClose,
-        frameless = true,
+        frameless = false,
         title = stringResource(R.string.cam_p_stab),
         valueText = names.getOrElse(stabilize.ordinal) { "" },
         maxWidth = 360.dp,
@@ -2388,7 +2392,7 @@ private fun DenoisePill(
     val videoNames = com.wotagei.cam.core.VideoDenoise.ALL.map { stringResource(it.labelRes) }
     WotaPillPopup(
         anchor, onClose,
-        frameless = true,
+        frameless = false,
         title = stringResource(R.string.cam_pill_denoise),
         valueText = videoNames.getOrElse(video.ordinal) { "" },
         maxWidth = 380.dp,
@@ -2476,7 +2480,7 @@ private fun StoragePill(anchor: IntRect, params: WotaParams, freeMb: Long, edita
     val unit = if (StorageEstimate.unitOf(minutes)) R.string.pill_hours_unit else R.string.pill_minutes_unit
     WotaPillPopup(
         anchor, onClose,
-        frameless = true,
+        frameless = false,
         title = stringResource(R.string.cam_free_space_title),
         valueText = freeSpaceText(freeMb),
         maxWidth = 380.dp,
