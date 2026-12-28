@@ -2694,15 +2694,14 @@ fun CameraScreen(
                     }
                     val hudEdgePadPx = with(hudDensity) { HudEdgePad.toPx() }
                     val hudRootView = LocalView.current.rootView
-                    // 右上独立水平俯仰仪：与右轨同宽（44dp）并严格贴右对齐 HudEdgePad，正居右控件正上方不歪斜。
-                    // 弹窗弹出时随右侧 HUD 一起淡出收起，避免与右侧弹窗重叠。
+                    // 右上独立水平俯仰仪：42×42dp，中心距右缘 6+21=27dp，与右轨中心 8+19=27dp 严格 0dp 垂直对齐。
                     if (levelFromRightRail && levelEnabled) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .padding(
                                     top = topBarH.dp + 4.dp,
-                                    end = if (p1TallScreen) 16.dp else HudEdgePad
+                                    end = if (p1TallScreen) 16.dp else (HudEdgePad - 2.dp)
                                 )
                                 // 实测矩形喂给 marker 浮层右缘保留区（min(俯仰仪左缘, 右轨左缘)）。
                                 .onGloballyPositioned {
@@ -2759,7 +2758,7 @@ fun CameraScreen(
                         area = baseArea,
                         modifier = Modifier
                             .widthIn(max = topBarMaxWidthDp)
-                            .padding(start = if (p1TallScreen) 16.dp else 4.dp)
+                            .padding(start = if (p1TallScreen) 16.dp else 0.dp)
                             .graphicsLayer {
                                 alpha = if (recording) 1f else (1f - dockSlide.value).coerceIn(0f, 1f)
                             },

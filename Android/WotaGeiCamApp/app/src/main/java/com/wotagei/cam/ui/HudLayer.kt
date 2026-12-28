@@ -789,7 +789,7 @@ private fun TierChip(
             selected = selected,
             onLongClick = onLongClick,
             spec = LocalHudRailSpec.current,
-            hitSize = 44.dp,
+            hitSize = 38.dp,
             enabled = onClick != null
         )
     } else if (tier == WotaChipTier.Dock) {
@@ -866,7 +866,7 @@ fun HudEntryItem(
                     modifier = anchor.then(modifier),
                     selected = ctx.captureActive || ctx.btConnected,
                     spec = LocalHudRailSpec.current,
-                    hitSize = 44.dp
+                    hitSize = 38.dp
                 )
             } else {
                 AudioChip(
@@ -905,7 +905,7 @@ fun HudEntryItem(
                     modifier = anchor.then(modifier),
                     selected = ctx.refLineOn,
                     spec = LocalHudRailSpec.current,
-                    hitSize = 44.dp
+                    hitSize = 38.dp
                 )
             } else {
                 WotaIconButton(
@@ -966,7 +966,7 @@ fun HudEntryItem(
                     modifier = anchor.then(modifier).alpha(if (ctx.flashUsable) 1f else 0.38f),
                     selected = ctx.flash != Flash.OFF,
                     spec = LocalHudRailSpec.current,
-                    hitSize = 44.dp
+                    hitSize = 38.dp
                 )
             } else {
                 WotaIconButton(
@@ -1076,7 +1076,7 @@ private fun TopSegment(
         modifier = modifier
             .clip(RoundedCornerShape(percent = 50))
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 1.dp),
+            .padding(start = 2.dp, end = 6.dp, top = 1.dp, bottom = 1.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.Center
     ) {

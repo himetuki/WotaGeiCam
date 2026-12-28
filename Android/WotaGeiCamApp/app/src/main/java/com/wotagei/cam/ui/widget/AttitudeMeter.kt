@@ -148,8 +148,8 @@ fun AttitudeCard(roll: Float, pitch: Float, enabled: Boolean, card: Boolean = tr
     val sizeModifier = if (numeric) {
         Modifier.width(56.dp).height(72.dp)
     } else {
-        // 44×44dp 与右轨圆钮槽（44dp）严格同宽，垂直居中对齐在右控件正上方不歪斜
-        Modifier.size(44.dp)
+        // 42×42dp 与右轨圆钮严格垂直同轴居中，紧凑贴边不歪斜
+        Modifier.size(42.dp)
     }
     CompositionLocalProvider(LocalDensity provides clampedDensity) {
     Box(
