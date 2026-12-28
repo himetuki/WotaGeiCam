@@ -1,5 +1,6 @@
 package com.wotagei.cam.ui
 
+import com.wotagei.cam.core.CamPill
 import kotlin.math.ceil
 
 /**
@@ -148,6 +149,55 @@ fun pageCellsBlocked(
  * 都不许变成"内容的函数"）。
  */
 fun pageGridColCap(): Int = GridRowHardCap * 2
+
+/**
+ * 整页自由网格的统一占格表（类似 Windows 桌面「图标与网格对齐」）：
+ * - 常规工具圆钮（含参考线/闪光灯/监看/曲线/光晕/色调/残影/降噪/音频/变焦/对焦/防抖/镜头）统一 2×2 格，
+ *   确保所有工具控件尺寸与间距视觉完全等距一致；
+ * - 水平俯仰仪 2×2 格、音量表 1×2 格；
+ * - 参数读数项 2×1 格；顶栏信息段 4×1 格。
+ */
+fun pageSpanOf(entry: HudEntry): GridSpan = when (entry.kind) {
+    HudEntryKind.READOUT -> GridSpan(2, 1)
+    HudEntryKind.PILL -> when (entry.pill) {
+        CamPill.SIZE, CamPill.STORAGE -> GridSpan(4, 1)
+        CamPill.VOLUME -> GridSpan(1, 2)
+        else -> GridSpan(2, 2)
+    }
+}
+
+/**
+ * 整页自由网格的落点吸附（类似 Windows 桌面「图标与网格对齐」）：
+ * 将目标格钳入整屏网格盒 [box]，若目标格块未被其他已落位控件占用则精准落定，
+ * 若被占用则自动就近吸附到最近空网格格位，绝不推挤或交换其他控件。
+ */
+fun pageDropOf(
+    wanted: HudPageCell,
+    pageCells: Map<HudEntry, HudPageCell>,
+    self: HudEntry,
+    box: GridBox
+): HudPageCell {
+    val span = pageSpanOf(self)
+    val clamped = clampCellToBox(wanted.toGridCell(), box, span)
+    val residents: Map<GridCell, Collection<HudEntry>> = buildMap {
+        pageCells.forEach { (e, c) ->
+            if (e != self && !c.isDefault) {
+                val gc = c.toGridCell()
+                val cur = this[gc]
+                put(gc, if (cur == null) listOf(e) else cur + e)
+            }
+        }
+    }
+    val drop = cellDropOf(
+        wanted = clamped,
+        residents = residents,
+        self = self,
+        spanOf = ::pageSpanOf,
+        cols = box.cols.coerceAtLeast(span.cols),
+        rows = box.rows.coerceAtLeast(span.rows)
+    )
+    return drop.dropped.toPageCell()
+}
 
 /**
  * 页格**行**的存储层上限（P2 的 `G` 段钳制用）：沿用 [GridRowHardCap] 的量级（= 条目总数）。

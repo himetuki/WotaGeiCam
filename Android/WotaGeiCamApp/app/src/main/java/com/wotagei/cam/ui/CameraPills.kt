@@ -26,7 +26,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material3.Icon
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -1439,11 +1444,15 @@ private fun FlashPill(
     }
 }
 
-/** 参考线：11 种线型多选，位掩码即时写回总线，取景器跟着变（面板时代就是边改边看） */
+/** 参考线：11 种线型多选，位掩码即时写回总线，取景器跟着变；258dp 严丝合缝双段动作条 + 3×4 等宽矩阵 */
 @Composable
 private fun RefLinePill(anchor: IntRect, params: WotaParams, editable: Boolean, onClose: () -> Unit) {
     val mask by params.refLines.observed()
     val types = RefLineType.ALL
+    val allSelected = mask == RefLineType.FULL_MASK
+    val noneSelected = mask == 0
+    val gridWidth = 258.dp
+    val cellShape = RoundedCornerShape(8.dp)
     WotaPillPopup(
         anchor, onClose,
         frameless = false,
@@ -1451,31 +1460,126 @@ private fun RefLinePill(anchor: IntRect, params: WotaParams, editable: Boolean, 
         showDismiss = false,
         title = stringResource(R.string.cam_refline_title),
         valueText = stringResource(R.string.cam_refline_count, RefLineType.typesOf(mask).size),
-        maxWidth = 296.dp,
+        maxWidth = 286.dp,
         contentPadding = 13.dp,
         verticalPadding = 10.dp
     ) {
         if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
-        PillChoices(
-            options = listOf(
-                PillOption(0, stringResource(R.string.cam_refline_all)),
-                PillOption(1, stringResource(R.string.cam_refline_clear))
-            ),
-            selected = -1,
-            columns = 2,
-            onPick = { opt ->
-                params.refLines.value = if (opt.value == 0) RefLineType.FULL_MASK else 0
-            },
-            enabled = editable
-        )
-        PillToggles(
-            options = types.mapIndexed { i, t -> PillOption(i, t.label) },
-            isOn = { RefLineType.isOn(mask, types[it.value]) },
-            columns = 3,
-            // 三列排布填满右侧空白，11 种参考线四行一屏全显，视觉左右对齐
-            onToggle = { opt -> types.getOrNull(opt.value)?.let { params.refLines.value = RefLineType.toggle(mask, it) } },
-            enabled = editable
-        )
+        // 等宽双段快捷栏：左右外缘与标题行及下方 3 列矩阵 100% 视觉齐平，彻底消除偏左毛坯感
+        Row(
+            Modifier.width(gridWidth),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf(
+                Triple(stringResource(R.string.cam_refline_all), allSelected, RefLineType.FULL_MASK),
+                Triple(stringResource(R.string.cam_refline_clear), false, 0)
+            ).forEachIndexed { idx, (label, active, targetMask) ->
+                val actionEnabled = editable && !(idx == 1 && noneSelected)
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(30.dp)
+                        .wotaGlass(
+                            tier = WotaGlass.thin,
+                            shape = cellShape,
+                            tint = if (active) Color(0xFF2563EB) else Color(0xFF0A0D14),
+                            tintAlpha = if (active) 0.36f else 0.34f,
+                            borderColor = if (active) Color(0xFF60A5FA) else Color.White,
+                            borderAlpha = if (active) 0.88f else if (actionEnabled) 0.16f else 0.08f
+                        )
+                        .clickable(enabled = actionEnabled) { params.refLines.value = targetMask },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = WotaType.chip.copy(
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            letterSpacing = 0.2.sp
+                        ),
+                        color = if (!actionEnabled) Color(0xFF64748B)
+                        else if (active) Color(0xFFDBEAFE)
+                        else Color.White.copy(alpha = 0.88f),
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        // 3×4 等宽精密光学开关矩阵：与白平衡弹窗同一套视觉语言，四边严格对齐
+        Column(
+            Modifier.width(gridWidth),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            types.chunked(3).forEach { row ->
+                Row(
+                    Modifier.width(gridWidth),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    row.forEach { t ->
+                        val checked = RefLineType.isOn(mask, t)
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(30.dp)
+                                .wotaGlass(
+                                    tier = WotaGlass.thin,
+                                    shape = cellShape,
+                                    tint = if (checked) Color(0xFF2563EB) else Color(0xFF0A0D14),
+                                    tintAlpha = if (checked) 0.36f else 0.26f,
+                                    borderColor = if (checked) Color(0xFF60A5FA) else Color.White,
+                                    borderAlpha = if (checked) 0.90f else 0.13f
+                                )
+                                .clickable(enabled = editable) {
+                                    params.refLines.value = RefLineType.toggle(mask, t)
+                                }
+                                .padding(horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(12.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(
+                                        if (checked) Color(0xFF2563EB) else Color.White.copy(alpha = 0.08f)
+                                    )
+                                    .border(
+                                        0.7.dp,
+                                        if (checked) Color(0xFF93C5FD) else Color.White.copy(alpha = 0.25f),
+                                        RoundedCornerShape(3.dp)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (checked) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Check,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(9.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = t.label,
+                                style = WotaType.chip.copy(
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 13.sp,
+                                    fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal
+                                ),
+                                color = if (!editable) Color(0xFF64748B)
+                                else if (checked) Color.White.copy(alpha = 0.98f)
+                                else Color.White.copy(alpha = 0.84f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
     }
 }
 

@@ -87,7 +87,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -123,6 +128,7 @@ import com.wotagei.cam.core.HudItem
 import com.wotagei.cam.core.RenderMode
 import com.wotagei.cam.core.WbPreset
 import com.wotagei.cam.media.VideoThumbnail
+import com.wotagei.cam.ui.anim.DockShell
 import com.wotagei.cam.ui.anim.LiquidMerge
 import com.wotagei.cam.ui.anim.LocalMotion
 import com.wotagei.cam.ui.anim.MergeDebugHook
@@ -783,6 +789,7 @@ private fun TierChip(
             selected = selected,
             onLongClick = onLongClick,
             spec = LocalHudRailSpec.current,
+            hitSize = 44.dp,
             enabled = onClick != null
         )
     } else if (tier == WotaChipTier.Dock) {
@@ -843,8 +850,12 @@ fun HudEntryItem(
     val frost = hudFrostForEntry(LocalHudFrostParent.current)
     entry.pill?.let { pill ->
         when (pill) {
-            CamPill.LEVEL -> AttitudeCard(ctx.roll, ctx.pitch, ctx.levelEnabled, card = false)
-            CamPill.VOLUME -> VolumeLeds(ctx.db, card = false)
+            CamPill.LEVEL -> Box(anchor.then(modifier)) {
+                AttitudeCard(ctx.roll, ctx.pitch, ctx.levelEnabled, card = false)
+            }
+            CamPill.VOLUME -> Box(anchor.then(modifier)) {
+                VolumeLeds(ctx.db, card = false)
+            }
             // P1-B：工具轨（tier Dock）里「音频」用 40 圆钮 + 9sp 名称；AudioChip 实现与其
             // 描边/读屏锚点原样保留给非工具轨场景（AudioChipOutlineGuardTest / AudioSourceWiringGuardTest）
             CamPill.BT -> if (tier == WotaChipTier.Dock) {
@@ -854,7 +865,8 @@ fun HudEntryItem(
                     onClick = ctx.onBtClick,
                     modifier = anchor.then(modifier),
                     selected = ctx.captureActive || ctx.btConnected,
-                    spec = LocalHudRailSpec.current
+                    spec = LocalHudRailSpec.current,
+                    hitSize = 44.dp
                 )
             } else {
                 AudioChip(
@@ -892,7 +904,8 @@ fun HudEntryItem(
                     onClick = ctx.onRefLineClick,
                     modifier = anchor.then(modifier),
                     selected = ctx.refLineOn,
-                    spec = LocalHudRailSpec.current
+                    spec = LocalHudRailSpec.current,
+                    hitSize = 44.dp
                 )
             } else {
                 WotaIconButton(
@@ -952,7 +965,8 @@ fun HudEntryItem(
                     onClick = ctx.onFlashClick,
                     modifier = anchor.then(modifier).alpha(if (ctx.flashUsable) 1f else 0.38f),
                     selected = ctx.flash != Flash.OFF,
-                    spec = LocalHudRailSpec.current
+                    spec = LocalHudRailSpec.current,
+                    hitSize = 44.dp
                 )
             } else {
                 WotaIconButton(
@@ -2237,22 +2251,22 @@ fun HudBottomZone(
 ) {
     val baseDensity = LocalDensity.current
     val cfg = LocalConfiguration.current
-    // 电影机级主角底栏比例：手机横屏下保证 ≥0.72（约 240×63dp），让 50dp 主角录制键沉稳居中心、
-    // 绝不因过度压缩沦为扁平小药丸；大屏仍保持 1.0 原尺寸。
-    val dockScale = maxOf(dockScaleFor(cfg.screenWidthDp.toFloat(), cfg.screenHeightDp.toFloat()), 0.72f)
+    // 紧致精密电影机底 Dock：手机横屏缩放 0.62×，搭配收窄外宽 282×84dp → 实显约 175×52dp，
+    // 侧槽拉高为 68×60dp（实显 42×37dp），饱满挺拔不显宽扁。
+    val dockScale = maxOf(dockScaleFor(cfg.screenWidthDp.toFloat(), cfg.screenHeightDp.toFloat()), 0.62f)
     val density = if (dockScale >= 0.999f) baseDensity else androidx.compose.ui.unit.Density(
         baseDensity.density * dockScale,
         baseDensity.fontScale.coerceAtMost(1.04f)
     )
-    val metrics = WotaDock.metrics
-    val dockShape = RoundedCornerShape(metrics.corner)
-    val slotShape = RoundedCornerShape(metrics.sideSlotCorner)
-    val cornerPx = with(baseDensity) { (metrics.corner * dockScale).toPx() }
+    val dockWidth = 282.dp
+    val dockHeight = 84.dp
+    val dockPad = 14.dp
+    val sideSlotW = 68.dp
+    val sideSlotH = 60.dp
+    val slotShape = RoundedCornerShape(24.dp)
+    val collapsedShellDp = 70.dp
     val bright = LocalHudBright.current
     val scene = remember { MergeScene() }
-    // 2026-12-21 P4：恢复 LiquidMerge 运行期接线（旧版在重写 Dock 时丢失）——录制/拖拽吸收态驱动
-    // plan/progress；两颗侧槽随进度飞向星环并长出连通颈，吸收期摘掉点击链。新 Dock 底板保持画布 05 的
-    // 固定 334×88 玻璃（不套 wotaDockShell 的收拢壳），合并/分裂的位移与颈由 wotaPillHost 承担。
     val motion = LocalMotion.current
     val plan = remember(motion.mode) { mergePlanFor(motion.mode) }
     val absorbed = ctx.recording || drag?.dragging == true
@@ -2264,24 +2278,55 @@ fun HudBottomZone(
     val clicksAccepted by remember(plan, absorbed, anim) {
         derivedStateOf { chipClicksAccepted(progress()) }
     }
-    // 霜：Dock 底板走 GL 霜路径（与旧底栏同一条注册；槽/星环仍由 Compose 绘制）
-    val dockFrostSlot = rememberFrostSlot(HudFrost.intent)
-    // 长按换栏的手势状态：只在处理器之间传递，不进快照状态
     val dragActive = remember { booleanArrayOf(false) }
     val allowStart = rememberUpdatedState(drag?.onAllowStart)
     val blocked = rememberUpdatedState(drag?.onBlocked)
     val dragY = rememberUpdatedState(drag?.onDragY)
     val drop = rememberUpdatedState(drag?.onDrop)
     val lensEntry = HudEntry.of(CamPill.LENS)
-    // 槽内文字在 88dp 基准坐标系下与右侧 20dp 相册图标体量均衡（0.72x 缩放下实显清晰、四周仍留足边距）
-    val slotMainStyle = hudScaledTextStyle(12.5f, 15f, FontWeight.SemiBold)
-    val slotSubStyle = hudScaledTextStyle(9.5f, 11.5f, FontWeight.Medium)
+    val slotMainStyle = hudScaledTextStyle(13f, 15.5f, FontWeight.SemiBold)
+    val slotSubStyle = hudScaledTextStyle(9.5f, 12f, FontWeight.Medium)
+    val shellFillColor = HudAdaptive.darkGlassFillColor(bright, Color(0xFF13161C))
+    val shellFillAlpha = HudAdaptive.darkGlassFillAlpha(bright, 0.72f)
+    val shellBorderAlpha = HudAdaptive.borderAlpha(bright, 0.24f)
+    val collapsedShellPx = with(density) { collapsedShellDp.toPx() }
+    val shellStrokePx = with(density) { 0.85.dp.toPx() }
+    val shellStroke = remember(shellStrokePx) { Stroke(width = shellStrokePx) }
     CompositionLocalProvider(LocalDensity provides density) {
     Box(
         modifier
-            .size(metrics.width, metrics.height)
+            .size(dockWidth, dockHeight)
             // #73 拖拽排除录制键：scene 记下端点和录制键实测矩形（dragOwnedByRecordKey 的唯一输入）
             .mergeAnchor(scene, MergeScene.CANVAS)
+            // 液态收拢底壳：绘制期随 progress() 从完整胶囊平滑收缩成紧包录制键的正圆光学黑玻璃，
+            // 不动布局盒尺寸、零分配，停止录制时反向丝滑舒展回胶囊。
+            .drawWithCache {
+                onDrawBehind {
+                    val p = progress().coerceIn(0f, 1f)
+                    val w = DockShell.sidePx(size.width, collapsedShellPx, p)
+                    val h = DockShell.sidePx(size.height, collapsedShellPx, p)
+                    val r = DockShell.cornerRadiusPx(w, h)
+                    val left = DockShell.insetPx(size.width, w)
+                    val top = DockShell.insetPx(size.height, h)
+                    drawRoundRect(
+                        color = shellFillColor.copy(alpha = shellFillAlpha),
+                        topLeft = Offset(left, top),
+                        size = Size(w, h),
+                        cornerRadius = CornerRadius(r, r)
+                    )
+                    // 描边随收拢平滑淡融，收至录制键正圆时保留极细腻暗光晕而不与红环打架
+                    val borderFade = 1f - 0.55f * p
+                    val half = shellStrokePx * 0.5f
+                    val sr = (r - half).coerceAtLeast(0f)
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = shellBorderAlpha * borderFade),
+                        topLeft = Offset(left + half, top + half),
+                        size = Size((w - shellStrokePx).coerceAtLeast(0f), (h - shellStrokePx).coerceAtLeast(0f)),
+                        cornerRadius = CornerRadius(sr, sr),
+                        style = shellStroke
+                    )
+                }
+            }
             // 连通颈绘制层：在底板轮廓之上、两颗侧槽之下（读取 scene + progress 的同一帧值）
             .wotaPillHost(scene, plan, progress)
             .then(
@@ -2317,29 +2362,15 @@ fun HudBottomZone(
             ),
         contentAlignment = Alignment.Center
     ) {
-        // 底板：334×88 r45 光学黑玻璃主体 + 0.75dp 细腻镜面渐变光边 + 霜注册联动
-        Box(
-            Modifier
-                .matchParentSize()
-                .wotaGlass(
-                    tier = WotaGlass.thick,
-                    shape = dockShape,
-                    tint = HudAdaptive.darkGlassFillColor(bright, Color(0xFF13161C)),
-                    tintAlpha = HudAdaptive.darkGlassFillAlpha(bright, 0.72f),
-                    borderColor = Color.White,
-                    borderAlpha = HudAdaptive.borderAlpha(bright, 0.24f)
-                )
-                .then(Modifier.hudFrostDockRegistrar(cornerPx, frostVisible, dockFrostSlot))
-        )
-        // 左槽：镜头（64×48 r24；主标 10sp 白 + 副标 7sp 灰），点按/长按开 LENS 面板
+        // 左槽：镜头（拉高至 68×60dp r24），点按/长按开 LENS 面板
         Box(
             Modifier
                 .align(Alignment.CenterStart)
-                .padding(start = metrics.padding)
+                .padding(start = dockPad)
         ) {
             Box(
                 Modifier
-                    .size(metrics.sideSlotWidth, metrics.sideSlotHeight)
+                    .size(sideSlotW, sideSlotH)
                     .then(if (showLens) ctx.anchorOf(lensEntry) else Modifier)
                     // LiquidMerge：吸收期随进度平移（外层只管位移），内层管 alpha/缩放与命中
                     .then(if (showLens) Modifier.mergeAnchor(scene, MergeScene.LENS) else Modifier)
@@ -2400,7 +2431,7 @@ fun HudBottomZone(
                 }
             }
         }
-        // 中：开源 Icon 库标准录制键（替换旧星环自绘，居中内嵌不越界，z 序压侧槽）
+        // 中：开源 Icon 库标准录制键（居中内嵌不越界，z 序压侧槽）
         WotaRecordIconButton(
             recording = ctx.recording,
             busy = ctx.busy,
@@ -2409,6 +2440,7 @@ fun HudBottomZone(
                 .align(Alignment.Center)
                 .zIndex(RecordZIndex)
                 .mergeAnchor(scene, MergeScene.RECORD),
+            outerSize = 66.dp,
             // 视觉随 Dock 等比缩小，但物理命中仍保持 50dp（短屏触控不缩水）
             hitSize = WotaHit.recordTouch / dockScale
         )
@@ -2423,15 +2455,15 @@ fun HudBottomZone(
                     .size(24.dp)
             )
         }
-        // 右槽：相册（64×48 r24；有素材显示缩略图，无素材用画布 05 的叠层相册图标）
+        // 右槽：相册（拉高至 68×60dp r24；有素材显示缩略图，无素材用单色媒体库图标）
         Box(
             Modifier
                 .align(Alignment.CenterEnd)
-                .padding(end = metrics.padding)
+                .padding(end = dockPad)
         ) {
             Box(
                 Modifier
-                    .size(metrics.sideSlotWidth, metrics.sideSlotHeight)
+                    .size(sideSlotW, sideSlotH)
                     // LiquidMerge：与左槽对称，外层位移、内层 alpha/缩放
                     .mergeAnchor(scene, MergeScene.THUMB)
                     .graphicsLayer {
@@ -2465,8 +2497,8 @@ fun HudBottomZone(
                     Icon(
                         imageVector = Icons.Outlined.PhotoLibrary,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.84f),
-                        modifier = Modifier.size(22.dp)
+                        tint = Color.White.copy(alpha = 0.86f),
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }

@@ -23,6 +23,7 @@ import com.wotagei.cam.ui.pageCellAtPointer
 import com.wotagei.cam.ui.pageCellOffsetPx
 import com.wotagei.cam.ui.pageCellPx
 import com.wotagei.cam.ui.pageCellsBlocked
+import com.wotagei.cam.ui.pageDropOf
 import com.wotagei.cam.ui.pageGridBoxOf
 import com.wotagei.cam.ui.pageGridColCap
 import com.wotagei.cam.ui.pageGridRowCap
@@ -357,5 +358,33 @@ class HudPageGridTest {
         assertTrue("本机横屏运行时 22 列必须落得进列护栏", box.cols <= pageGridColCap())
         assertTrue("本机横屏运行时 10 行必须落得进行护栏", box.rows <= pageGridRowCap())
         assertTrue("护栏要真的宽过运行时（不然等于把运行时的格数写死了）", pageGridColCap() > box.cols)
+    }
+
+    @Test
+    fun pageCellsRoundTripAndDropAlignToGrid() {
+        val ref = e(CamPill.REFLINE)
+        val shutter = h(HudItem.SHUTTER)
+        val defaultRaw = HudLayoutTable.default().encode()
+        assertFalse("未拖到全屏页格时不写 G 段，兼容既有 v3 串", defaultRaw.contains(";G,"))
+
+        val placed = HudLayoutTable.default()
+            .withPageCell(ref, HudPageCell(8, 3))
+            .withPageCell(shutter, HudPageCell(12, 4))
+        val encoded = placed.encode()
+        assertTrue("自由页格编码应含 G 段", encoded.contains(";G,"))
+        val decoded = HudLayoutTable.decode(encoded)
+        assertEquals(HudPageCell(8, 3), decoded.pageCellOf(ref))
+        assertEquals(HudPageCell(12, 4), decoded.pageCellOf(shutter))
+
+        // 目标格已被占时就近落空网格，绝不推挤已落位控件
+        val box = GridBox(cols = 24, rows = 12)
+        val landed = pageDropOf(
+            wanted = HudPageCell(8, 3),
+            pageCells = decoded.pageCells,
+            self = e(CamPill.CURVE),
+            box = box
+        )
+        assertFalse("被占格不得重叠落入", landed == HudPageCell(8, 3))
+        assertEquals("已落位控件原位不动", HudPageCell(8, 3), decoded.pageCellOf(ref))
     }
 }

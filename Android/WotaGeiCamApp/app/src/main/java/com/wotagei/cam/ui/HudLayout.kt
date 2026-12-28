@@ -320,8 +320,29 @@ data class ZoneState(
 
 /**
  * 位置表本体（版本化）。持久化键 `hud_layout`，编解码见 [encode] / [decode]。
+ * [pageCells] 记录已通过「图标与网格对齐」模式自由摆放到整屏页格中的控件坐标（空 = 全部留在默认容器内）。
  */
-data class HudLayoutTable(val version: Int, val zones: Map<HudZone, ZoneState>) {
+data class HudLayoutTable(
+    val version: Int,
+    val zones: Map<HudZone, ZoneState>,
+    val pageCells: Map<HudEntry, HudPageCell> = emptyMap()
+) {
+
+    fun pageCellOf(entry: HudEntry): HudPageCell? = pageCells[entry]?.takeUnless { it.isDefault }
+
+    /** 把单颗控件自由落位到整屏页格 [cell]（传 DEFAULT 则收回原容器）。 */
+    fun withPageCell(entry: HudEntry, cell: HudPageCell): HudLayoutTable {
+        val next = if (cell.isDefault) {
+            pageCells - entry
+        } else {
+            val clamped = HudPageCell(
+                cell.col.coerceIn(0, pageGridColCap() - 1),
+                cell.row.coerceIn(0, pageGridRowCap() - 1)
+            )
+            pageCells + (entry to clamped)
+        }
+        return copy(pageCells = next).normalize()
+    }
 
     fun posOf(zone: HudZone): ZonePlacement = zones[zone]?.pos ?: ZonePlacement.DEFAULT
 
@@ -538,7 +559,7 @@ data class HudLayoutTable(val version: Int, val zones: Map<HudZone, ZoneState>) 
             }
             state.copy(order = orders.getValue(z).toList(), cells = cells)
         }
-        return HudLayoutTable(version, nextZones).normalize()
+        return HudLayoutTable(version, nextZones, pageCells - entry).normalize()
     }
 
     /**
@@ -593,7 +614,15 @@ data class HudLayoutTable(val version: Int, val zones: Map<HudZone, ZoneState>) 
         HudZone.ALL.forEach { z ->
             nextZones[z] = ZoneState(normalizedPosOf(z), placed.getValue(z).toList(), placedCells.getValue(z))
         }
-        return HudLayoutTable(version, nextZones)
+        val validPageCells = LinkedHashMap<HudEntry, HudPageCell>()
+        val maxCol = (pageGridColCap() - 1).coerceAtLeast(0)
+        val maxRow = (pageGridRowCap() - 1).coerceAtLeast(0)
+        pageCells.forEach { (e, c) ->
+            if (e in seen && !c.isDefault) {
+                validPageCells[e] = HudPageCell(c.col.coerceIn(0, maxCol), c.row.coerceIn(0, maxRow))
+            }
+        }
+        return HudLayoutTable(version, nextZones, validPageCells)
     }
 
     /**
@@ -634,6 +663,14 @@ data class HudLayoutTable(val version: Int, val zones: Map<HudZone, ZoneState>) 
                 if (zone.isGrid) {
                     append(':')
                     append(cells[e]?.token ?: GridCell.DEFAULT.token)
+                }
+            }
+        }
+        if (pageCells.isNotEmpty()) {
+            append(";G")
+            pageCells.forEach { (e, c) ->
+                if (!c.isDefault) {
+                    append(',').append(e.id).append(':').append(c.token)
                 }
             }
         }
@@ -720,8 +757,26 @@ data class HudLayoutTable(val version: Int, val zones: Map<HudZone, ZoneState>) 
             // v2 → v3：列坐标乘 [V2_TO_V3_COL_SCALE]（理由见常量注释）；v1 没有格子，不需要换算
             val colScale = if (version <= 2) V2_TO_V3_COL_SCALE else 1
             val zones = LinkedHashMap<HudZone, ZoneState>()
+            val decodedPageCells = LinkedHashMap<HudEntry, HudPageCell>()
+            val maxPageCol = (pageGridColCap() - 1).coerceAtLeast(0)
+            val maxPageRow = (pageGridRowCap() - 1).coerceAtLeast(0)
             for (seg in parts.drop(1)) {
                 val f = seg.split(',')
+                if (f.getOrNull(0) == "G") {
+                    for (rawToken in f.drop(1)) {
+                        val head = rawToken.substringBefore(':')
+                        val entry = HudEntry.fromId(head) ?: continue
+                        val suffix = rawToken.substringAfter(':', "")
+                        if (suffix.isEmpty() || suffix == "-") continue
+                        parseCell(suffix)?.let {
+                            decodedPageCells[entry] = HudPageCell(
+                                it.col.coerceIn(0, maxPageCol),
+                                it.row.coerceIn(0, maxPageRow)
+                            )
+                        }
+                    }
+                    continue
+                }
                 val zone = HudZone.fromKey(f.getOrNull(0)) ?: continue
                 val x = f.getOrNull(1)?.toIntOrNull() ?: -1
                 val y = f.getOrNull(2)?.toIntOrNull() ?: -1
@@ -740,7 +795,7 @@ data class HudLayoutTable(val version: Int, val zones: Map<HudZone, ZoneState>) 
                 }
                 zones[zone] = ZoneState(ZonePlacement(x, y), order, cells)
             }
-            return HudLayoutTable(CURRENT_VERSION, zones).normalize()
+            return HudLayoutTable(CURRENT_VERSION, zones, decodedPageCells).normalize()
         }
 
         /** `0.2` → [GridCell]；缺列、非数字、负数一律 null（调用方把那颗按"没摆过"处理） */

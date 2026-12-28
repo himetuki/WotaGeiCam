@@ -53,7 +53,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -1629,16 +1634,21 @@ fun CameraScreen(
     val leftRailArea = if (p1TallScreen) {
         leftArea.copy(topAvoidDp = 0, bottomAvoidDp = 0)
     } else {
-        // 手机横屏：顶栏已贴顶收紧，仅给「预览：原片」留 6dp 呼吸缝；底侧微垫 24dp 使左右轨视觉重心整体上提，
-        // 消除屏幕上方大片空余。
+        // 手机横屏：顶栏已贴顶收紧，仅给「预览：原片」留 6dp 呼吸缝；左右轨贴边对称舒展。
         val previewExtraTop = if (renderMode == RenderMode.GPU) 6 else 0
-        leftArea.copy(topAvoidDp = leftArea.topAvoidDp + previewExtraTop, bottomAvoidDp = 24)
+        leftArea.copy(topAvoidDp = leftArea.topAvoidDp + previewExtraTop, bottomAvoidDp = 12)
     }
+    val levelDockEntry = HudEntry.of(CamPill.LEVEL)
+    val levelInRightRail = levelEnabled &&
+        levelDockEntry in visibleEntries &&
+        levelDockEntry !in hudLayout.pageCells &&
+        hudLayout.sourceZoneOf(levelDockEntry) == HudZone.RIGHT
     val rightRailArea = if (p1TallScreen) {
         rightArea.copy(topAvoidDp = 0, bottomAvoidDp = 0)
     } else {
-        // 与左轨保持对称重心上提（底侧同垫 24dp），同时让开右下读数区不显拥挤
-        rightArea.copy(bottomAvoidDp = 24)
+        // 水平俯仰仪正居右轨正上方，右轨顶避让让出俯仰仪（44dp + 间距）；右下读数已在右轨左侧不占右轨底部。
+        val levelExtraTop = if (levelInRightRail) 50 else 0
+        rightArea.copy(topAvoidDp = topBarH + levelExtraTop, bottomAvoidDp = 12)
     }
     // 顶栏胶囊组的宽度上限：抽取前它待在 `fillMaxWidth` 的顶栏 Row 里，右边被设置入口顶死，
     // 装不下时靠 Text 的 maxLines+Ellipsis 收；搬进独立可拖容器后没有那层约束了，120% 文本 + 窄窗
@@ -2103,9 +2113,8 @@ fun CameraScreen(
         // 画布 05 §1.3：水平俯仰仪作为右上独立仪表（64×64 位置），不再混在右侧工具轨里。
         // 仅当 LEVEL 仍在默认 RIGHT 栏位且可见时从右轨渲染列表剔除并叠加；用户把它拖到别的栏位则
         // 原位渲染、不叠加第二份（纯布局表/锚点/编辑页不受影响）。
-        val levelDockEntry = HudEntry.of(CamPill.LEVEL)
         val rightRailAll = hudLayout.gridItems(HudZone.RIGHT, gridPlan)
-        val levelFromRightRail = levelDockEntry in visibleEntries &&
+        val levelFromRightRail = levelInRightRail &&
             rightRailAll.any { it.entry == levelDockEntry }
         // 画布 05 右轨顺序：对焦/变焦/闪光灯/参考线/监看/音频（音量表仅录制中且音频启用时追加）。
         // 默认布局下按画布重排/重分组；自定义布局仍按用户摆放结果渲染。
@@ -2194,7 +2203,8 @@ fun CameraScreen(
                 Box(
                     Modifier
                         .matchParentSize()
-                        .safeDrawingPadding()
+                        // 横屏只吃纵向安全区，左右由 HudEdgePad 对称贴边（消除单侧挖孔 inset 造成左宽右窄不对称）
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
                         .onSizeChanged {
                             val w = with(hudDensity) { it.width.toDp().value.roundToInt() }
                             val h = with(hudDensity) { it.height.toDp().value.roundToInt() }
@@ -2684,16 +2694,15 @@ fun CameraScreen(
                     }
                     val hudEdgePadPx = with(hudDensity) { HudEdgePad.toPx() }
                     val hudRootView = LocalView.current.rootView
-                    // 右上独立水平俯仰仪（画布 05 §1.3 / 15 / 90）：位于顶栏 4 钮下方、右侧安全区。
+                    // 右上独立水平俯仰仪：与右轨同宽（44dp）并严格贴右对齐 HudEdgePad，正居右控件正上方不歪斜。
                     // 弹窗弹出时随右侧 HUD 一起淡出收起，避免与右侧弹窗重叠。
                     if (levelFromRightRail && levelEnabled) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                // 精密光学水平俯仰仪（54×54dp）：紧随顶栏右端下方并与右轨留出清晰缝隙
                                 .padding(
-                                    top = topBarH.dp + 6.dp,
-                                    end = if (p1TallScreen) 16.dp else 64.dp
+                                    top = topBarH.dp + 4.dp,
+                                    end = if (p1TallScreen) 16.dp else HudEdgePad
                                 )
                                 // 实测矩形喂给 marker 浮层右缘保留区（min(俯仰仪左缘, 右轨左缘)）。
                                 .onGloballyPositioned {
@@ -2740,32 +2749,42 @@ fun CameraScreen(
                     // 脱离那行 Row 就没有布局兜底了，字宽估算是纯算术，估算偏了只会从右缘溢出去。
                     // 顶栏左读数紧贴屏幕上方并与右上 4 钮顶部齐平（手机短屏 8dp，平板大屏 18dp），
                     // 彻底消除录制页上方大片空余。
+                    // 用户在编辑器通过「图标与网格对齐」自由摆放的控件，从默认容器中剔除并在下方全屏页格层精确渲染
+                    val pagePinned = hudLayout.pageCells.filterKeys { it in visibleEntries }
+                    val containerVisible = visibleEntries - pagePinned.keys
+                    val containerGridPlan = gridPlan.copy(visible = containerVisible)
                     HudZoneBox(
                         zone = HudZone.TOP,
                         placement = placementOf(HudZone.TOP),
                         area = baseArea,
                         modifier = Modifier
                             .widthIn(max = topBarMaxWidthDp)
-                            .padding(start = 16.dp)
+                            .padding(start = if (p1TallScreen) 16.dp else 4.dp)
                             .graphicsLayer {
                                 alpha = if (recording) 1f else (1f - dockSlide.value).coerceIn(0f, 1f)
                             },
                         nativeTopMinDp = if (p1TallScreen) 18 else 8,
                         onCardRect = { putCardRect(HudZone.TOP, it) }
                     ) {
-                        HudTopZone(hudLayout.visibleOrderOf(HudZone.TOP, visibleEntries), hudCtx)
+                        HudTopZone(hudLayout.visibleOrderOf(HudZone.TOP, containerVisible), hudCtx)
                     }
                     // 左右两轨绝对对称共享规格：杜绝左 5 右 4 各自降档导致的“左小右大”视觉失衡。
                     val leftItemsResolved = if (p1LeftRailEntries != null) {
-                        p1LeftRailEntries.map { HudGridItem(it, GridCell.DEFAULT) }
+                        p1LeftRailEntries.filter { it in containerVisible }.map { HudGridItem(it, GridCell.DEFAULT) }
                     } else {
                         val p1LeftExtra = buildList {
-                            if (echoEntry in visibleEntries && hudLayout.sourceZoneOf(echoEntry) == HudZone.BOTTOM) add(echoEntry)
-                            if (denoiseEntry in visibleEntries && hudLayout.sourceZoneOf(denoiseEntry) == HudZone.BOTTOM) add(denoiseEntry)
+                            if (echoEntry in containerVisible && hudLayout.sourceZoneOf(echoEntry) == HudZone.BOTTOM) add(echoEntry)
+                            if (denoiseEntry in containerVisible && hudLayout.sourceZoneOf(denoiseEntry) == HudZone.BOTTOM) add(denoiseEntry)
                         }
-                        hudLayout.gridItems(HudZone.LEFT, gridPlan) +
-                            p1LeftExtra.map { HudGridItem(it, GridCell.DEFAULT) }
+                        val baseLeft = if (hudLayout.cellsOf(HudZone.LEFT).isEmpty()) {
+                            hudLayout.visibleOrderOf(HudZone.LEFT, containerVisible).map { HudGridItem(it, GridCell.DEFAULT) }
+                        } else {
+                            hudLayout.gridItems(HudZone.LEFT, containerGridPlan)
+                        }
+                        baseLeft + p1LeftExtra.map { HudGridItem(it, GridCell.DEFAULT) }
                     }
+                    val rightItemsResolved = rightRailItems.filterNot { it.entry in pagePinned }
+                    val readoutItemsResolved = readoutDisplayItems.filterNot { it.entry in pagePinned }
                     val leftBandH = zoneBandHeight(HudZone.LEFT, leftRailArea)
                     val rightBandH = zoneBandHeight(HudZone.RIGHT, rightRailArea)
                     val unifiedRailSpec = if (p1TallScreen) {
@@ -2820,10 +2839,10 @@ fun CameraScreen(
                     ) {
                         HudDockZone(
                             HudZone.RIGHT,
-                            rightRailItems,
+                            rightItemsResolved,
                             hudCtx,
                             rightBandH,
-                            hudLayout.defaultGridOf(HudZone.RIGHT, gridPlan),
+                            hudLayout.defaultGridOf(HudZone.RIGHT, containerGridPlan),
                             frostVisible = !docksOut,
                             overrideRailSpec = unifiedRailSpec
                         )
@@ -2851,13 +2870,13 @@ fun CameraScreen(
                                 readoutPlan.perRow
                             }
                             HudReadoutZone(
-                                readoutDisplayItems,
+                                readoutItemsResolved,
                                 hudCtx,
                                 zoneBandHeight(HudZone.READOUT, readoutArea),
-                                hudLayout.defaultGridOf(HudZone.READOUT, gridPlan),
+                                hudLayout.defaultGridOf(HudZone.READOUT, containerGridPlan),
                                 perRow = effectiveReadoutPerRow,
-                                // 手机短屏：右缘让出右轨与清晰呼吸间距
-                                modifier = Modifier.padding(end = if (p1TallScreen) 0.dp else 62.dp)
+                                // 手机短屏：右缘让出右轨（44dp 宽 + 8dp 贴边）与舒适呼吸缝
+                                modifier = Modifier.padding(end = if (p1TallScreen) 0.dp else 56.dp)
                             )
                         }
                         HudZoneBox(
@@ -2892,11 +2911,51 @@ fun CameraScreen(
                             }
                         ) {
                             HudBottomZone(
-                                showLens = lensInBottomDock,
+                                showLens = lensInBottomDock && lensEntry !in pagePinned,
                                 ctx = hudCtx,
                                 drag = dockDrag,
                                 frostVisible = !docksOut
                             )
+                        }
+                        // 全屏自由网格落位层：按编辑器「图标与网格对齐」保存的格位精准渲染，保留完整点击与锚点弹窗
+                        if (pagePinned.isNotEmpty()) {
+                            val pageCellPxNow = pageCellPx(hudDensity.fontScale, hudDensity.density)
+                            CompositionLocalProvider(
+                                com.wotagei.cam.ui.design.LocalHudRailSpec provides unifiedRailSpec
+                            ) {
+                                pagePinned.forEach { (entry, pageCell) ->
+                                    if (!pageCell.isDefault) {
+                                        val at = pageCellOffsetPx(pageCell, pageCellPxNow)
+                                        val span = pageSpanOf(entry)
+                                        val boxW = with(hudDensity) { (span.cols * pageCellPxNow).toDp() }
+                                        val boxH = with(hudDensity) { (span.rows * pageCellPxNow).toDp() }
+                                        val tier = if (entry.kind == HudEntryKind.PILL &&
+                                            entry.pill != CamPill.SIZE && entry.pill != CamPill.STORAGE
+                                        ) {
+                                            com.wotagei.cam.ui.design.WotaChipTier.Dock
+                                        } else {
+                                            chipTierFor(hudLayout.sourceZoneOf(entry))
+                                        }
+                                        Box(
+                                            Modifier
+                                                .align(Alignment.TopStart)
+                                                .offset { IntOffset(at.x, at.y) }
+                                                .size(boxW, boxH)
+                                                .graphicsLayer {
+                                                    alpha = (1f - dockSlide.value).coerceIn(0f, 1f)
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            HudEntryItem(
+                                                entry = entry,
+                                                ctx = hudCtx,
+                                                tier = tier,
+                                                clicksAccepted = true
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

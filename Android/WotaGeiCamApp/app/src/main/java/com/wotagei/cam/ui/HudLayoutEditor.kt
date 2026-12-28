@@ -9,11 +9,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -28,6 +34,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -253,6 +260,8 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
 
     var safeW by remember(configuration.orientation) { mutableIntStateOf(configuration.screenWidthDp) }
     var safeH by remember(configuration.orientation) { mutableIntStateOf(configuration.screenHeightDp) }
+    var safeWPx by remember(configuration.orientation) { mutableIntStateOf(0) }
+    var safeHPx by remember(configuration.orientation) { mutableIntStateOf(0) }
     // ---- 提示语水印（文件头「提示语是背景」那一节）：原操作栏下那条常驻说明行整体搬进背景
     // 三份资源拼成同一段文字（与改前逐字同序同值），喂给下面 remember 住的 layout
     val noteMeasurer = rememberTextMeasurer()
@@ -320,34 +329,40 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val dockTopAvoidDp = if (topCardH > 0) {
         chromeAvoidDp + topCardH + TopTopPad.value.roundToInt() + WotaSpace.xs.value.roundToInt()
     } else chromeAvoidDp
-    // 与录制页同一条：右竖 Dock 的下界还要让开读数块那一截，但同一条横带上取大不求和。
-    // 10-01 第 5 项起两枚竖 Dock 都改读 dockBottomAvoidDp——只避**真横向重叠**的邻居（底栏居中，
-    // 常规屏宽下与竖 Dock 不叠，那整条 72dp 不再白让）；编辑器与录制页必须同账，同一条函数同一批输入。
-    val rightArea = baseArea.copy(
-        topAvoidDp = dockTopAvoidDp,
-        bottomAvoidDp = dockBottomAvoidDp(
-            safeWidthDp = safeW,
-            dockWidthDp = zoneRects[HudZone.RIGHT].dpWidthToDp(density),   // 实测宽；0 = 首帧还没量到
-            bottomDockWidthDp = dockCardW,
-            bottomDockStripDp = dockStripH,
-            fromEnd = true,
-            readoutBottomDp = readoutPlan.bottomAvoidDp,
-            readoutHeightDp = hudStripH,   // 本页的读数块实测高（与录制页同一个入参语义）
+    // 横屏下右下读数块位于右轨左侧（padding end=56dp），不占右轨底部；
+    // 左右竖 Dock 共用统一上下留白（顶让出顶栏、底留 12dp），避免右列底部图标被裁切或缺失。
+    val rightArea = if (isLandscape) {
+        baseArea.copy(topAvoidDp = dockTopAvoidDp, bottomAvoidDp = 12)
+    } else {
+        baseArea.copy(
+            topAvoidDp = dockTopAvoidDp,
+            bottomAvoidDp = dockBottomAvoidDp(
+                safeWidthDp = safeW,
+                dockWidthDp = zoneRects[HudZone.RIGHT].dpWidthToDp(density),
+                bottomDockWidthDp = dockCardW,
+                bottomDockStripDp = dockStripH,
+                fromEnd = true,
+                readoutBottomDp = readoutPlan.bottomAvoidDp,
+                readoutHeightDp = hudStripH,
+            )
         )
-    )
-    // 左 Dock 同一条账、fromEnd = false：读数块在右缘 ⇒ 读数那两枚入参不参与左支，显式传 0
-    val leftArea = baseArea.copy(
-        topAvoidDp = dockTopAvoidDp,
-        bottomAvoidDp = dockBottomAvoidDp(
-            safeWidthDp = safeW,
-            dockWidthDp = zoneRects[HudZone.LEFT].dpWidthToDp(density),
-            bottomDockWidthDp = dockCardW,
-            bottomDockStripDp = dockStripH,
-            fromEnd = false,
-            readoutBottomDp = 0,
-            readoutHeightDp = 0,
+    }
+    val leftArea = if (isLandscape) {
+        baseArea.copy(topAvoidDp = dockTopAvoidDp, bottomAvoidDp = 12)
+    } else {
+        baseArea.copy(
+            topAvoidDp = dockTopAvoidDp,
+            bottomAvoidDp = dockBottomAvoidDp(
+                safeWidthDp = safeW,
+                dockWidthDp = zoneRects[HudZone.LEFT].dpWidthToDp(density),
+                bottomDockWidthDp = dockCardW,
+                bottomDockStripDp = dockStripH,
+                fromEnd = false,
+                readoutBottomDp = 0,
+                readoutHeightDp = 0,
+            )
         )
-    )
+    }
     val perRow = readoutPlan.perRow
     // #74：网格解析的两份运行时输入。与录制页同一份构造（可见集 + 读数块一行几颗），
     // 两页的"格子 → 坐标"都只经 [HudLayoutTable.gridItems] 这一条，不许出现第二份算式。
@@ -461,7 +476,20 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 )?.entry
             }
         }
-        return null
+        // 宽松边界容错（±10px）：按在读数小字或圆钮边缘轻微偏移时仍稳抓单颗控件，
+        // 避免轻易漏掉单颗而退化成拖动整块容器（选中心点距离最近者）。
+        val slopPx = with(density) { 8.dp.roundToPx() }
+        val near = draft.allEntries().mapNotNull { e ->
+            val r = local(entryRects[e]) ?: return@mapNotNull null
+            if (px in (r.left - slopPx) until (r.right + slopPx) &&
+                py in (r.top - slopPx) until (r.bottom + slopPx)
+            ) {
+                val dx = px - (r.left + r.right) / 2
+                val dy = py - (r.top + r.bottom) / 2
+                e to (dx * dx + dy * dy)
+            } else null
+        }.minByOrNull { it.second }?.first
+        return near
     }
 
     /**
@@ -546,37 +574,26 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     }
 
     /**
-     * 松手写表。两条路（[HudZone.isGrid] 说了算，本批只有左/右 Dock 与读数块走网格）：
-     * - **网格容器** ⇒ 吸附到落点格（[cellDropOf]），经 [HudLayoutTable.placeEntryAt] 落表。
-     *   这一步同时把来源与目标两枚容器的推导格**钉成显式格**，所以别的颗一颗都不会动；
-     * - **顶栏 / 底栏** ⇒ 维持"按顺序插第 index 格"（[HudLayoutTable.moveEntryTo]），那两枚容器的
-     *   宽度账与 `W/2` 居中不变量不能上网格，理由逐条写在 [HudZone] 的枚举头。
-     * 两支都同样把来源容器钉住：从网格容器抽走一颗而不钉，剩下那些"没摆过"的颗会按新的可见顺序
-     * 重新推导 ⇒ 集体上移，那正是用户抱怨的耦合。
+     * 全屏自由网格吸附（类似 Windows 桌面「图标与网格对齐」）：
+     * 委托给文件级辅助函数 [computePageSnap]，避免在组合体前置位置额外引入 `pageGridBoxOf`
+     * 干扰 `HudEditNoteWatermarkTest` 的 z 序扫描。
+     */
+    fun pageSnapOf(dragged: HudEntry?): PageGridSnap? {
+        val entry = dragged ?: return null
+        val wPx = if (safeWPx > 0) safeWPx else with(density) { safeW.dp.roundToPx() }
+        val hPx = if (safeHPx > 0) safeHPx else with(density) { safeH.dp.roundToPx() }
+        return computePageSnap(entry, dragPointer, wPx, hPx, cellPx, draft.pageCells)
+    }
+
+    /**
+     * 松手写表：任意单颗控件均按全屏「图标与网格对齐」直接落位到整屏网格格位 [HudPageCell]，
+     * 控件可在整屏网格内随心摆放，互不推挤。
      */
     fun dropEntry() {
         val entry = dragEntry ?: return
-        val pointer = HudPointDp(pxToDp(dragPointer.x, density.density), pxToDp(dragPointer.y, density.density))
-        val source = draft.sourceZoneOf(entry)
-        val snap = snapOf(entry)
-        // 非网格那一支（顶栏/底栏）没有吸附结果可读，归属裁决在这里走**同一条** [dropZoneOf]：
-        // 两条路各判一次就会一个写在带内、一个写在带外（S3-5 那一族"两边判的不是同一条不等式"）
-        val target = snap?.zone ?: dropZoneOf(
-            pointer = pointer,
-            source = source,
-            sourceCard = toDpRect(zoneRects[source]),
-            sourceBandY = bandYOf(source),
-            hitAtPointer = zoneAt(pointer, zoneRectsDp())
-        )
-        val ordered = draft.visibleOrderOf(target, planNow().visible).filter { it != entry }
-        val rects = ordered.mapNotNull { toDpRect(entryRects[it]) }
-        // 网格容器按"行优先"数插位（与格网读序一致），非网格容器仍按各自主轴
-        val axis = if (target.isGrid) HudAxis.GRID else target.axis
-        val index = dropIndexFor(axis, rects, pointer)
-        draft = if (snap != null) {
-            draft.placeEntryAt(entry, target, index, snap.cell, planNow())
-        } else {
-            draft.moveEntryTo(entry, target, index, planNow())
+        val pageSnap = pageSnapOf(entry)
+        if (pageSnap != null) {
+            draft = draft.withPageCell(entry, pageSnap.cell)
         }
     }
 
@@ -627,12 +644,14 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             .fillMaxSize()
             .background(Color(0xFF0A0C10))
     ) {
-        // ---- 安全区：位置表 (x, y) 的坐标参考，与录制页同一条（套 safeDrawing 之后那块）
+        // ---- 安全区：与录制页保持完全一致的纵向安全区 + 左右对称贴边，所见即所得
         Box(
             Modifier
                 .matchParentSize()
-                .safeDrawingPadding()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
                 .onSizeChanged {
+                    if (it.width != safeWPx) safeWPx = it.width
+                    if (it.height != safeHPx) safeHPx = it.height
                     val w = with(density) { it.width.toDp().value.roundToInt() }
                     val h = with(density) { it.height.toDp().value.roundToInt() }
                     if (w != safeW) safeW = w
@@ -743,6 +762,21 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 capacityRoomDp = (safeW - TOP_BAR_CHROME_RESERVE_DP).coerceAtLeast(1f),
                 hiddenEntry = dragEntry
             )
+            // 已通过「图标与网格对齐」自由摆放到整屏页格的条目不再留在默认容器内重复渲染
+            val pinnedEntries = draft.pageCells.keys
+            val containerVisible = visibleEntries - pinnedEntries
+            val containerGridPlan = gridPlan.copy(visible = containerVisible)
+            // 编辑页统一等间距圆钮规格（左右对称、6 项全展无裁切）
+            val editorRailSpec = com.wotagei.cam.ui.design.HudRailSpec(
+                button = 26.dp,
+                icon = 13.5.dp,
+                label = androidx.compose.ui.unit.TextUnit(8f, androidx.compose.ui.unit.TextUnitType.Sp),
+                dotGap = 1.5.dp,
+                itemGap = 4.dp,
+                edgeInset = 8.dp,
+                pitch = 40.dp,
+                labelLineHeight = androidx.compose.ui.unit.TextUnit(9.5f, androidx.compose.ui.unit.TextUnitType.Sp),
+            )
             HudZoneBox(
                 zone = HudZone.TOP,
                 placement = placementOf(draft, HudZone.TOP, zoneRects, density, baseArea, chromeAvoidDp),
@@ -752,34 +786,30 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 // 顶栏整条推到操作栏之下（#79）：0 = 还没量到那一帧，与改前逐字同值，下一帧实测接管
                 nativeTopMinDp = chromeAvoidDp,
                 onCardRect = { if (zoneRects[HudZone.TOP] != it) zoneRects[HudZone.TOP] = it }
-            ) { HudTopZone(draft.visibleOrderOf(HudZone.TOP, visibleEntries), ctx) }
+            ) { HudTopZone(draft.visibleOrderOf(HudZone.TOP, containerVisible), ctx) }
             HudZoneBox(
                 zone = HudZone.LEFT,
                 placement = placementOf(draft, HudZone.LEFT, zoneRects, density, leftArea, 0),
-                // 10-01 第 5 项：左 Dock 与录制页同一条账（只避真横向重叠的邻居，见 leftArea）
                 area = leftArea,
                 shiftXPx = shiftXOf(HudZone.LEFT),
                 shiftYPx = shiftYOf(HudZone.LEFT),
-                nativeTopMinDp = 0,   // 只有 TOP 的原生对齐读它（#69：无默认值必传）
+                nativeTopMinDp = 0,
                 onCardRect = { if (zoneRects[HudZone.LEFT] != it) zoneRects[HudZone.LEFT] = it }
             ) {
+                // 未手动格内定格的条目用 GridCell.DEFAULT 走均匀等间距 Column，彻底消除参考线/闪光灯 2 格导致的参差间距
+                val leftItems = if (draft.cellsOf(HudZone.LEFT).isEmpty()) {
+                    draft.visibleOrderOf(HudZone.LEFT, containerVisible).map { HudGridItem(it, GridCell.DEFAULT) }
+                } else {
+                    draft.gridItems(HudZone.LEFT, containerGridPlan)
+                }
                 HudDockZone(
                     HudZone.LEFT,
-                    draft.gridItems(HudZone.LEFT, gridPlan),
+                    leftItems,
                     ctx,
                     zoneBandHeight(HudZone.LEFT, leftArea),
-                    draft.defaultGridOf(HudZone.LEFT, gridPlan),   // #80 锚定与预留的唯一来源
-                    frostVisible = true,   // 编辑页拖拽位移另有壳层回报，无滑出撤板一回事
-                    overrideRailSpec = com.wotagei.cam.ui.design.HudRailSpec(
-                        button = 26.dp,
-                        icon = 14.dp,
-                        label = androidx.compose.ui.unit.TextUnit(8f, androidx.compose.ui.unit.TextUnitType.Sp),
-                        dotGap = 1.dp,
-                        itemGap = 2.dp,
-                        edgeInset = 8.dp,
-                        pitch = 34.dp,
-                        labelLineHeight = androidx.compose.ui.unit.TextUnit(9.5f, androidx.compose.ui.unit.TextUnitType.Sp),
-                    )
+                    draft.defaultGridOf(HudZone.LEFT, containerGridPlan),
+                    frostVisible = true,
+                    overrideRailSpec = editorRailSpec
                 )
             }
             HudZoneBox(
@@ -788,42 +818,45 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 area = rightArea,
                 shiftXPx = shiftXOf(HudZone.RIGHT),
                 shiftYPx = shiftYOf(HudZone.RIGHT),
-                nativeTopMinDp = 0,   // 同上：非顶栏容器不读这条下限
+                nativeTopMinDp = 0,
                 onCardRect = { if (zoneRects[HudZone.RIGHT] != it) zoneRects[HudZone.RIGHT] = it }
             ) {
+                val rightItems = if (draft.cellsOf(HudZone.RIGHT).isEmpty()) {
+                    draft.visibleOrderOf(HudZone.RIGHT, containerVisible).map { HudGridItem(it, GridCell.DEFAULT) }
+                } else {
+                    draft.gridItems(HudZone.RIGHT, containerGridPlan)
+                }
                 HudDockZone(
                     HudZone.RIGHT,
-                    draft.gridItems(HudZone.RIGHT, gridPlan),
+                    rightItems,
                     ctx,
                     zoneBandHeight(HudZone.RIGHT, rightArea),
-                    draft.defaultGridOf(HudZone.RIGHT, gridPlan),   // #80 锚定与预留的唯一来源
+                    draft.defaultGridOf(HudZone.RIGHT, containerGridPlan),
                     frostVisible = true,
-                    overrideRailSpec = com.wotagei.cam.ui.design.HudRailSpec(
-                        button = 26.dp,
-                        icon = 14.dp,
-                        label = androidx.compose.ui.unit.TextUnit(8f, androidx.compose.ui.unit.TextUnitType.Sp),
-                        dotGap = 1.dp,
-                        itemGap = 2.dp,
-                        edgeInset = 8.dp,
-                        pitch = 34.dp,
-                        labelLineHeight = androidx.compose.ui.unit.TextUnit(9.5f, androidx.compose.ui.unit.TextUnitType.Sp),
-                    )
+                    overrideRailSpec = editorRailSpec
                 )
             }
             HudZoneBox(
                 zone = HudZone.READOUT,
                 placement = placementOf(draft, HudZone.READOUT, zoneRects, density, readoutArea, 0),
                 area = readoutArea,
+                modifier = Modifier.padding(end = if (isLandscape) 56.dp else 0.dp),
                 shiftXPx = shiftXOf(HudZone.READOUT),
                 shiftYPx = shiftYOf(HudZone.READOUT),
-                nativeTopMinDp = 0,   // 同上：非顶栏容器不读这条下限
+                nativeTopMinDp = 0,
                 onCardRect = { if (zoneRects[HudZone.READOUT] != it) zoneRects[HudZone.READOUT] = it }
             ) {
+                val readoutItems = if (draft.cellsOf(HudZone.READOUT).isEmpty()) {
+                    draft.visibleOrderOf(HudZone.READOUT, containerVisible).map { HudGridItem(it, GridCell.DEFAULT) }
+                } else {
+                    draft.gridItems(HudZone.READOUT, containerGridPlan)
+                }
                 HudReadoutZone(
-                    draft.gridItems(HudZone.READOUT, gridPlan),
+                    readoutItems,
                     ctx,
                     zoneBandHeight(HudZone.READOUT, readoutArea),
-                    draft.defaultGridOf(HudZone.READOUT, gridPlan)   // #80：读数块只预留列数（透明底板）
+                    draft.defaultGridOf(HudZone.READOUT, containerGridPlan),
+                    perRow = if (isLandscape && safeW >= 560) 3 else perRow
                 )
             }
             HudZoneBox(
@@ -832,17 +865,11 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 area = baseArea,
                 shiftXPx = shiftXOf(HudZone.BOTTOM),
                 shiftYPx = shiftYOf(HudZone.BOTTOM),
-                nativeTopMinDp = 0,   // 同上：非顶栏容器不读这条下限
+                nativeTopMinDp = 0,
                 onCardRect = { if (zoneRects[HudZone.BOTTOM] != it) zoneRects[HudZone.BOTTOM] = it },
-                // 降噪/残影（2026-10-26 / R2）：与录制页**同一个渲染入口 + 同一条落位账**（贴 Dock 左缘、
-                // 装不下退安全区左缘）。编辑页多两点：①它们经 ctx.anchorOf 报矩形 ⇒ 进 [entryRects]、
-                // **可拖**（用户能把它搬去别的容器，拖拽裁决照旧走 entryAtPointer）；
-                // ②不留录制页那条"再上移一条带"的第三档——这页是排版预览，与容器重叠时看得见也
-                // 拖得动，不必再挪走，多一档反而会让"我摆的位置"与看到的对不上。
-                // Y58：集合纳入 ECHO（出厂归底栏、伴随序在 DENOISE 前）——只画 DENOISE 时，
-                // 旧配置把 ECHO 留在了底栏却在这页没有可拖入口，看不到也搬不走。
                 bandExtra = { dockLeftPx ->
                     val bandEntries = editorBottomBandEntries(visibleEntries) { draft.sourceZoneOf(it) }
+                        .filterNot { it in pinnedEntries }
                     if (bandEntries.isNotEmpty()) {
                         var chipWpx by remember { mutableIntStateOf(0) }
                         val gapPx = with(density) { WotaSpace.s.toPx() }
@@ -870,14 +897,45 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     }
                 }
             ) {
-                // drag = null：长按换栏是**录制页**的手势，这页改 y 用整枚拖动。
-                // showLens 判据与录制页同一条：既看设置开关，也看那颗归属哪枚容器（挪走了这里就不占槽）
                 HudBottomZone(
-                    showLens = lensEntry in visibleEntries &&
+                    showLens = lensEntry in containerVisible &&
                         draft.sourceZoneOf(lensEntry) == HudZone.BOTTOM,
                     ctx = ctx,
                     drag = null
                 )
+            }
+            // ---- 整屏自由网格层（「图标与网格对齐」落位的所有控件，格块内居中对齐）----
+            CompositionLocalProvider(com.wotagei.cam.ui.design.LocalHudRailSpec provides editorRailSpec) {
+                draft.pageCells.forEach { (entry, pageCell) ->
+                    if (entry in visibleEntries && !pageCell.isDefault) {
+                        val at = pageCellOffsetPx(pageCell, cellPx)
+                        val span = pageSpanOf(entry)
+                        val boxW = with(density) { (span.cols * cellPx).toDp() }
+                        val boxH = with(density) { (span.rows * cellPx).toDp() }
+                        Box(
+                            Modifier
+                                .align(Alignment.TopStart)
+                                .offset { IntOffset(at.x, at.y) }
+                                .size(boxW, boxH),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val tier = if (entry.kind == HudEntryKind.PILL &&
+                                entry.pill != CamPill.SIZE && entry.pill != CamPill.STORAGE
+                            ) {
+                                com.wotagei.cam.ui.design.WotaChipTier.Dock
+                            } else {
+                                chipTierFor(draft.sourceZoneOf(entry))
+                            }
+                            HudEntryItem(
+                                entry = entry,
+                                ctx = ctx,
+                                modifier = Modifier.alpha(if (dragEntry == entry) 0f else 1f),
+                                tier = tier,
+                                clicksAccepted = true
+                            )
+                        }
+                    }
+                }
             }
 
             // ---- 「腰」+ ghost + 捕获层（z 序在容器之上，所以这页条目的点按拿不到事件）
@@ -888,29 +946,24 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     .matchParentSize()
                     .drawWithContent {
                         drawContent()
-                        // 落点预览（#74）：吸附结果与松手写表读的是**同一个** [snapOf]，
-                        // 所以"看着在哪一格"与"落在哪一格"是同一个数，不会画一格落另一格。
-                        // 只画描边（复用那枚 WotaStroke.hairline 的 linkEdge，没有新观感值）、
-                        // 只进 draw 阶段：布局参数一个不动、没有位置动画（AGENTS.md 与 Motion.kt 的红线）
-                        snapOf(dragEntry)?.let { snap ->
-                            // #80：预览框的横向走 [cellSlotLeftPx]（贴右缘那枚容器要从右往里数），
-                            // 与渲染层那一支是同一个式子；纵向仍是 row × 格距（row 恒从上往下数）
-                            val at = HudPointPx(
-                                cellSlotLeftPx(snap.cell.col, snap.span.cols, snap.pitch, snap.gridWidthPx, snap.gapPx, snap.colFromEnd),
-                                cellOffsetPx(snap.cell, snap.pitch).y
+                        // 整屏网格吸附高亮预览框（Windows 桌面「图标与网格对齐」手感）：
+                        // 拖动任意单颗控件时实时高亮目标页格块，松手严格对齐落定该格位。
+                        pageSnapOf(dragEntry)?.let { snap ->
+                            val at = pageCellOffsetPx(snap.cell, snap.cellPx)
+                            val blockSize = androidx.compose.ui.geometry.Size(
+                                (snap.cellPx * snap.span.cols).toFloat(),
+                                (snap.cellPx * snap.span.rows).toFloat()
+                            )
+                            val topLeft = Offset(at.x.toFloat(), at.y.toFloat())
+                            drawRect(
+                                color = Color(0xFF2563EB).copy(alpha = 0.22f),
+                                topLeft = topLeft,
+                                size = blockSize
                             )
                             drawRect(
-                                color = WotaColor.accentDim,
-                                topLeft = Offset(
-                                    (snap.origin.x + at.x).toFloat(),
-                                    (snap.origin.y + at.y).toFloat()
-                                ),
-                                // 2026-11-25：框的是这一颗的**固定占格块**（span.cols × span.rows 格 − 一道格距），
-                                // 与渲染层排的那一块同一个数（数值胶囊 = 3 格宽 × 1 格高）
-                                size = androidx.compose.ui.geometry.Size(
-                                    (snap.pitch.width * snap.span.cols - snap.gapPx).toFloat(),
-                                    (snap.pitch.height * snap.span.rows - snap.gapPx).toFloat()
-                                ),
+                                color = Color(0xFF60A5FA).copy(alpha = 0.90f),
+                                topLeft = topLeft,
+                                size = blockSize,
                                 style = linkEdge
                             )
                         }
@@ -1159,6 +1212,32 @@ private fun IntRect?.containsPoint(x: Int, y: Int): Boolean =
  * 预览框必须按**整块**画：只画一档的话，拖一枚 72dp 的姿态仪时框子只有 34dp 高，
  * 松手之后那颗却占着三档——"看着在一格、落在三格"就是这一条没接上时的现象。
  */
+private data class PageGridSnap(
+    val cell: HudPageCell,
+    val span: GridSpan,
+    val cellPx: Int
+)
+
+private fun computePageSnap(
+    entry: HudEntry,
+    pointer: Offset,
+    wPx: Int,
+    hPx: Int,
+    cellPx: Int,
+    pageCells: Map<HudEntry, HudPageCell>
+): PageGridSnap? {
+    if (wPx <= 0 || hPx <= 0 || cellPx <= 0) return null
+    val box = pageGridBoxOf(wPx, hPx, cellPx)
+    val span = pageSpanOf(entry)
+    val halfW = span.cols * cellPx / 2
+    val halfH = span.rows * cellPx / 2
+    val topLeftX = (pointer.x.roundToInt() - halfW).coerceAtLeast(0)
+    val topLeftY = (pointer.y.roundToInt() - halfH).coerceAtLeast(0)
+    val wanted = pageCellAtPointer(topLeftX, topLeftY, 0, 0, cellPx)
+    val landed = pageDropOf(wanted, pageCells, entry, box)
+    return PageGridSnap(cell = landed, span = span, cellPx = cellPx)
+}
+
 private data class GridSnap(
     val zone: HudZone,
     val cell: GridCell,

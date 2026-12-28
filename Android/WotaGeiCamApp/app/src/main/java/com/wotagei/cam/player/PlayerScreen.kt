@@ -12,6 +12,7 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -266,8 +267,6 @@ private val TopBarDividerHeight: Dp = 0.5.dp
 private val TopBarIconHit: Dp = 42.dp
 private val TopBarGlyphSize: Dp = 18.dp
 private val TopBarBackGlyphSize: Dp = 18.dp
-private val CompactTopBarHeight: Dp = 36.dp
-private val CompactTopBarGlyph: Dp = 16.dp
 
 private val DockPanelWidth: Dp = 52.dp
 private val DockPanelMinHeight: Dp = 280.dp
@@ -600,9 +599,9 @@ fun PlayerScreen(
     // 左右 Dock 折叠态：默认收起（不挡画面、视野开阔），轻点边缘半圆把手即可展开；仅页面会话态。
     var leftDockCollapsed by remember { mutableStateOf(true) }
     var rightDockCollapsed by remember { mutableStateOf(true) }
-    // 顶栏持久收起（29 §6.3）：进页读、点按写，冷启保持；chrome 四层的唯一真源是 playerChromeOf
-    //（prefs 已在上方光弧段声明，直接复用同一份）
-    var topBarCollapsed by remember { mutableStateOf(WotaSettings.playerTopBarCollapsed(prefs)) }
+    // 顶栏展开/收起态：打开新视频时恒恢复为标准浮动展开态（false），仅由展开/收起钮控制，
+    // 点击视频画面隐藏/恢复全部控件时不改变此状态。
+    var topBarCollapsed by remember(clip.uri) { mutableStateOf(false) }
     val chrome = playerChromeOf(controlsVisible, topBarCollapsed)
     // 2026-12-21 响应式：侧 Dock 按实测顶/底栏高度避让，避免 800×360 横屏时底部项被进度卡/运输组盖住；
     // 首帧未量到用保守兜底（顶栏 56 / 底栏 84），真实高度下一帧接管。
@@ -848,6 +847,31 @@ fun PlayerScreen(
             }
 
             val cm = LocalMotion.current
+            // 任意工具弹窗出现时，自动收起左右侧 Dock，并将两侧展开/收起把手置为 100% 透明，避免与弹窗重叠干扰
+            val anyPopupOpen = speedMenu || clipMenu || trackPickMenu || exportMenu != null || arcMenu
+            LaunchedEffect(anyPopupOpen) {
+                if (anyPopupOpen) {
+                    leftDockCollapsed = true
+                    rightDockCollapsed = true
+                }
+            }
+            // 播放时进一步降低全屏控件不透明度，减少观影遮挡；暂停/拖动/弹窗时恢复清晰
+            val dimForPlayback = playing && !anyPopupOpen && dragFrac == null && !frameScrubActive
+            val chromeAlpha by animateFloatAsState(
+                targetValue = if (dimForPlayback) 0.42f else 1f,
+                animationSpec = cm.float,
+                label = "playerChromeAlpha"
+            )
+            val dockHandleAlpha by animateFloatAsState(
+                targetValue = if (anyPopupOpen) 0f else chromeAlpha,
+                animationSpec = cm.float,
+                label = "playerDockHandleAlpha"
+            )
+            val floatingBackAlpha by animateFloatAsState(
+                targetValue = if (playing) 0.38f else 0.90f,
+                animationSpec = cm.float,
+                label = "playerBackAlpha"
+            )
 
             // 左纵向 Dock（画布 02/88/89）：紧贴屏幕左缘，不被横屏左侧挖孔 inset 推离边缘形成黑沟；
             // 点把手折叠行程 = 面板宽，收起时把手严丝合缝贴紧屏幕左缘。
@@ -863,7 +887,9 @@ fun PlayerScreen(
                 SideDock(
                     side = DockSide.Left,
                     collapsed = leftDockCollapsed,
-                    onToggleCollapsed = { leftDockCollapsed = !leftDockCollapsed }
+                    onToggleCollapsed = { leftDockCollapsed = !leftDockCollapsed },
+                    panelAlpha = chromeAlpha,
+                    handleAlpha = dockHandleAlpha
                 ) {
                     PlayerDockLetterItem(
                         letter = "A",
@@ -937,7 +963,9 @@ fun PlayerScreen(
                 SideDock(
                     side = DockSide.Right,
                     collapsed = rightDockCollapsed,
-                    onToggleCollapsed = { rightDockCollapsed = !rightDockCollapsed }
+                    onToggleCollapsed = { rightDockCollapsed = !rightDockCollapsed },
+                    panelAlpha = chromeAlpha,
+                    handleAlpha = dockHandleAlpha
                 ) {
                     // 倍速：标签动态「倍速 1x」，选中 speed != DEFAULT；弹层锚在这颗上
                     PlayerDockIconItem(
@@ -945,7 +973,7 @@ fun PlayerScreen(
                         description = stringResource(R.string.player_speed_title),
                         label = stringResource(R.string.player_speed_current, stringResource(speedLabelRes(speed))),
                         selected = speed != PlayerSpeedTiers.DEFAULT,
-                        modifier = Modifier.pillAnchor { speedAnchor = it },
+                        modifier = Modifier.pillAnchor { if (!anyPopupOpen && !rightDockCollapsed && it.width > 0) speedAnchor = it },
                         onClick = { speedMenu = !speedMenu }
                     )
                     // 水平镜像（10-01 修订）：练习动作时照镜看，选中=accent 蓝
@@ -969,7 +997,7 @@ fun PlayerScreen(
                                 )
                             ),
                             selected = selectedAudio == SelectedTrack.CAP,
-                            modifier = Modifier.pillAnchor { trackPickAnchor = it },
+                            modifier = Modifier.pillAnchor { if (!anyPopupOpen && !rightDockCollapsed && it.width > 0) trackPickAnchor = it },
                             onClick = { trackPickMenu = !trackPickMenu }
                         )
                         PlayerDockIconItem(
@@ -977,7 +1005,7 @@ fun PlayerScreen(
                             description = stringResource(R.string.player_track_sync),
                             label = stringResource(R.string.player_track_sync),
                             selected = syncRunning,
-                            modifier = Modifier.pillAnchor { trackSyncAnchor = it },
+                            modifier = Modifier.pillAnchor { if (!anyPopupOpen && !rightDockCollapsed && it.width > 0) trackSyncAnchor = it },
                             onClick = {
                                 val autoBusy = clip.uri.toString() in postStopRunning
                                 if (autoBusy) {
@@ -1014,7 +1042,7 @@ fun PlayerScreen(
                             description = stringResource(R.string.player_track_export),
                             label = stringResource(R.string.player_track_export),
                             selected = trackExport?.request?.sourceUri == sourceUri,
-                            modifier = Modifier.pillAnchor { trackExportAnchor = it },
+                            modifier = Modifier.pillAnchor { if (!anyPopupOpen && !rightDockCollapsed && it.width > 0) trackExportAnchor = it },
                             onClick = { exportMenu = ExportKind.TRACK.takeUnless { exportMenu == it } }
                         )
                     }
@@ -1025,7 +1053,7 @@ fun PlayerScreen(
                             description = stringResource(R.string.player_arc_repair),
                             label = stringResource(R.string.player_arc_repair),
                             selected = arcRun != null,
-                            modifier = Modifier.pillAnchor { arcAnchor = it },
+                            modifier = Modifier.pillAnchor { if (!anyPopupOpen && !rightDockCollapsed && it.width > 0) arcAnchor = it },
                             onClick = { arcMenu = !arcMenu }
                         )
                     }
@@ -1035,18 +1063,20 @@ fun PlayerScreen(
                         description = stringResource(R.string.player_clip),
                         label = stringResource(R.string.player_clip),
                         selected = clipExport?.request?.sourceUri == sourceUri,
-                        modifier = Modifier.pillAnchor { clipAnchor = it },
+                        modifier = Modifier.pillAnchor { if (!anyPopupOpen && !rightDockCollapsed && it.width > 0) clipAnchor = it },
                         onClick = { exportMenu = ExportKind.CLIP.takeUnless { exportMenu == it } }
                     )
                 }
             }
 
-            // 底部进度卡（weight + r24 glassThick）+ 右下运输组 220×64（画布 02）
+            // 底部进度卡（weight + r18 光学玻璃）+ 右下运输组；播放时自动柔和透明化
             AnimatedVisibility(
                 visible = chrome.dock,
                 enter = fadeIn(cm.float) + slideInVertically(cm.offset) { it },
                 exit = fadeOut(cm.float) + slideOutVertically(cm.offset) { it },
-                modifier = Modifier.align(Alignment.BottomCenter)
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .graphicsLayer { alpha = chromeAlpha }
             ) {
                 BoxWithConstraints(
                     Modifier
@@ -1112,13 +1142,15 @@ fun PlayerScreen(
                 }
             }
 
-            // 顶栏（画布 02：55+1 分隔线、glassThick、返回/标题/fps/裸图标组）+ 顶栏显隐触发胶囊。
-            // 顶栏显隐 = chrome.topBar（控件可见 且 未持久收起，29 §6.3 状态矩阵唯一真源）。
+            // 浮动圆角高透玻璃顶栏（以圆角悬浮样式作为标准展开态，废除旧贴顶硬通栏）。
+            // 顶栏显隐 = chrome.topBar（控件可见 且 未收起，状态矩阵唯一真源）；播放时进一步透明化。
             AnimatedVisibility(
                 visible = chrome.topBar,
                 enter = fadeIn(cm.float) + slideInVertically(cm.offset) { -it },
                 exit = fadeOut(cm.float) + slideOutVertically(cm.offset) { -it },
-                modifier = Modifier.align(Alignment.TopStart)
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .graphicsLayer { alpha = chromeAlpha }
             ) {
                 Column(Modifier.fillMaxWidth().onSizeChanged { topChromePx = it.height }) {
                     PlayerTopBar(
@@ -1134,20 +1166,16 @@ fun PlayerScreen(
                         },
                         onPurge = { purgeDialog = true },
                         onCompare = { onCompare(clip) },
-                        // 收起（29 §6.3）：落盘持久，重进/冷启保持
+                        // 收起：仅保留左上返回按钮与右上展开按钮
                         onCollapse = {
                             topBarCollapsed = true
                             WotaSettings.setPlayerTopBarCollapsed(prefs, true)
                         }
                     )
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        // 2026-12-22：顶栏正中蓝色收起胶囊删除；右侧已有收起控件，避免重复入口。
-                    }
                 }
             }
 
-            // 顶栏收起（手动收起顶栏且控件仍可见）：紧凑返回+标题条（画布 18，r12 glassThick）。
-            // 控件隐藏（immersive）时不再显示此条，改为仅圆形返回键（用户 2026-12-22 口径）。
+            // 顶栏手动收起态（控件可见且顶栏已收起）：不再显示标题栏，仅保留左上圆形返回钮（右侧配 PullOutButton）。
             AnimatedVisibility(
                 visible = chrome.floatingBack && !chrome.immersive,
                 enter = fadeIn(cm.float),
@@ -1155,15 +1183,19 @@ fun PlayerScreen(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
+                    .graphicsLayer { alpha = floatingBackAlpha }
             ) {
-                CompactPlayerTopBar(
-                    clipName = clip.name,
-                    onBack = onBack,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+                WotaIconButton(
+                    image = Icons.AutoMirrored.Outlined.ArrowBack,
+                    description = stringResource(R.string.gallery_desc_back),
+                    onClick = onBack,
+                    size = 40.dp,
+                    glyph = 18.dp,
+                    modifier = Modifier.padding(start = 10.dp, top = 6.dp)
                 )
             }
 
-            // 顶栏收起时的展开钮：移至画面顶部右侧高透明，不挤占进度条空间也不遮挡观看。
+            // 顶栏收起时的展开钮：置于画面顶部右侧高透明，播放时进一步淡化，不挤占进度条也不遮挡观看。
             if (chrome.pullOut) {
                 PullOutButton(
                     onClick = {
@@ -1174,6 +1206,7 @@ fun PlayerScreen(
                         .align(Alignment.TopEnd)
                         .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
                         .padding(top = 6.dp, end = 10.dp)
+                        .graphicsLayer { alpha = chromeAlpha }
                 )
             }
 
@@ -1189,7 +1222,7 @@ fun PlayerScreen(
                 )
             }
 
-            // 沉浸态（点视频画面隐藏全部元素）：仅保留左上圆形返回键，不显示顶栏/标题。
+            // 沉浸态（点视频画面隐藏全部元素）：仅保留左上圆形返回键，不显示顶栏/展开钮/进度条/Dock。
             AnimatedVisibility(
                 visible = chrome.immersive,
                 enter = fadeIn(cm.float),
@@ -1197,6 +1230,7 @@ fun PlayerScreen(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
+                    .graphicsLayer { alpha = floatingBackAlpha }
             ) {
                 WotaIconButton(
                     image = Icons.AutoMirrored.Outlined.ArrowBack,
@@ -1549,17 +1583,21 @@ internal fun SideDock(
     side: DockSide,
     collapsed: Boolean,
     onToggleCollapsed: () -> Unit,
+    panelAlpha: Float = 1f,
+    handleAlpha: Float = 1f,
+    compact: Boolean = false,
     panelContent: @Composable ColumnScope.() -> Unit
 ) {
     val motion = LocalMotion.current
     val density = LocalDensity.current
-    val travelPx = with(density) { DockPanelWidth.roundToPx() }
+    val panelWidth = if (compact) 46.dp else DockPanelWidth
+    val travelPx = with(density) { panelWidth.roundToPx() }
     val targetX = when {
         !collapsed -> 0
         side == DockSide.Left -> -travelPx
         else -> travelPx
     }
-    val slide = remember { Animatable(IntOffset.Zero, IntOffset.VectorConverter) }
+    val slide = remember { Animatable(IntOffset(targetX, 0), IntOffset.VectorConverter) }
     LaunchedEffect(targetX) {
         if (slide.value.x != targetX) slide.animateTo(IntOffset(targetX, 0), motion.offset)
     }
@@ -1575,11 +1613,18 @@ internal fun SideDock(
         val panelMaxHeight = maxHeight
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (side == DockSide.Right) {
-                DockHandle(side = side, collapsed = collapsed, onToggle = onToggleCollapsed)
+                DockHandle(side = side, collapsed = collapsed, handleAlpha = handleAlpha, onToggle = onToggleCollapsed)
             }
-            DockPanel(side = side, maxPanelHeight = panelMaxHeight, content = panelContent)
+            DockPanel(
+                side = side,
+                maxPanelHeight = panelMaxHeight,
+                panelWidth = panelWidth,
+                panelAlpha = panelAlpha,
+                compact = compact,
+                content = panelContent
+            )
             if (side == DockSide.Left) {
-                DockHandle(side = side, collapsed = collapsed, onToggle = onToggleCollapsed)
+                DockHandle(side = side, collapsed = collapsed, handleAlpha = handleAlpha, onToggle = onToggleCollapsed)
             }
         }
     }
@@ -1590,18 +1635,22 @@ internal fun SideDock(
 private fun DockPanel(
     side: DockSide,
     maxPanelHeight: Dp,
+    panelWidth: Dp,
+    panelAlpha: Float,
+    compact: Boolean,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val minPanelHeight = minOf(DockPanelMinHeight, maxPanelHeight)
+    val minPanelHeight = minOf(if (compact) 160.dp else DockPanelMinHeight, maxPanelHeight)
     val panelShape = if (side == DockSide.Left) {
-        RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 16.dp, bottomEnd = 16.dp)
+        RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 14.dp, bottomEnd = 14.dp)
     } else {
-        RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp, topEnd = 0.dp, bottomEnd = 0.dp)
+        RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp, topEnd = 0.dp, bottomEnd = 0.dp)
     }
     Box(
         modifier = Modifier
-            .width(DockPanelWidth)
+            .width(panelWidth)
             .heightIn(min = minPanelHeight, max = maxPanelHeight)
+            .graphicsLayer { alpha = panelAlpha }
             .wotaGlass(
                 tier = WotaGlass.regular,
                 shape = panelShape,
@@ -1617,18 +1666,18 @@ private fun DockPanel(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .heightIn(min = minPanelHeight)
-                .padding(vertical = 6.dp),
+                .padding(vertical = if (compact) 3.dp else 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(DockItemGap, Alignment.CenterVertically)
+            verticalArrangement = Arrangement.spacedBy(if (compact) 2.5.dp else DockItemGap, Alignment.CenterVertically)
         ) {
             content()
         }
     }
 }
 
-/** 折叠把手：半圆形（直径=高 48，宽 22；直边贴 Dock 侧），brand 20% 玻璃 + 14dp 白 chevron。 */
+/** 折叠把手：半圆形（直边贴 Dock 侧），弹窗弹出时 alpha 降为 0 并停用点击，避免与弹窗重叠。 */
 @Composable
-private fun DockHandle(side: DockSide, collapsed: Boolean, onToggle: () -> Unit) {
+private fun DockHandle(side: DockSide, collapsed: Boolean, handleAlpha: Float, onToggle: () -> Unit) {
     val shape = if (side == DockSide.Left) {
         RoundedCornerShape(
             topStart = 0.dp,
@@ -1647,7 +1696,9 @@ private fun DockHandle(side: DockSide, collapsed: Boolean, onToggle: () -> Unit)
     Box(
         modifier = Modifier
             .size(width = DockHandleHitWidth, height = DockHandleHeight)
+            .graphicsLayer { alpha = handleAlpha }
             .clickable(
+                enabled = handleAlpha > 0.05f,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onToggle
@@ -1684,7 +1735,7 @@ private fun DockHandle(side: DockSide, collapsed: Boolean, onToggle: () -> Unit)
     }
 }
 
-/** Dock 项：圆 36（glassThin；选中 accent 18% 底 + accent 55% 边）+ 可选 10sp 标签；整元素间距 8。 */
+/** Dock 项：支持标准档与对比页紧凑档（避免多条目时出现纵向滚动）。 */
 @Composable
 private fun PlayerDockItem(
     onClick: () -> Unit,
@@ -1692,22 +1743,26 @@ private fun PlayerDockItem(
     label: String? = null,
     selected: Boolean = false,
     borderAlpha: Float = WotaGlass.BORDER_ALPHA,
+    compact: Boolean = false,
     glyph: @Composable () -> Unit
 ) {
+    val itemSize = if (compact) 24.dp else DockItemSize
+    val maxLabelW = if (compact) 44.dp else DockPanelWidth
+    val minHitW = if (compact) 40.dp else WotaHit.min
     Column(
         modifier = modifier
-            .widthIn(min = WotaHit.min)
+            .widthIn(min = minHitW)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(DockLabelGap)
+        verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else DockLabelGap)
     ) {
         Box(
             modifier = Modifier
-                .size(DockItemSize)
+                .size(itemSize)
                 .wotaGlass(
                     tier = WotaGlass.thin,
                     shape = CircleShape,
@@ -1723,12 +1778,14 @@ private fun PlayerDockItem(
         if (label != null) {
             Text(
                 text = label,
-                style = PlayerDockLabelStyle,
+                style = if (compact) {
+                    PlayerDockLabelStyle.copy(fontSize = 7.5.sp, lineHeight = 9.sp)
+                } else PlayerDockLabelStyle,
                 color = if (selected) ComposeColor(0xFF93C5FD) else ComposeColor(0xFF94A3B8),
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = DockPanelWidth)
+                modifier = Modifier.widthIn(max = maxLabelW)
             )
         }
     }
@@ -1742,20 +1799,22 @@ internal fun PlayerDockIconItem(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    borderAlpha: Float = WotaGlass.BORDER_ALPHA
+    borderAlpha: Float = WotaGlass.BORDER_ALPHA,
+    compact: Boolean = false
 ) {
     PlayerDockItem(
         onClick = onClick,
         modifier = modifier,
         label = label,
         selected = selected,
-        borderAlpha = borderAlpha
+        borderAlpha = borderAlpha,
+        compact = compact
     ) {
         Icon(
             imageVector = image,
             contentDescription = description,
             tint = if (selected) ComposeColor(0xFF93C5FD) else ComposeColor.White.copy(alpha = 0.90f),
-            modifier = Modifier.size(DockItemGlyph)
+            modifier = Modifier.size(if (compact) 12.5.dp else DockItemGlyph)
         )
     }
 }
@@ -1767,67 +1826,27 @@ internal fun PlayerDockLetterItem(
     description: String,
     selected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     PlayerDockItem(
         onClick = onClick,
         modifier = modifier,
         label = null,
         selected = selected,
-        borderAlpha = 0.20f
+        borderAlpha = 0.20f,
+        compact = compact
     ) {
         Text(
             text = letter,
-            style = MonoStyle.copy(fontSize = letterSize, lineHeight = letterSize, fontWeight = FontWeight.SemiBold),
+            style = MonoStyle.copy(
+                fontSize = if (compact) 11.5.sp else letterSize,
+                lineHeight = if (compact) 11.5.sp else letterSize,
+                fontWeight = FontWeight.SemiBold
+            ),
             color = if (selected) ComposeColor(0xFF93C5FD) else ComposeColor(0xFFF1F5F9),
             modifier = Modifier.semantics { contentDescription = description }
         )
-    }
-}
-
-/** 顶栏收起后的紧凑返回+标题条（画布 18）：36 高 r12 更透玻璃，‹ 16dp + 标题 10sp。 */
-@Composable
-private fun CompactPlayerTopBar(
-    clipName: String,
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    GlassSurface(
-        modifier = modifier.height(CompactTopBarHeight),
-        tier = PlayerBarGlass,
-        corner = WotaShape.level5,
-        tint = WotaColor.surface
-    ) {
-        Row(
-            modifier = Modifier.fillMaxSize().pointerInput(Unit) {},
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(width = WotaHit.min, height = CompactTopBarHeight)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onBack
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = stringResource(R.string.gallery_desc_back),
-                    tint = WotaColor.textHi,
-                    modifier = Modifier.size(CompactTopBarGlyph)
-                )
-            }
-            Text(
-                text = clipName,
-                style = PlayerCompactTitleStyle,
-                color = WotaColor.textHi,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(start = 2.dp, end = 12.dp)
-            )
-        }
     }
 }
 
@@ -3502,9 +3521,9 @@ private fun ArcRepairPopup(
 }
 
 /**
- * 播放器顶栏（画布 02）：55+1 分隔线、glassThick 玻璃底、底 1vp 白 12% 分隔线。
- * 返回 20 图标 / 48dp 命中、标题 13sp、fps 24sp、右上裸图标组（收藏心/对比/删除/分享/标签），
- * 源码既有 restore/purge/collapse 功能追加在最右同规格裸图标（不删功能）。
+ * 播放器浮动圆角高透玻璃顶栏（标准展开态，替代旧的贴顶全宽硬通栏）：
+ * 浮动圆角高透壳（padding horizontal=12dp, vertical=8dp + r16 光学黑玻璃），内嵌返回、标题、
+ * 精密 FPS 胶囊、收藏/对比/删除(还原)/分享/标签/彻底删除与收起钮。
  */
 @Composable
 private fun PlayerTopBar(
@@ -3564,26 +3583,28 @@ private fun PlayerTopBar(
             onClick = onCollapse
         )
     }
-    Column(modifier.fillMaxWidth()) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
         val narrow = isNarrowPlayerWidth(maxWidth.value)
         GlassSurface(
             modifier = Modifier.fillMaxWidth(),
             tier = PlayerBarGlass,
-            corner = 0.dp,
-            tint = ComposeColor(0xFF0E1117)
+            corner = 18.dp,
+            tint = WotaColor.surface
         ) {
             if (narrow) {
-                // 窄屏（<560dp）：主行只留 返回/标题/fps/收起，其余动作进第二行横向滚动，避免 8×48dp 把标题挤成 0
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
                         .pointerInput(Unit) {}
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Row(
-                        Modifier.fillMaxWidth().height(TopBarHeight),
+                        Modifier.fillMaxWidth().height(40.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         PlayerTopBarIcon(
@@ -3605,7 +3626,7 @@ private fun PlayerTopBar(
                             style = PlayerFpsStyle,
                             color = WotaColor.textHi,
                             maxLines = 1,
-                            modifier = Modifier.padding(end = 8.dp)
+                            modifier = Modifier.padding(end = 6.dp)
                         )
                         collapseAction()
                     }
@@ -3613,7 +3634,7 @@ private fun PlayerTopBar(
                         Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
-                            .height(44.dp),
+                            .height(40.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Spacer(Modifier.width(4.dp))
@@ -3625,13 +3646,9 @@ private fun PlayerTopBar(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        // 29 §6.2-2：保留 statusBars ∪ displayCutout 内边距（状态栏隐藏后 inset 自然归 0，
-                        // 顶栏贴到顶；下滑临时呼出时随之下移）
-                        .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
-                        .height(TopBarHeight)
-                        .padding(horizontal = 4.dp)
-                        // 控件条容器必须自己是命中目标：文件名 Text 与四周空当这些"裸区"的点按不能穿透到
-                        // 底下画面手势区（误切显隐/误启停）。空 pointerInput 只改命中归属，栏内按钮照旧先收事件。
+                        .height(42.dp)
+                        .padding(horizontal = 6.dp)
+                        // 控件条容器必须自己是命中目标：文件名与空白处点击不穿透到视频手势区
                         .pointerInput(Unit) {},
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -3653,7 +3670,7 @@ private fun PlayerTopBar(
                     val fpsShape = RoundedCornerShape(7.dp)
                     Box(
                         Modifier
-                            .padding(end = 8.dp)
+                            .padding(end = 6.dp)
                             .clip(fpsShape)
                             .background(ComposeColor.White.copy(alpha = 0.06f))
                             .border(0.75.dp, ComposeColor.White.copy(alpha = 0.13f), fpsShape)
@@ -3679,14 +3696,6 @@ private fun PlayerTopBar(
                 }
             }
         }
-        }
-        // 底 1vp 白 12% 分隔线（画布 02：顶栏 55 + 1）
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(TopBarDividerHeight)
-                .background(TopBarDividerColor)
-        )
     }
 }
 

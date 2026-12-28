@@ -908,17 +908,17 @@ fun WotaPillPopup(
                             }
                         }
                     }
-                    // 光学发丝渐隐光边：中亮两端渐隐，替代生硬全宽灰横线
+                    // 光学发丝渐隐光边：拉宽匹配内容宽度并两端柔和渐隐，视觉齐整不突兀
                     Box(
                         Modifier
                             .height(0.5.dp)
                             .align(Alignment.CenterHorizontally)
-                            .widthIn(min = 120.dp, max = effectiveMaxWidth)
+                            .widthIn(min = 216.dp, max = effectiveMaxWidth)
                             .background(
                                 Brush.horizontalGradient(
                                     0.0f to Color.Transparent,
-                                    0.18f to Color.White.copy(alpha = 0.16f),
-                                    0.82f to Color.White.copy(alpha = 0.16f),
+                                    0.12f to Color.White.copy(alpha = 0.14f),
+                                    0.88f to Color.White.copy(alpha = 0.14f),
                                     1.0f to Color.Transparent
                                 )
                             )

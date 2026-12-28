@@ -9,6 +9,7 @@ import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.annotation.StringRes
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -17,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
@@ -802,6 +804,36 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
     val dampedCompareDensity = remember(rawCompareDensity) {
         Density(rawCompareDensity.density, rawCompareDensity.fontScale.coerceAtMost(1.05f))
     }
+    // 任意弹窗/历史面板出现时自动收起左右 Dock，并将把手置为 100% 透明，避免与弹层重叠
+    val anyComparePopup = speedMenu || mirrorMenu || historyOpen
+    LaunchedEffect(anyComparePopup) {
+        if (anyComparePopup) {
+            leftDockCollapsed = true
+            rightDockCollapsed = true
+        }
+    }
+    // 播放中进一步降低全部控件不透明度，突出双画面对比观看体验；暂停/拖动/弹窗时恢复
+    val dimForPlayback = playing && !anyComparePopup && dragUnified == null && dragLeft == null && dragRight == null
+    val chromeAlpha by animateFloatAsState(
+        targetValue = if (dimForPlayback) 0.40f else 1f,
+        animationSpec = motion.float,
+        label = "compareChromeAlpha"
+    )
+    val topPillAlpha by animateFloatAsState(
+        targetValue = if (dimForPlayback) 0.30f else 0.78f,
+        animationSpec = motion.float,
+        label = "compareTopPillAlpha"
+    )
+    val dockHandleAlpha by animateFloatAsState(
+        targetValue = if (anyComparePopup) 0f else chromeAlpha,
+        animationSpec = motion.float,
+        label = "compareDockHandleAlpha"
+    )
+    val backAlpha by animateFloatAsState(
+        targetValue = if (playing) 0.38f else 0.90f,
+        animationSpec = motion.float,
+        label = "compareBackAlpha"
+    )
 
     CompositionLocalProvider(LocalDensity provides dampedCompareDensity) {
     Box(Modifier.fillMaxSize().background(Color(0xFF0A0C10))) {
@@ -844,10 +876,32 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                 // 它右边的绘制上；写成 `.background(Black).alpha(x)` 时黑底在黑层之外恒不透明，
                 // 两窗就被常驻纯黑永久盖死（2026-10-06 双黑真因，与 domBlack 位无关）。
                 Box(Modifier.fillMaxSize().alpha(if (domBlackL) 1f else 0f).background(Color.Black))
-                ZoomBadge(zoomL.floatValue, Modifier.align(Alignment.TopStart).padding(8.dp))
+                // 左窗缩放比例角标（1.0x 自动隐藏），避让左上返回圆钮
+                ZoomBadge(
+                    zoomL.floatValue,
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 56.dp, top = 12.dp)
+                        .graphicsLayer { alpha = topPillAlpha }
+                )
+                // 左视频顶部居中：高透明「右偏移」显示与快捷切换（点击可开关手动偏移微调），播放时进一步透明化
+                if (controlsVisible) {
+                    TopFloatingPill(
+                        text = stringResource(R.string.compare_offset, formatDuration(offsetMs.longValue)),
+                        active = manual,
+                        onClick = { manual = !manual },
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 10.dp)
+                            .graphicsLayer { alpha = topPillAlpha }
+                    )
+                }
                 SideLabel(
                     stringResource(R.string.compare_left, left.name),
-                    Modifier.align(Alignment.TopEnd).padding(top = 4.dp)
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 6.dp)
+                        .graphicsLayer { alpha = topPillAlpha }
                 )
             }
             Box(Modifier.width(1.dp).fillMaxHeight().background(Color.White.copy(alpha = 0.14f))) {}
@@ -891,30 +945,68 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                     WotaPlayerSurface(engine = rightEngine, modifier = Modifier.fillMaxSize(), scale = zoomR.floatValue, pan = panR.value, rotation = rotateR * 90, mirror = mirror == 2 || mirror == 3)
                     // alpha 在 background 之前（同上：反过来黑底恒不透明 → 右窗永久黑）
                     Box(Modifier.fillMaxSize().alpha(if (domBlackR) 1f else 0f).background(Color.Black))
-                    ZoomBadge(zoomR.floatValue, Modifier.align(Alignment.TopStart).padding(8.dp))
+                    // 右窗缩放比例角标（1.0x 自动隐藏）
+                    ZoomBadge(
+                        zoomR.floatValue,
+                        Modifier
+                            .align(Alignment.TopStart)
+                            .padding(start = 10.dp, top = 12.dp)
+                            .graphicsLayer { alpha = topPillAlpha }
+                    )
                     SideLabel(
                         stringResource(R.string.compare_right, r.name),
-                        Modifier.align(Alignment.TopEnd).padding(top = 4.dp)
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 6.dp)
+                            .graphicsLayer { alpha = topPillAlpha }
                     )
-                    // 右窗旋转钮（观看辅助，逆时针 90°/按）：计划原定右上角与左上 ZoomBadge 对称，
-                    // 但右上角已被片名标签 SideLabel 占着（叠放互相遮），按「避开已有控件」条款
-                    // 落右缘竖直居中——离上方芯片行/片名标签、下方控制层都最远。钮在 surface 层
-                    // 之外，ZoomBadge/片名标签这些角标天然不随旋转移动
+                    // 右窗旋转钮（观看辅助，逆时针 90°/按），播放时同步淡化
                     WotaIconButton(
                         image = Icons.AutoMirrored.Outlined.RotateLeft,
                         description = stringResource(R.string.player_rotate_ccw),
                         onClick = { rotateR = nextCcwQuarter(rotateR) },
-                        modifier = Modifier.align(Alignment.CenterEnd).padding(8.dp)
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(8.dp)
+                            .graphicsLayer { alpha = chromeAlpha }
+                    )
+                }
+                // 右视频顶部居中：高透明「左/右·环境音/内录」显示与快捷切换控件（点按切换音源/音轨），播放时进一步透明化
+                if (controlsVisible) {
+                    TopFloatingPill(
+                        text = stringResource(if (audioSide == Side.LEFT) R.string.compare_left_tag else R.string.compare_right_tag) +
+                            "·" +
+                            stringResource(if (audioTrack == AudioTrackKind.ENV) R.string.player_track_env else R.string.player_track_cap),
+                        active = audioSide == Side.RIGHT || audioTrack == AudioTrackKind.CAP,
+                        onClick = {
+                            if (audioSideDual && audioTrack == AudioTrackKind.ENV) {
+                                audioTrack = AudioTrackKind.CAP
+                            } else if (audioSide == Side.LEFT) {
+                                if (r == null) {
+                                    if (audioSideDual) audioTrack = AudioTrackKind.ENV
+                                    else banner = R.string.compare_need_right
+                                } else {
+                                    audioSide = Side.RIGHT
+                                    audioTrack = AudioTrackKind.ENV
+                                }
+                            } else {
+                                audioSide = Side.LEFT
+                                audioTrack = AudioTrackKind.ENV
+                            }
+                        },
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 10.dp)
+                            .graphicsLayer { alpha = topPillAlpha }
                     )
                 }
             }
         }
 
         // ② 控制层（与内置播放器统一视觉体系）：无顶栏，仅左上保留一枚高质光学玻璃返回圆钮；
-        //    音频源、自动/手动同步、执行同步、历史、A/B、倍速、镜像、练舞全数收进左右对称贴边折叠 Dock；
-        //    底栏仅保留满宽进度条 + 居中「步退帧 / 播放 / 步进帧」运输组及两侧遥测微胶囊，绝不超出屏幕。
+        //    左右采用紧凑无滚动贴边折叠 Dock；底栏与内置播放器同构（左下满宽进度卡 + 右下步退/播放/步进）。
 
-        // 左上角常驻返回圆钮（全沉浸隐藏控件时依然保留出口）
+        // 左上角常驻返回圆钮（全沉浸隐藏控件时依然保留出口，播放时柔和透明化）
         WotaIconButton(
             image = Icons.AutoMirrored.Outlined.ArrowBack,
             description = stringResource(R.string.gallery_desc_back),
@@ -925,9 +1017,10 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                 .align(Alignment.TopStart)
                 .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
                 .padding(start = 10.dp, top = 8.dp)
+                .graphicsLayer { alpha = backAlpha }
         )
 
-        // 左纵向贴边折叠 Dock：左/右音频、双音轨切换、A/B 循环、全程循环
+        // 左纵向紧凑贴边折叠 Dock：全部控件一屏直出，无需上下滑动
         androidx.compose.animation.AnimatedVisibility(
             visible = controlsVisible,
             enter = fadeIn(motion.float),
@@ -935,18 +1028,22 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
             modifier = Modifier
                 .align(Alignment.CenterStart)
                 .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Start))
-                .padding(top = 56.dp, bottom = 104.dp)
+                .padding(top = 12.dp, bottom = 64.dp)
         ) {
             SideDock(
                 side = DockSide.Left,
                 collapsed = leftDockCollapsed,
-                onToggleCollapsed = { leftDockCollapsed = !leftDockCollapsed }
+                onToggleCollapsed = { leftDockCollapsed = !leftDockCollapsed },
+                panelAlpha = chromeAlpha,
+                handleAlpha = dockHandleAlpha,
+                compact = true
             ) {
                 PlayerDockIconItem(
                     image = Icons.AutoMirrored.Outlined.VolumeUp,
                     description = stringResource(R.string.compare_side_a),
                     label = stringResource(R.string.compare_side_a),
                     selected = audioSide == Side.LEFT,
+                    compact = true,
                     onClick = { audioSide = Side.LEFT }
                 )
                 PlayerDockIconItem(
@@ -954,6 +1051,7 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                     description = stringResource(R.string.compare_side_b),
                     label = stringResource(R.string.compare_side_b),
                     selected = audioSide == Side.RIGHT,
+                    compact = true,
                     onClick = {
                         val clip = r
                         if (clip == null) banner = R.string.compare_need_right else audioSide = Side.RIGHT
@@ -969,6 +1067,7 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                             if (audioTrack == AudioTrackKind.ENV) R.string.player_track_env else R.string.player_track_cap
                         ),
                         selected = audioTrack == AudioTrackKind.CAP,
+                        compact = true,
                         onClick = {
                             audioTrack = if (audioTrack == AudioTrackKind.ENV) AudioTrackKind.CAP else AudioTrackKind.ENV
                         }
@@ -976,16 +1075,18 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                 }
                 PlayerDockLetterItem(
                     letter = "A",
-                    letterSize = 14.sp,
+                    letterSize = 12.sp,
                     description = stringResource(R.string.player_ab_a),
                     selected = ab.aMs >= 0,
+                    compact = true,
                     onClick = { if (currentTimelineMs() < 0L) banner = R.string.player_ab_invalid else leftEngine.markA() }
                 )
                 PlayerDockLetterItem(
                     letter = "B",
-                    letterSize = 14.sp,
+                    letterSize = 12.sp,
                     description = stringResource(R.string.player_ab_b),
                     selected = ab.bMs >= 0,
+                    compact = true,
                     onClick = { if (currentTimelineMs() < 0L || !leftEngine.markB()) banner = R.string.player_ab_invalid }
                 )
                 PlayerDockIconItem(
@@ -993,6 +1094,7 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                     description = stringResource(R.string.player_ab_loop),
                     label = stringResource(R.string.player_ab_loop),
                     selected = ab.loopEnabled,
+                    compact = true,
                     onClick = { if (!leftEngine.toggleAbLoop()) banner = R.string.player_ab_invalid }
                 )
                 PlayerDockIconItem(
@@ -1000,6 +1102,7 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                     description = stringResource(R.string.player_ab_clear),
                     label = stringResource(R.string.player_ab_clear),
                     selected = false,
+                    compact = true,
                     onClick = { leftEngine.clearAb() }
                 )
                 PlayerDockIconItem(
@@ -1007,12 +1110,13 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                     description = stringResource(R.string.compare_loop_full),
                     label = stringResource(R.string.compare_loop_full),
                     selected = timelineLoop,
+                    compact = true,
                     onClick = { timelineLoop = !timelineLoop }
                 )
             }
         }
 
-        // 右纵向贴边折叠 Dock：自动/手动同步模式、音频同步、历史、选片、倍速、镜像、对着左片练
+        // 右纵向紧凑贴边折叠 Dock：7 项一屏完整可见，彻底免滚动
         androidx.compose.animation.AnimatedVisibility(
             visible = controlsVisible,
             enter = fadeIn(motion.float),
@@ -1020,18 +1124,22 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.End))
-                .padding(top = 56.dp, bottom = 104.dp)
+                .padding(top = 12.dp, bottom = 64.dp)
         ) {
             SideDock(
                 side = DockSide.Right,
                 collapsed = rightDockCollapsed,
-                onToggleCollapsed = { rightDockCollapsed = !rightDockCollapsed }
+                onToggleCollapsed = { rightDockCollapsed = !rightDockCollapsed },
+                panelAlpha = chromeAlpha,
+                handleAlpha = dockHandleAlpha,
+                compact = true
             ) {
                 PlayerDockIconItem(
                     image = Icons.Outlined.Tune,
                     description = stringResource(if (manual) R.string.compare_mode_manual else R.string.compare_mode_auto),
                     label = if (manual) "手动同步" else "自动同步",
                     selected = manual,
+                    compact = true,
                     onClick = { manual = !manual }
                 )
                 PlayerDockIconItem(
@@ -1039,6 +1147,7 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                     description = stringResource(R.string.compare_sync),
                     label = stringResource(R.string.compare_sync),
                     selected = syncing,
+                    compact = true,
                     onClick = {
                         val clip = r
                         if (clip == null) banner = R.string.compare_need_right else runAudioSync(clip)
@@ -1049,6 +1158,7 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                     description = stringResource(R.string.compare_history),
                     label = stringResource(R.string.compare_history),
                     selected = historyOpen,
+                    compact = true,
                     onClick = { historyOpen = !historyOpen }
                 )
                 PlayerDockIconItem(
@@ -1056,6 +1166,7 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                     description = stringResource(R.string.compare_add_right),
                     label = "换右片",
                     selected = false,
+                    compact = true,
                     onClick = { launchPicker() }
                 )
                 PlayerDockIconItem(
@@ -1063,7 +1174,8 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                     description = stringResource(R.string.player_speed_title),
                     label = stringResource(speedLabelRes(speed)),
                     selected = speed != PlayerSpeedTiers.DEFAULT,
-                    modifier = Modifier.pillAnchor { rect -> speedAnchor = rect },
+                    compact = true,
+                    modifier = Modifier.pillAnchor { rect -> if (!anyComparePopup && !rightDockCollapsed && rect.width > 0) speedAnchor = rect },
                     onClick = { speedMenu = !speedMenu }
                 )
                 PlayerDockIconItem(
@@ -1071,7 +1183,8 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                     description = stringResource(R.string.compare_mirror),
                     label = stringResource(R.string.compare_mirror),
                     selected = mirror != 0,
-                    modifier = Modifier.pillAnchor { rect -> mirrorAnchor = rect },
+                    compact = true,
+                    modifier = Modifier.pillAnchor { rect -> if (!anyComparePopup && !rightDockCollapsed && rect.width > 0) mirrorAnchor = rect },
                     onClick = { mirrorMenu = !mirrorMenu }
                 )
                 PlayerDockIconItem(
@@ -1079,6 +1192,7 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                     description = stringResource(R.string.compare_practice),
                     label = "跟练",
                     selected = false,
+                    compact = true,
                     onClick = {
                         setPlaying(false)
                         ComparePractice.primeWith(
@@ -1091,7 +1205,7 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
             }
         }
 
-        // 底部控制层：进度条 + 居中步退帧/播放/步进帧（彻底杜绝溢出屏幕）
+        // 底部控制层（与内置播放器页完全同构）：左下满宽进度条卡 + 右下「帧步退 / 播放暂停 / 帧步进」
         androidx.compose.animation.AnimatedVisibility(
             visible = controlsVisible,
             enter = fadeIn(motion.float) + scaleIn(motion.float, initialScale = 0.96f),
@@ -1100,7 +1214,8 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout))
-                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
+                .graphicsLayer { alpha = chromeAlpha }
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (manual) {
@@ -1165,71 +1280,61 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                         }
                     }
                 }
-                // 统一进度条卡（满宽审片时间轴）
                 Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(36.dp)
-                        .wotaGlass(
-                            tier = WotaGlass.regular,
-                            shape = RoundedCornerShape(14.dp),
-                            tint = Color(0xFF10141D),
-                            tintAlpha = 0.62f,
-                            borderColor = Color.White,
-                            borderAlpha = 0.14f
-                        )
-                        .padding(horizontal = 12.dp)
-                        .pointerInput(Unit) {},
-                    verticalAlignment = Alignment.CenterVertically
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        formatDuration(leftPos),
-                        style = MonoStyle.copy(fontSize = 11.sp, lineHeight = 13.sp),
-                        color = Color(0xFFF3F5F9),
-                        maxLines = 1
-                    )
-                    WotaSeekBar(
-                        fraction = unifiedFrac,
-                        aFraction = aFrac,
-                        bFraction = bFrac,
-                        onDrag = { dragUnified = it },
-                        onDragEnd = { frac ->
-                            seekUnified(frac)
-                            dragUnified = null
-                        },
-                        modifier = Modifier
+                    // 左下：满宽进度条卡（与内置播放器一致的 r18 光学玻璃样式）
+                    Row(
+                        Modifier
                             .weight(1f)
-                            .padding(horizontal = 10.dp)
-                    )
-                    Text(
-                        formatDuration(timelineSpan),
-                        style = MonoStyle.copy(fontSize = 11.sp, lineHeight = 13.sp),
-                        color = Color(0xFF8B95A5),
-                        maxLines = 1
-                    )
-                }
-                // 底部居中运输行：左侧偏移微胶囊 + 正中「步退帧 / 播放 / 步进帧」 + 右侧音源微胶囊
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(46.dp)
-                ) {
-                    TimePill(
-                        text = stringResource(R.string.compare_offset, formatDuration(offsetMs.longValue)),
-                        modifier = Modifier.align(Alignment.CenterStart)
-                    )
+                            .height(48.dp)
+                            .wotaGlass(
+                                tier = WotaGlass.regular,
+                                shape = RoundedCornerShape(18.dp),
+                                tint = Color(0xFF11151E),
+                                tintAlpha = 0.62f,
+                                borderColor = Color.White,
+                                borderAlpha = 0.14f
+                            )
+                            .padding(horizontal = 14.dp)
+                            .pointerInput(Unit) {},
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            formatDuration(leftPos),
+                            style = MonoStyle.copy(fontSize = 11.5.sp, lineHeight = 14.sp),
+                            color = Color(0xFFF3F5F9),
+                            maxLines = 1
+                        )
+                        WotaSeekBar(
+                            fraction = unifiedFrac,
+                            aFraction = aFrac,
+                            bFraction = bFrac,
+                            onDrag = { dragUnified = it },
+                            onDragEnd = { frac ->
+                                seekUnified(frac)
+                                dragUnified = null
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 12.dp)
+                        )
+                        Text(
+                            formatDuration(timelineSpan),
+                            style = MonoStyle.copy(fontSize = 11.5.sp, lineHeight = 14.sp),
+                            color = Color(0xFF8B95A5),
+                            maxLines = 1
+                        )
+                    }
+                    // 右下：帧步退 / 播放暂停 / 帧步进（与内置播放器完全相同布局）
                     TransportGroup(
                         playing = playing,
                         onStepBack = { stepBoth(false) },
                         onPlayPause = { setPlaying(!playing) },
                         onStepFwd = { stepBoth(true) },
-                        modifier = Modifier.align(Alignment.Center)
-                    )
-                    TimePill(
-                        text = stringResource(if (audioSide == Side.LEFT) R.string.compare_left_tag else R.string.compare_right_tag) +
-                            "·" +
-                            stringResource(if (audioTrack == AudioTrackKind.ENV) R.string.player_track_env else R.string.player_track_cap),
-                        modifier = Modifier.align(Alignment.CenterEnd)
+                        modifier = Modifier.width(156.dp).height(48.dp)
                     )
                 }
             }
@@ -1580,20 +1685,40 @@ private fun MirrorPopup(
 }
 
 /**
- * 底部「当前 / 右偏移 / 总时长」读数的悬浮胶囊：等宽字压在任意画面上都要有衬底，否则亮场读不出（#36 同族）。
- * 2026-12-21 全界面改造：从 wotaCard 实底收敛为 wotaGlass(thin) 悬浮玻璃胶囊。10-01 起读数与控件同处一行。
+ * 对比页双视频顶部居中高透明显示与快捷切换胶囊（「右偏移」与「左/右·环境音/内录」）：
+ * 轻盈高透黑玻璃底 + 极细白/蓝微光边，播放态再经外层 graphicsLayer 进一步透明化。
  */
 @Composable
-private fun TimePill(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        style = MonoStyle,
-        color = WotaColor.textHi,
-        maxLines = 1,
-        modifier = modifier
-            .wotaGlass(tier = WotaGlass.thin, shape = WotaShape.pill)
-            .padding(horizontal = 8.dp, vertical = 2.dp)
-    )
+private fun TopFloatingPill(
+    text: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(percent = 50)
+    Box(
+        modifier
+            .clip(shape)
+            .background(
+                if (active) Color(0xFF2563EB).copy(alpha = 0.24f)
+                else Color(0xFF0A0D14).copy(alpha = 0.34f)
+            )
+            .border(
+                0.5.dp,
+                if (active) Color(0xFF60A5FA).copy(alpha = 0.65f) else Color.White.copy(alpha = 0.16f),
+                shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 3.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            style = MonoStyle.copy(fontSize = 10.5.sp, lineHeight = 13.sp),
+            color = if (active) Color(0xFFDBEAFE) else Color(0xFFE2E8F0),
+            maxLines = 1
+        )
+    }
 }
 
 /** 每片缩放倍率角标（参考图左上角 x1.2088724 那枚）：1x 附近不组合；缩小（下限 0.1x）同样显示。wotaGlass(thin) 胶囊。 */
