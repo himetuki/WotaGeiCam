@@ -45,10 +45,11 @@ import com.wotagei.cam.R
 import com.wotagei.cam.camera.LevelSensor
 import com.wotagei.cam.ui.anim.LocalMotion
 import com.wotagei.cam.ui.design.HudAdaptive
-import com.wotagei.cam.ui.design.LocalHudBright
 import com.wotagei.cam.ui.design.WotaColor
 import com.wotagei.cam.ui.design.WotaGlass
 import com.wotagei.cam.ui.design.WotaShape
+import com.wotagei.cam.ui.design.rememberLocalHudBright
+import com.wotagei.cam.ui.design.trackHudBounds
 import com.wotagei.cam.ui.design.wotaGlass
 import com.wotagei.cam.ui.theme.MonoStyle
 import com.wotagei.cam.ui.theme.WotaAccent
@@ -133,7 +134,8 @@ fun AttitudeCard(roll: Float, pitch: Float, enabled: Boolean, card: Boolean = tr
         kotlin.math.abs(pitch) <= LevelSensor.LEVEL_TOLERANCE_DEG
     // 会话态：点击整卡在图示/数值两种形态间切换，不持久化，退出页面即重置
     var numeric by remember { mutableStateOf(false) }
-    val bright = LocalHudBright.current
+    var hudBounds by remember { mutableStateOf<Rect?>(null) }
+    val bright = rememberLocalHudBright(hudBounds)
     val baseDensity = LocalDensity.current
     val clampedDensity = Density(baseDensity.density, baseDensity.fontScale.coerceAtMost(1.04f))
     val shape = RoundedCornerShape(WotaShape.level5)
@@ -143,6 +145,7 @@ fun AttitudeCard(roll: Float, pitch: Float, enabled: Boolean, card: Boolean = tr
             shape = shape,
             tint = HudAdaptive.darkGlassFillColor(bright, Color(0xFF14171D)),
             tintAlpha = HudAdaptive.darkGlassFillAlpha(bright, 0.56f),
+            borderColor = HudAdaptive.borderColor(bright),
             borderAlpha = HudAdaptive.borderAlpha(bright, 0.16f),
         )
     } else {
@@ -159,7 +162,9 @@ fun AttitudeCard(roll: Float, pitch: Float, enabled: Boolean, card: Boolean = tr
     val noFontPad = PlatformTextStyle(includeFontPadding = false)
     CompositionLocalProvider(LocalDensity provides clampedDensity) {
     Box(
-        modifier = surfaceModifier
+        modifier = Modifier
+            .trackHudBounds({ hudBounds }) { hudBounds = it }
+            .then(surfaceModifier)
             .then(sizeModifier)
             .clip(shape)
             .clickable(

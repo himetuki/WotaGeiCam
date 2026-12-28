@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntRect
@@ -692,6 +693,7 @@ fun WotaPillPopup(
     // 距屏边最小 6dp（设置页留 12dp 避免贴边圆角裁切）
     val marginPx = with(density) { (if (adjacentSettings) 12.dp else 6.dp).roundToPx() }
     var popupSize by remember { mutableStateOf(IntSize.Zero) }
+    var popupWindowRect by remember { mutableStateOf<Rect?>(null) }
     val area = IntSize(max(1, root.width), max(1, root.height))
     val positionProvider = remember(anchor, gapPx, marginPx, adjacentSettings) {
         object : PopupPositionProvider {
@@ -702,11 +704,21 @@ fun WotaPillPopup(
                 popupContentSize: IntSize
             ): IntOffset {
                 val safeArea = IntSize(max(1, windowSize.width), max(1, windowSize.height))
-                return if (adjacentSettings) {
+                val placed = if (adjacentSettings) {
                     PillAnchor.placeAdjacent(anchor, popupContentSize, safeArea, gapPx, marginPx)
                 } else {
                     PillAnchor.place(anchor, popupContentSize, safeArea, gapPx, marginPx)
                 }
+                if (popupContentSize.width > 0 && popupContentSize.height > 0) {
+                    val r = Rect(
+                        placed.x.toFloat(),
+                        placed.y.toFloat(),
+                        (placed.x + popupContentSize.width).toFloat(),
+                        (placed.y + popupContentSize.height).toFloat()
+                    )
+                    if (!hudRectApproxEquals(popupWindowRect, r)) popupWindowRect = r
+                }
+                return placed
             }
         }
     }
@@ -734,8 +746,10 @@ fun WotaPillPopup(
 
     // Popup 是独立子组合，CompositionLocal 不自动继承；同时在弹窗内阻尼系统大字体（≤1.05×），
     // 防止 1.35× 系统字号把专业调参台撑成大字表单框。
-    val ambientBright = LocalHudBright.current
+    // 录制页弹窗按「弹窗自身最终落点矩形」独立采样背景局部亮度并滞回（非录制页自动回退 LocalHudBright）。
+    val ambientLumaSource = LocalHudLumaSource.current
     val ambientPreview = LocalHudPreviewRect.current
+    val localPopupBright = rememberLocalHudBright(popupWindowRect)
     val popupDensity = androidx.compose.ui.unit.Density(
         density.density,
         density.fontScale.coerceAtMost(1.05f)
@@ -752,7 +766,8 @@ fun WotaPillPopup(
     ) {
         CompositionLocalProvider(
             LocalDensity provides popupDensity,
-            LocalHudBright provides ambientBright,
+            LocalHudLumaSource provides ambientLumaSource,
+            LocalHudBright provides localPopupBright,
             LocalHudPreviewRect provides ambientPreview
         ) {
         // 内容区自己滚、标题与「收起」钉住：本机分辨率有 16 档，整块不滚的话「收起」被顶出屏幕底
@@ -795,8 +810,8 @@ fun WotaPillPopup(
         val maxContentH = minOf(areaHeightDp * maxRatio, availableContentDp).dp
         if (frameless) {
             // 录制页 2026-12-22：无背景弹窗（完全去掉霜板/GlassSurface，性能损耗最小）；
-            // 仅按锚点背景（预览平均亮度或黑边）决定控件深/浅，紧凑 30dp 标题、无收起脚、4dp 间距。
-            val localBright = ambientBright
+            // 按弹窗自身最终落点矩形采样局部亮度决定深/浅色控件，紧凑 30dp 标题、无收起脚、4dp 间距。
+            val localBright = localPopupBright
             CompositionLocalProvider(
                 LocalHudPopupAdaptive provides true,
                 LocalHudBright provides localBright
@@ -883,15 +898,13 @@ fun WotaPillPopup(
             tier = WotaGlass.regular,
             corner = WotaShape.sheet,
             cornerOverride = if (translucent) 18.dp else null,
-            tint = if (translucent) Color(0xFF0A0D14) else if (ambientBright) Color(0xFF0E1117) else Color(0xFF13161C),
+            tint = if (translucent) {
+                if (localPopupBright) Color(0xFF070A0F) else Color(0xFF0A0D14)
+            } else if (localPopupBright) Color(0xFF0E1117) else Color(0xFF13161C),
             alphaOverride = if (translucent) {
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-                    if (ambientBright) 0.50f else 0.38f
-                } else {
-                    if (ambientBright) 0.44f else 0.32f
-                }
+                HudAdaptive.popupGlassAlpha(localPopupBright, Build.VERSION.SDK_INT < Build.VERSION_CODES.S)
             } else null,
-            borderAlphaOverride = if (translucent) 0.26f else null,
+            borderAlphaOverride = if (translucent) HudAdaptive.popupBorderAlpha(localPopupBright) else null,
         ) {
             if (!translucent) {
                 // 非取景器页（设置页暗底文字密集处）：近纯实色光学黑底，彻底根除背后文字穿透残影。
@@ -903,9 +916,9 @@ fun WotaPillPopup(
                                 alpha = if (adjacentSettings) {
                                     0.98f
                                 } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-                                    if (ambientBright) 0.84f else 0.78f
+                                    if (localPopupBright) 0.84f else 0.78f
                                 } else {
-                                    if (ambientBright) 0.72f else 0.68f
+                                    if (localPopupBright) 0.72f else 0.68f
                                 }
                             )
                         )

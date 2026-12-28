@@ -274,10 +274,14 @@ import com.wotagei.cam.ui.design.WotaNoticeData
 import com.wotagei.cam.ui.design.WotaNoticeStack
 import com.wotagei.cam.ui.design.WotaFullState
 import com.wotagei.cam.ui.design.NoticeTone
-import com.wotagei.cam.ui.design.hudBrightForWindowRect
 import com.wotagei.cam.ui.design.HudAdaptive
+import com.wotagei.cam.ui.design.HudLumaSource
 import com.wotagei.cam.ui.design.LocalHudPopupAdaptive
 import com.wotagei.cam.ui.design.LocalHudBright
+import com.wotagei.cam.ui.design.LocalHudLumaSource
+import com.wotagei.cam.ui.design.LocalHudPreviewRect
+import com.wotagei.cam.ui.design.rememberLocalHudBright
+import com.wotagei.cam.ui.design.trackHudBounds
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.wotagei.cam.ui.design.WotaSpace
@@ -1118,23 +1122,24 @@ fun CameraScreen(
         glEngine?.setHistogramEnabled(sheet == Sheet.CURVE && advancedOn && renderMode == RenderMode.GPU)
     }
 
-    // 录制 HUD 明暗自适应（2026-12-22）：GPU 7x64 采样 2Hz 平均亮度 → 阈值滞回。
-    // 亮场景(true)=深色控件底；暗场景(false, 默认)=白透底。DIRECT 无 GL 采样时保持默认。
+    // 录制 HUD 逐控件局部明暗自适应（2026-12-28）：
+    // 复用 GL 64×64 采样生成 16×16 局部亮度网格，经稳定 HudLumaSource + staticCompositionLocalOf
+    // 下发；各控件按自身窗口矩形与 previewContentRect 独立加权采样并独立滞回，避免全屏大面积重组。
+    // DIRECT 无 GL 采样时自动置 null，所有控件安全回退默认暗背景（浅色模式）。
     LaunchedEffect(glEngine, renderMode) {
         glEngine?.setSceneLumaEnabled(renderMode == RenderMode.GPU)
     }
-    var sceneLuma by remember { mutableStateOf<Float?>(null) }
-    var hudBright by remember { mutableStateOf(false) }
+    val hudLumaSource = remember { HudLumaSource() }
     LaunchedEffect(glEngine, renderMode) {
-        while (true) {
-            sceneLuma = glEngine?.sceneLuma
-            delay(120)
+        if (renderMode != RenderMode.GPU || glEngine == null) {
+            hudLumaSource.grid = null
+            return@LaunchedEffect
         }
-    }
-    LaunchedEffect(sceneLuma) {
-        val l = sceneLuma ?: return@LaunchedEffect
-        // 亮/暗阈值（0.44 / 0.38）：250ms 采样 ×2 + 120ms 轮询 ≈ ≤620ms 完成越阈切换（要求 ≤700ms）。
-        hudBright = if (hudBright) l > 0.38f else l > 0.44f
+        while (true) {
+            val next = glEngine.sceneLumaGrid
+            if (hudLumaSource.grid !== next) hudLumaSource.grid = next
+            delay(150)
+        }
     }
 
     // 上屏降档回落（24 §〇.1-4「自动变化必须可见」）：引擎说这一档不可用 ⇒ 档位改回原片 + 提示一次。
@@ -2166,6 +2171,24 @@ fun CameraScreen(
         // transformOrigin 取**左缘中点**：缩放后 x' = origin.x + (x − origin.x)·s = x·s（origin.x = 0）
         // ⇒ 内容自然收进左半屏，无需额外 translationX；y 以中线为原点 ⇒ 纵向保持居中。
         // 参数/参考线"保持"不需要任何搬运代码，它来自"没重排"这个结构事实。
+        var previewStageBounds by remember { mutableStateOf(Rect.Zero) }
+        val previewContentRect = remember(previewStageBounds, size.width, size.height) {
+            val b = previewStageBounds
+            if (b.width <= 0f || b.height <= 0f || size.width <= 0 || size.height <= 0) {
+                null
+            } else {
+                val ar = size.width.toFloat() / size.height.toFloat()
+                val bw = b.width
+                val bh = b.height
+                if (bw / bh > ar) {
+                    val w = bh * ar
+                    Rect(b.left + (bw - w) / 2f, b.top, b.left + (bw + w) / 2f, b.bottom)
+                } else {
+                    val h = bw / ar
+                    Rect(b.left, b.top + (bh - h) / 2f, b.right, b.top + (bh + h) / 2f)
+                }
+            }
+        }
         Box(
             Modifier
                 .matchParentSize()
@@ -2176,24 +2199,6 @@ fun CameraScreen(
                     scaleY = s
                 }
         ) {
-            var previewStageBounds by remember { mutableStateOf(Rect.Zero) }
-            val previewContentRect = remember(previewStageBounds, size.width, size.height) {
-                val b = previewStageBounds
-                if (b.width <= 0f || b.height <= 0f || size.width <= 0 || size.height <= 0) {
-                    null
-                } else {
-                    val ar = size.width.toFloat() / size.height.toFloat()
-                    val bw = b.width
-                    val bh = b.height
-                    if (bw / bh > ar) {
-                        val w = bh * ar
-                        Rect(b.left + (bw - w) / 2f, b.top, b.left + (bw + w) / 2f, b.bottom)
-                    } else {
-                        val h = bw / ar
-                        Rect(b.left, b.top + (bh - h) / 2f, b.right, b.top + (bh + h) / 2f)
-                    }
-                }
-            }
             previewStage(
                 Modifier.fillMaxSize().onGloballyPositioned { previewStageBounds = it.boundsInWindow() }
             )
@@ -2204,8 +2209,8 @@ fun CameraScreen(
             CompositionLocalProvider(
                 LocalPreviewCoords provides previewCoords,
                 LocalPreviewOverlaysOn provides (refLines != 0 || markerCount > 0),
-                com.wotagei.cam.ui.design.LocalHudBright provides hudBright,
-                com.wotagei.cam.ui.design.LocalHudPreviewRect provides previewContentRect
+                LocalHudLumaSource provides hudLumaSource,
+                LocalHudPreviewRect provides previewContentRect
             ) {
                 Box(
                     Modifier
@@ -2357,14 +2362,17 @@ fun CameraScreen(
                             fallback = 256.dp
                         )
                     }
-                    val stancePopupBright = hudBrightForWindowRect(stanceAnchorRect, previewContentRect, hudBright)
                     if (stanceControlsOpen) {
+                        // 按 AI 站位弹窗自身最终落点矩形独立采样背景亮度（非按钮锚点）
+                        var stancePopupRect by remember { mutableStateOf<Rect?>(null) }
+                        val stancePopupBright = rememberLocalHudBright(stancePopupRect)
                         Popup(
                             popupPositionProvider = MarkerPopupPosition(
                                 anchor = stanceAnchorRect,
                                 rightKeepOutPx = rightDockSlotRect?.left?.roundToInt(),
                                 gapPx = with(hudDensity) { WotaSpace.xs.roundToPx() },
-                                marginPx = with(hudDensity) { HudEdgePad.roundToPx() }
+                                marginPx = with(hudDensity) { HudEdgePad.roundToPx() },
+                                onPlaced = { r -> if (stancePopupRect != r) stancePopupRect = r }
                             ),
                             onDismissRequest = {
                                 if (SystemClock.uptimeMillis() - stanceOpenedAtMs >= 260L) {
@@ -2374,6 +2382,8 @@ fun CameraScreen(
                             properties = PopupProperties(focusable = true)
                         ) {
                             CompositionLocalProvider(
+                                LocalHudLumaSource provides hudLumaSource,
+                                LocalHudPreviewRect provides previewContentRect,
                                 LocalHudBright provides stancePopupBright,
                                 LocalHudPopupAdaptive provides true
                             ) {
@@ -2389,14 +2399,17 @@ fun CameraScreen(
                         params.markerColor.value = c
                         persist.flush()
                     }
-                    val markerControlsPopupBright = hudBrightForWindowRect(markerAnchorRect, previewContentRect, hudBright)
                     if (markerControlsOpen) {
+                        // 按站位线控件浮层自身最终落点矩形独立采样背景亮度（非按钮锚点）
+                        var markerControlsPopupRect by remember { mutableStateOf<Rect?>(null) }
+                        val markerBright = rememberLocalHudBright(markerControlsPopupRect)
                         Popup(
                             popupPositionProvider = MarkerPopupPosition(
                                 anchor = markerAnchorRect,
                                 rightKeepOutPx = markerRightKeepOutPx,
                                 gapPx = with(hudDensity) { WotaSpace.xs.roundToPx() },
-                                marginPx = with(hudDensity) { HudEdgePad.roundToPx() }
+                                marginPx = with(hudDensity) { HudEdgePad.roundToPx() },
+                                onPlaced = { r -> if (markerControlsPopupRect != r) markerControlsPopupRect = r }
                             ),
                             onDismissRequest = {
                                 if (SystemClock.uptimeMillis() - markerOpenedAtMs >= 260L) {
@@ -2410,7 +2423,6 @@ fun CameraScreen(
                                 Log.i(TAG_UI, "marker 控件层 compose")
                                 onDispose { Log.i(TAG_UI, "marker 控件层 dispose") }
                             }
-                            val markerBright = markerControlsPopupBright
                             val markerMtn = LocalMotion.current
                             val markerAppear = remember { Animatable(0f) }
                             LaunchedEffect(Unit) { markerAppear.animateTo(1f, markerMtn.float) }
@@ -2421,6 +2433,8 @@ fun CameraScreen(
                                 else { markerCountPop.snapTo(1.18f); markerCountPop.animateTo(1f, markerMtn.float) }
                             }
                             CompositionLocalProvider(
+                                LocalHudLumaSource provides hudLumaSource,
+                                LocalHudPreviewRect provides previewContentRect,
                                 LocalHudBright provides markerBright,
                                 LocalHudPopupAdaptive provides true
                             ) {
@@ -2435,13 +2449,12 @@ fun CameraScreen(
                                     tier = WotaGlass.regular,
                                     corner = WotaShape.sheet,
                                     cornerOverride = 18.dp,
-                                    tint = Color(0xFF0A0D14),
-                                    alphaOverride = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-                                        if (markerBright) 0.62f else 0.50f
-                                    } else {
-                                        if (markerBright) 0.56f else 0.44f
-                                    },
-                                    borderAlphaOverride = 0.26f
+                                    tint = if (markerBright) Color(0xFF070A0F) else Color(0xFF0A0D14),
+                                    alphaOverride = HudAdaptive.popupGlassAlpha(
+                                        markerBright,
+                                        Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+                                    ),
+                                    borderAlphaOverride = HudAdaptive.popupBorderAlpha(markerBright)
                                 ) {
                                     Column(
                                         modifier = Modifier
@@ -2692,14 +2705,17 @@ fun CameraScreen(
                             }
                         }
                     }
-                    val markerColorPopupBright = hudBrightForWindowRect(markerAnchorRect, previewContentRect, hudBright)
                     if (markerColorPop) {
+                        // 按站位线选色窗自身最终落点矩形独立采样背景亮度（非按钮锚点）
+                        var markerColorPopupRect by remember { mutableStateOf<Rect?>(null) }
+                        val markerColorBright = rememberLocalHudBright(markerColorPopupRect)
                         Popup(
                             popupPositionProvider = MarkerPopupPosition(
                                 anchor = markerAnchorRect,
                                 rightKeepOutPx = markerRightKeepOutPx,
                                 gapPx = with(hudDensity) { WotaSpace.xs.roundToPx() },
-                                marginPx = with(hudDensity) { HudEdgePad.roundToPx() }
+                                marginPx = with(hudDensity) { HudEdgePad.roundToPx() },
+                                onPlaced = { r -> if (markerColorPopupRect != r) markerColorPopupRect = r }
                             ),
                             onDismissRequest = {
                                 if (SystemClock.uptimeMillis() - markerColorOpenedAtMs >= 260L) {
@@ -2708,19 +2724,23 @@ fun CameraScreen(
                             },
                             properties = PopupProperties(focusable = true)
                         ) {
-                            val markerColorBright = markerColorPopupBright
+                            CompositionLocalProvider(
+                                LocalHudLumaSource provides hudLumaSource,
+                                LocalHudPreviewRect provides previewContentRect,
+                                LocalHudBright provides markerColorBright,
+                                LocalHudPopupAdaptive provides true
+                            ) {
                             com.wotagei.cam.ui.design.GlassSurface(
                                 modifier = Modifier.widthIn(max = markerPopupMaxWidth),
                                 tier = WotaGlass.regular,
                                 corner = WotaShape.sheet,
                                 cornerOverride = 18.dp,
-                                tint = Color(0xFF0A0D14),
-                                alphaOverride = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-                                    if (markerColorBright) 0.62f else 0.50f
-                                } else {
-                                    if (markerColorBright) 0.56f else 0.44f
-                                },
-                                borderAlphaOverride = 0.26f
+                                tint = if (markerColorBright) Color(0xFF070A0F) else Color(0xFF0A0D14),
+                                alphaOverride = HudAdaptive.popupGlassAlpha(
+                                    markerColorBright,
+                                    Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+                                ),
+                                borderAlphaOverride = HudAdaptive.popupBorderAlpha(markerColorBright)
                             ) {
                                 FlowRow(
                                     Modifier
@@ -2818,6 +2838,7 @@ fun CameraScreen(
                                         }
                                     }
                                 }
+                            }
                             }
                         }
                     }
@@ -3175,10 +3196,15 @@ fun CameraScreen(
                 IntRect(a.left, bottom, a.right, bottom)
             }
             if (sizeAnchor != null && sizeAnchor.width > 0 && !popupHidden) {
-                DisplayScaleReadout(displayScale, sizeAnchor)
-                // 等号档实测读数行（方案 31）：与上面那行同锚点，钉在「预览：<档位>」正下方一行；
-                // 手动曝光且实际下发值在场才显示（组件内部判定）
-                ExposureTelemetryReadout(params, sizeAnchor)
+                CompositionLocalProvider(
+                    LocalHudLumaSource provides hudLumaSource,
+                    LocalHudPreviewRect provides previewContentRect
+                ) {
+                    DisplayScaleReadout(displayScale, sizeAnchor)
+                    // 等号档实测读数行（方案 31）：与上面那行同锚点，钉在「预览：<档位>」正下方一行；
+                    // 手动曝光且实际下发值在场才显示（组件内部判定）
+                    ExposureTelemetryReadout(params, sizeAnchor)
+                }
             }
         }
 
@@ -3218,10 +3244,11 @@ fun CameraScreen(
             // 贴右换算要**窗口像素宽**：与锚点同一坐标系（pillAnchorReport 是 boundsInWindow）。
             // 弹窗挂在压图层之外（见上），这里自取 rootView，别拿布局层的什么宽度来折算
             val windowWidthPx = LocalView.current.rootView.width
-            // PillHost 挂在主 Provider 之外：显式提供当前场景明暗，供 19 个录制页无背景弹窗
-            // 按背景即时选择深/浅控件（Popup 子组合另行再 Provide 一次）。
+            // PillHost 挂在主 Provider 之外：显式透传稳定局部亮度网格源与预览内容矩形，
+            // 供 19 个录制页就近弹窗按弹窗自身最终落点矩形独立采样深/浅背景。
             CompositionLocalProvider(
-                LocalHudBright provides hudBright
+                LocalHudLumaSource provides hudLumaSource,
+                LocalHudPreviewRect provides previewContentRect
             ) {
             PillHost(
                 key = popped,
@@ -5515,7 +5542,8 @@ private class MarkerPopupPosition(
     private val anchor: Rect?,
     private val rightKeepOutPx: Int?,
     private val gapPx: Int,
-    private val marginPx: Int
+    private val marginPx: Int,
+    private val onPlaced: ((Rect) -> Unit)? = null
 ) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
@@ -5535,6 +5563,16 @@ private class MarkerPopupPosition(
             gapPx = gapPx,
             marginPx = marginPx
         )
+        if (popupContentSize.width > 0 && popupContentSize.height > 0) {
+            onPlaced?.invoke(
+                Rect(
+                    left = x.toFloat(),
+                    top = y.toFloat(),
+                    right = (x + popupContentSize.width).toFloat(),
+                    bottom = (y + popupContentSize.height).toFloat()
+                )
+            )
+        }
         return IntOffset(x, y)
     }
 }
@@ -5580,7 +5618,7 @@ private fun MarkerClusterButton(
         Icon(
             image,
             contentDescription = description,
-            tint = HudAdaptive.bareText(bright, Color.White),
+            tint = Color.White.copy(alpha = 0.92f),
             modifier = Modifier.size(14.dp)
         )
     }
@@ -5591,6 +5629,7 @@ private fun MarkerClusterButton(
  *
  * - **位置**：SIZE 胶囊布局期回报的窗口矩形正下方（同一坐标系），不改 HUD 布局、不占格；
  * - **样式**：无背景、半透明灰字、红描边（两层 Text：底层红描边、顶层半透明灰填充）；
+ *   亮背景独立切深色墨字 + 浅微光描边，暗背景保持浅灰字 + 红描边；
  * - **仅 GPU**：调用方用 `renderMode == GPU` 门控；DIRECT 没有独立预览分辨率参数，不显示。
  */
 @Composable
@@ -5601,18 +5640,26 @@ private fun DisplayScaleReadout(scale: DisplayScale, anchor: IntRect) {
     val clamped = androidx.compose.ui.unit.Density(density.density, density.fontScale.coerceAtMost(1.0f))
     val gap = with(density) { 2.dp.roundToPx() }
     val outline = with(density) { 0.65.dp.toPx() }
+    var hudBounds by remember { mutableStateOf<Rect?>(null) }
+    val bright = rememberLocalHudBright(hudBounds)
     val style = WotaType.label.copy(fontSize = 9.sp, lineHeight = 12.sp)
+    val strokeColor = if (bright) Color.White.copy(alpha = 0.72f) else WotaColor.rec.copy(alpha = 0.55f)
+    val fillColor = if (bright) Color(0xFF0B0D10) else WotaColor.textLo.copy(alpha = 0.75f)
     CompositionLocalProvider(LocalDensity provides clamped) {
-        Box(Modifier.offset { IntOffset(anchor.left + with(density) { 6.dp.roundToPx() }, anchor.bottom + gap) }) {
+        Box(
+            Modifier
+                .offset { IntOffset(anchor.left + with(density) { 6.dp.roundToPx() }, anchor.bottom + gap) }
+                .trackHudBounds({ hudBounds }) { hudBounds = it }
+        ) {
             Text(
                 text = text,
-                color = WotaColor.rec.copy(alpha = 0.55f),
+                color = strokeColor,
                 style = style.copy(drawStyle = Stroke(width = outline)),
                 maxLines = 1
             )
             Text(
                 text = text,
-                color = WotaColor.textLo.copy(alpha = 0.75f),
+                color = fillColor,
                 style = style,
                 maxLines = 1
             )
@@ -5670,18 +5717,26 @@ private fun ExposureTelemetryReadout(params: WotaParams, anchor: IntRect) {
     val gap = with(density) { 4.dp.roundToPx() }
     // DisplayScaleReadout 的正文行高（12sp）：这一行钉在它下面一行，避免两行文字叠在一起
     val line = with(density) { 12.sp.toPx().roundToInt() }
-    val outline = with(density) { 1.2.dp.toPx() }
+    val outline = with(density) { 0.75.dp.toPx() }
+    var hudBounds by remember { mutableStateOf<Rect?>(null) }
+    val bright = rememberLocalHudBright(hudBounds)
     val style = WotaType.label.copy(fontSize = 9.sp, lineHeight = 12.sp)
-    Box(Modifier.offset { IntOffset(anchor.left, anchor.bottom + gap + line) }) {
+    val strokeColor = if (bright) Color.White.copy(alpha = 0.78f) else WotaColor.rec.copy(alpha = 0.55f)
+    val fillColor = if (bright) Color(0xFF0B0D10) else WotaColor.textLo.copy(alpha = 0.75f)
+    Box(
+        Modifier
+            .offset { IntOffset(anchor.left, anchor.bottom + gap + line) }
+            .trackHudBounds({ hudBounds }) { hudBounds = it }
+    ) {
         Text(
             text = text,
-            color = WotaColor.rec.copy(alpha = 0.55f),
+            color = strokeColor,
             style = style.copy(drawStyle = Stroke(width = outline)),
             maxLines = 1
         )
         Text(
             text = text,
-            color = WotaColor.textLo.copy(alpha = 0.75f),
+            color = fillColor,
             style = style,
             maxLines = 1
         )

@@ -145,8 +145,8 @@ import com.wotagei.cam.ui.anim.wotaPillHost
 import com.wotagei.cam.ui.design.HudDockSlotSpec
 import com.wotagei.cam.ui.design.HudFrostCard
 import com.wotagei.cam.ui.design.HudAdaptive
-import com.wotagei.cam.ui.design.LocalHudBright
-import com.wotagei.cam.ui.design.LocalHudPreviewRect
+import com.wotagei.cam.ui.design.rememberLocalHudBright
+import com.wotagei.cam.ui.design.trackHudBounds
 import androidx.compose.ui.geometry.Rect
 import com.wotagei.cam.ui.design.WotaGlass
 import com.wotagei.cam.ui.design.wotaGlass
@@ -1060,49 +1060,93 @@ private fun TopSegment(
     subLabel: String? = null,
     primary: Boolean = false
 ) {
-    val bright = LocalHudBright.current
-    val textShadow = HudAdaptive.bareTextShadow(bright)
+    // 主段与次段（以及含 " · " 的容量两段）各自按自身真实窗口矩形独立采样：
+    // 彻底解决左上信息横跨左侧纯黑边与 16:9 亮画面时，左半黑边拉低均值导致右半画内文字吃字的问题。
+    var mainBounds by remember { mutableStateOf<Rect?>(null) }
+    var subBounds by remember { mutableStateOf<Rect?>(null) }
+    val mainBright = rememberLocalHudBright(mainBounds)
+    val subBright = rememberLocalHudBright(subBounds)
+
+    val mainShadow = HudAdaptive.bareTextShadow(mainBright)
+    val subShadow = HudAdaptive.bareTextShadow(subBright)
     val mainStyle = if (primary) {
-        hudScaledTextStyle(13.5f, 17f, FontWeight.SemiBold).copy(shadow = textShadow)
+        hudScaledTextStyle(13.5f, 17f, FontWeight.SemiBold).copy(shadow = mainShadow)
     } else {
-        hudScaledTextStyle(9.5f, 13f, FontWeight.Normal).copy(letterSpacing = 0.2.sp, shadow = textShadow)
+        hudScaledTextStyle(9.5f, 13f, FontWeight.Normal).copy(letterSpacing = 0.2.sp, shadow = mainShadow)
     }
-    val subStyle = hudScaledTextStyle(10f, 14f, FontWeight.Medium).copy(letterSpacing = 0.2.sp, shadow = textShadow)
-    // 亮场景裸读数转深色（值若为 rec/warn 等语义色保留；暗场景原白/灰不变）
-    val mainColor = if (bright && (tint == WotaColor.textHi || tint == HudP1Colors.textMid)) {
+    val subStyle = hudScaledTextStyle(10f, 14f, FontWeight.Medium).copy(letterSpacing = 0.2.sp, shadow = subShadow)
+
+    val splitParts = if (!primary && subLabel.isNullOrEmpty() && label.contains(" · ")) {
+        label.split(" · ", limit = 2)
+    } else null
+
+    val mainColor = if (mainBright && (tint == WotaColor.textHi || tint == HudP1Colors.textMid)) {
         HudAdaptive.bareText(true, tint)
     } else tint
+    val tailColor = if (subBright && (tint == WotaColor.textHi || tint == HudP1Colors.textMid)) {
+        HudAdaptive.bareText(true, tint)
+    } else tint
+    val tailStyle = hudScaledTextStyle(9.5f, 13f, FontWeight.Normal).copy(letterSpacing = 0.2.sp, shadow = subShadow)
+
     FlowRow(
         modifier = modifier
             .clip(RoundedCornerShape(percent = 50))
             .clickable(onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 1.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (splitParts != null) 4.dp else 6.dp),
         verticalArrangement = Arrangement.Center
     ) {
-        Text(
-            text = label,
-            style = mainStyle,
-            color = mainColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (!subLabel.isNullOrEmpty()) {
-            Box(
-                Modifier
-                    .align(Alignment.CenterVertically)
-                    .width(1.dp)
-                    .height(10.dp)
-                    .background(HudAdaptive.bareSubText(bright, Color.White.copy(alpha = 0.24f)))
-            )
+        if (splitParts != null) {
             Text(
-                text = subLabel,
-                style = subStyle,
-                color = HudAdaptive.bareSubText(bright, Color(0xFF9CA3B2)),
+                text = splitParts[0],
+                style = mainStyle,
+                color = mainColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.CenterVertically)
+                modifier = Modifier.trackHudBounds({ mainBounds }) { mainBounds = it }
             )
+            Text(
+                text = "·",
+                style = tailStyle,
+                color = HudAdaptive.bareSubText(subBright, Color(0xFF9CA3B2)),
+                maxLines = 1
+            )
+            Text(
+                text = splitParts[1],
+                style = tailStyle,
+                color = tailColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.trackHudBounds({ subBounds }) { subBounds = it }
+            )
+        } else {
+            Text(
+                text = label,
+                style = mainStyle,
+                color = mainColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.trackHudBounds({ mainBounds }) { mainBounds = it }
+            )
+            if (!subLabel.isNullOrEmpty()) {
+                Box(
+                    Modifier
+                        .align(Alignment.CenterVertically)
+                        .width(1.dp)
+                        .height(10.dp)
+                        .background(HudAdaptive.bareSubText(subBright, Color.White.copy(alpha = 0.24f)))
+                )
+                Text(
+                    text = subLabel,
+                    style = subStyle,
+                    color = HudAdaptive.bareSubText(subBright, Color(0xFF9CA3B2)),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .align(Alignment.CenterVertically)
+                        .trackHudBounds({ subBounds }) { subBounds = it }
+                )
+            }
         }
     }
 }
@@ -1470,8 +1514,13 @@ fun HudTopZone(order: List<HudEntry>, ctx: HudCtx, modifier: Modifier = Modifier
             exit = fadeOut(motion.float) + scaleOut(motion.float, targetScale = 0.86f)
         ) {
             if (ctx.recording) {
-                val recStyle = hudScaledTextStyle(12f, 16f, FontWeight.Medium)
+                var recBounds by remember { mutableStateOf<Rect?>(null) }
+                val recBright = rememberLocalHudBright(recBounds)
+                val recShadow = HudAdaptive.bareTextShadow(recBright)
+                val recStyle = hudScaledTextStyle(12f, 16f, FontWeight.Medium).copy(shadow = recShadow)
+                val recInk = HudAdaptive.bareText(recBright, WotaColor.textHi)
                 Row(
+                    modifier = Modifier.trackHudBounds({ recBounds }) { recBounds = it },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -1484,14 +1533,14 @@ fun HudTopZone(order: List<HudEntry>, ctx: HudCtx, modifier: Modifier = Modifier
                     Text(
                         text = "REC",
                         style = recStyle,
-                        color = WotaColor.textHi,
+                        color = recInk,
                         maxLines = 1
                     )
                     Spacer(Modifier.width(2.dp))
                     Text(
                         text = ctx.elapsedLabel,
                         style = recStyle,
-                        color = WotaColor.textHi,
+                        color = recInk,
                         maxLines = 1
                     )
                 }
@@ -1713,20 +1762,13 @@ fun HudDockZone(
     val frostCovered = HudFrost.isCovered(frostSlot)
     val overlaysOn = LocalPreviewOverlaysOn.current
     // 左右轨由调用方传入对称共享的 overrideRailSpec，彻底消除“左小右大”的不对称比例失衡。
+    // 不再在整轨级别用单一 zoneBright 一刀切：轨道内每颗控件自行采样自身背景像素并独立滞回。
     val railSpec = overrideRailSpec ?: railSpecFor(bandHeightDp, items.size)
-    // 每个控件按自身背景：控件落在取景内容 FIT 矩形外（黑边）时保持暗场景白透，不随亮画面变深。
-    val globalBright = LocalHudBright.current
-    val previewRect = LocalHudPreviewRect.current
-    var zoneBounds by remember { mutableStateOf(Rect.Zero) }
-    val zoneBright = if (zoneBounds.width > 0f && zoneBounds.height > 0f && previewRect != null) {
-        globalBright && previewRect.contains(zoneBounds.center)
-    } else globalBright
     CompositionLocalProvider(
-        LocalHudBright provides zoneBright,
         LocalHudRailSpec provides railSpec,
         LocalHudFrostParent provides hudFrostInherit
     ) {
-        Box(modifier.onGloballyPositioned { zoneBounds = it.boundsInWindow() }) {
+        Box(modifier) {
             // 竖 Dock 旧底板已按画布 05 取消（轨道圆钮各自实底、不走霜）。这里保留 0 尺寸的霜注册/
             // 让位节点，维持既有 Frost 守卫扫描的锚点文本与“叠加层在画时照常注册 + hudScrim 兜底”口径；
             // 0 尺寸矩形不会在 GL 画出可见底板，也不改滑出/滑回语义。
@@ -1949,16 +1991,22 @@ fun HudReadoutZone(
 @Composable
 internal fun VolumeLeds(db: Float, card: Boolean = true) {
     val lit = (((db.coerceIn(MIN_DB, MAX_DB) - MIN_DB) / (MAX_DB - MIN_DB)) * LED_COUNT).roundToInt()
+    var hudBounds by remember { mutableStateOf<Rect?>(null) }
+    val bright = rememberLocalHudBright(hudBounds)
+    val cardBg = if (bright) HudAdaptive.darkGlassFillColor(true).copy(alpha = 0.86f) else WotaColor.hudScrim
+    val iconTint = if (card) WotaColor.textLo else HudAdaptive.bareSubText(bright, WotaColor.textLo)
+    val idleLedColor = if (!card && bright) Color(0xFF0B0D10).copy(alpha = 0.28f) else WotaColor.outline
     Column(
         Modifier
-            .then(if (card) Modifier.clip(RoundedCornerShape(8.dp)).background(WotaColor.hudScrim) else Modifier)
+            .trackHudBounds({ hudBounds }) { hudBounds = it }
+            .then(if (card) Modifier.clip(RoundedCornerShape(8.dp)).background(cardBg) else Modifier)
             .padding(horizontal = 6.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(
             Icons.Outlined.GraphicEq,
             contentDescription = stringResource(R.string.cam_volume_meter),
-            tint = WotaColor.textLo,
+            tint = iconTint,
             modifier = Modifier.size(13.dp)
         )
         Spacer(Modifier.height(4.dp))
@@ -1966,7 +2014,7 @@ internal fun VolumeLeds(db: Float, card: Boolean = true) {
         for (index in LED_COUNT downTo 1) {
             val on = index <= lit
             val color = when {
-                !on -> WotaColor.outline
+                !on -> idleLedColor
                 index >= LED_COUNT -> WotaColor.rec
                 index == LED_COUNT - 1 -> WotaColor.warn
                 else -> WotaColor.accent
@@ -2265,7 +2313,13 @@ fun HudBottomZone(
     val sideSlotH = 60.dp
     val slotShape = RoundedCornerShape(24.dp)
     val collapsedShellDp = 70.dp
-    val bright = LocalHudBright.current
+    // 底 Dock 底壳、左镜头槽、右相册槽各自按自身真实窗口矩形独立采样背景亮度
+    var shellBounds by remember { mutableStateOf<Rect?>(null) }
+    var lensBounds by remember { mutableStateOf<Rect?>(null) }
+    var thumbBounds by remember { mutableStateOf<Rect?>(null) }
+    val shellBright = rememberLocalHudBright(shellBounds)
+    val lensBright = rememberLocalHudBright(lensBounds) || shellBright
+    val thumbBright = rememberLocalHudBright(thumbBounds) || shellBright
     val scene = remember { MergeScene() }
     val motion = LocalMotion.current
     val plan = remember(motion.mode) { mergePlanFor(motion.mode) }
@@ -2288,9 +2342,10 @@ fun HudBottomZone(
     val slotNoFontPad = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)
     val slotMainStyle = hudScaledTextStyle(18f, 20f, FontWeight.SemiBold).copy(platformStyle = slotNoFontPad)
     val slotSubStyle = hudScaledTextStyle(14.5f, 16.5f, FontWeight.Medium).copy(platformStyle = slotNoFontPad)
-    val shellFillColor = HudAdaptive.darkGlassFillColor(bright, Color(0xFF13161C))
-    val shellFillAlpha = HudAdaptive.darkGlassFillAlpha(bright, 0.72f)
-    val shellBorderAlpha = HudAdaptive.borderAlpha(bright, 0.24f)
+    val shellFillColor = HudAdaptive.darkGlassFillColor(shellBright, Color(0xFF13161C))
+    val shellFillAlpha = HudAdaptive.darkGlassFillAlpha(shellBright, 0.72f)
+    val shellBorderColor = HudAdaptive.borderColor(shellBright)
+    val shellBorderAlpha = HudAdaptive.borderAlpha(shellBright, 0.24f)
     val collapsedShellPx = with(density) { collapsedShellDp.toPx() }
     val shellStrokePx = with(density) { 0.85.dp.toPx() }
     val shellStroke = remember(shellStrokePx) { Stroke(width = shellStrokePx) }
@@ -2298,6 +2353,7 @@ fun HudBottomZone(
     Box(
         modifier
             .size(dockWidth, dockHeight)
+            .trackHudBounds({ shellBounds }) { shellBounds = it }
             // #73 拖拽排除录制键：scene 记下端点和录制键实测矩形（dragOwnedByRecordKey 的唯一输入）
             .mergeAnchor(scene, MergeScene.CANVAS)
             // 液态收拢底壳：绘制期随 progress() 从完整胶囊平滑收缩成紧包录制键的正圆光学黑玻璃，
@@ -2321,7 +2377,7 @@ fun HudBottomZone(
                     val half = shellStrokePx * 0.5f
                     val sr = (r - half).coerceAtLeast(0f)
                     drawRoundRect(
-                        color = Color.White.copy(alpha = shellBorderAlpha * borderFade),
+                        color = shellBorderColor.copy(alpha = shellBorderAlpha * borderFade),
                         topLeft = Offset(left + half, top + half),
                         size = Size((w - shellStrokePx).coerceAtLeast(0f), (h - shellStrokePx).coerceAtLeast(0f)),
                         cornerRadius = CornerRadius(sr, sr),
@@ -2373,6 +2429,7 @@ fun HudBottomZone(
             Box(
                 Modifier
                     .size(sideSlotW, sideSlotH)
+                    .trackHudBounds({ lensBounds }) { lensBounds = it }
                     .then(if (showLens) ctx.anchorOf(lensEntry) else Modifier)
                     // LiquidMerge：吸收期随进度平移（外层只管位移），内层管 alpha/缩放与命中
                     .then(if (showLens) Modifier.mergeAnchor(scene, MergeScene.LENS) else Modifier)
@@ -2393,10 +2450,10 @@ fun HudBottomZone(
                     .wotaGlass(
                         tier = WotaGlass.thin,
                         shape = slotShape,
-                        tint = HudAdaptive.fillColor(bright),
-                        tintAlpha = HudAdaptive.fillAlpha(bright, darkSceneWhiteAlpha = HudDockSlotSpec.FILL_ALPHA),
-                        borderColor = Color.White,
-                        borderAlpha = HudAdaptive.borderAlpha(bright, HudDockSlotSpec.BORDER_ALPHA)
+                        tint = HudAdaptive.fillColor(lensBright),
+                        tintAlpha = HudAdaptive.fillAlpha(lensBright, darkSceneWhiteAlpha = HudDockSlotSpec.FILL_ALPHA),
+                        borderColor = HudAdaptive.borderColor(lensBright),
+                        borderAlpha = HudAdaptive.borderAlpha(lensBright, HudDockSlotSpec.BORDER_ALPHA)
                     )
                     .then(
                         if (showLens && clicksAccepted) {
@@ -2466,6 +2523,7 @@ fun HudBottomZone(
             Box(
                 Modifier
                     .size(sideSlotW, sideSlotH)
+                    .trackHudBounds({ thumbBounds }) { thumbBounds = it }
                     // LiquidMerge：与左槽对称，外层位移、内层 alpha/缩放
                     .mergeAnchor(scene, MergeScene.THUMB)
                     .graphicsLayer {
@@ -2481,10 +2539,10 @@ fun HudBottomZone(
                     .wotaGlass(
                         tier = WotaGlass.thin,
                         shape = slotShape,
-                        tint = HudAdaptive.fillColor(bright),
-                        tintAlpha = HudAdaptive.fillAlpha(bright, darkSceneWhiteAlpha = HudDockSlotSpec.FILL_ALPHA),
-                        borderColor = Color.White,
-                        borderAlpha = HudAdaptive.borderAlpha(bright, HudDockSlotSpec.BORDER_ALPHA)
+                        tint = HudAdaptive.fillColor(thumbBright),
+                        tintAlpha = HudAdaptive.fillAlpha(thumbBright, darkSceneWhiteAlpha = HudDockSlotSpec.FILL_ALPHA),
+                        borderColor = HudAdaptive.borderColor(thumbBright),
+                        borderAlpha = HudAdaptive.borderAlpha(thumbBright, HudDockSlotSpec.BORDER_ALPHA)
                     )
                     .then(
                         if (clicksAccepted) Modifier.clickable(onClick = ctx.onThumbClick) else Modifier

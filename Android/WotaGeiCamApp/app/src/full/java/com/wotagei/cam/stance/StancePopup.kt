@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wotagei.cam.R
 import com.wotagei.cam.ui.design.GlassSurface
+import com.wotagei.cam.ui.design.HudAdaptive
 import com.wotagei.cam.ui.design.LocalHudBright
 import com.wotagei.cam.ui.design.WotaGlass
 import com.wotagei.cam.ui.design.wotaGlass
@@ -102,13 +103,9 @@ fun StancePopupContent(
         tier = WotaGlass.regular,
         corner = WotaShape.sheet,
         cornerOverride = 18.dp,
-        tint = Color(0xFF0A0D14),
-        alphaOverride = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            if (bright) 0.62f else 0.50f
-        } else {
-            if (bright) 0.56f else 0.44f
-        },
-        borderAlphaOverride = 0.26f,
+        tint = if (bright) Color(0xFF070A0F) else Color(0xFF0A0D14),
+        alphaOverride = HudAdaptive.popupGlassAlpha(bright, Build.VERSION.SDK_INT < Build.VERSION_CODES.S),
+        borderAlphaOverride = HudAdaptive.popupBorderAlpha(bright),
     ) {
         Column(
             modifier = Modifier

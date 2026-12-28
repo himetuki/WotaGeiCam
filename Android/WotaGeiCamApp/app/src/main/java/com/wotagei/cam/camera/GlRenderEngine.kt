@@ -726,11 +726,18 @@ private const val SCENE_LUMA_PERIOD_MS = 250L
     @Volatile var sceneLuma: Float? = null
         private set
 
+    /** 16×16 屏幕左上原点局部亮度网格（EMA 平滑，读侧免锁）；null = 未采样/已停 */
+    @Volatile var sceneLumaGrid: com.wotagei.cam.core.LumaGrid? = null
+        private set
+
     /** 开启/关闭低频场景亮度采样（写在调用线程，读在 GL 线程） */
     fun setSceneLumaEnabled(on: Boolean) {
         if (released.get()) return
         wantSceneLuma = on
-        if (!on) sceneLuma = null
+        if (!on) {
+            sceneLuma = null
+            sceneLumaGrid = null
+        }
     }
 
     /**
@@ -775,19 +782,15 @@ private const val SCENE_LUMA_PERIOD_MS = 250L
         GLES20.glReadPixels(0, 0, 64, 64, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, histPixels)
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
         if (wantSceneLuma) {
-            val px = histPixels.array()
-            var sum = 0f
-            var i = 0
-            while (i < px.size) {
-                val r = px[i].toInt() and 0xFF
-                val g = px[i + 1].toInt() and 0xFF
-                val b = px[i + 2].toInt() and 0xFF
-                sum += 0.2126f * r + 0.7152f * g + 0.0722f * b
-                i += 4
-            }
-            val mean = sum / (64f * 64f * 255f)
-            val prev = sceneLuma
-            sceneLuma = if (prev == null) mean else prev * 0.45f + mean * 0.55f
+            // 复用同一次 64×64 glReadPixels 缓冲生成 16×16 左上原点亮度网格（零额外 GPU 回读）
+            val grid = com.wotagei.cam.core.LumaGridMath.fromGlRgbaBottomUp(
+                rgba = histPixels.array(),
+                srcW = 64,
+                srcH = 64,
+                prev = sceneLumaGrid
+            )
+            sceneLumaGrid = grid // 引用替换发布（读侧免锁）
+            sceneLuma = grid.mean()
         }
         if (wantHistogram) {
             val bins = com.wotagei.cam.core.HistogramMath.binRgba(histPixels.array(), 64, 64)
@@ -803,6 +806,7 @@ private const val SCENE_LUMA_PERIOD_MS = 250L
         histTex = 0
         histogramSnapshot = null
         sceneLuma = null
+        sceneLumaGrid = null
     }
 
     /** 双边降噪的亮度差 σ（0..1 归一化亮度域）：越小越保边。夜间暗部噪点取 0.08。
