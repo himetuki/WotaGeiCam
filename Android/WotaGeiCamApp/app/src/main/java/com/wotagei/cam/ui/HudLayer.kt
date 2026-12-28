@@ -1076,7 +1076,7 @@ private fun TopSegment(
         modifier = modifier
             .clip(RoundedCornerShape(percent = 50))
             .clickable(onClick = onClick)
-            .padding(start = 2.dp, end = 6.dp, top = 1.dp, bottom = 1.dp),
+            .padding(horizontal = 6.dp, vertical = 1.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.Center
     ) {
@@ -2284,8 +2284,10 @@ fun HudBottomZone(
     val dragY = rememberUpdatedState(drag?.onDragY)
     val drop = rememberUpdatedState(drag?.onDrop)
     val lensEntry = HudEntry.of(CamPill.LENS)
-    val slotMainStyle = hudScaledTextStyle(13f, 15.5f, FontWeight.SemiBold)
-    val slotSubStyle = hudScaledTextStyle(9.5f, 12f, FontWeight.Medium)
+    @Suppress("DEPRECATION")
+    val slotNoFontPad = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)
+    val slotMainStyle = hudScaledTextStyle(18f, 20f, FontWeight.SemiBold).copy(platformStyle = slotNoFontPad)
+    val slotSubStyle = hudScaledTextStyle(14.5f, 16.5f, FontWeight.Medium).copy(platformStyle = slotNoFontPad)
     val shellFillColor = HudAdaptive.darkGlassFillColor(bright, Color(0xFF13161C))
     val shellFillAlpha = HudAdaptive.darkGlassFillAlpha(bright, 0.72f)
     val shellBorderAlpha = HudAdaptive.borderAlpha(bright, 0.24f)
@@ -2422,7 +2424,7 @@ fun HudBottomZone(
                             Text(
                                 text = ctx.lensSubLabel,
                                 style = slotSubStyle,
-                                color = HudDockSlotSpec.subLabelColor,
+                                color = Color(0xFFE2E8F0),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

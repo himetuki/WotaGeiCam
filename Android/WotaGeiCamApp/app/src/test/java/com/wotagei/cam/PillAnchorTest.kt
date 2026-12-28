@@ -75,4 +75,33 @@ class PillAnchorTest {
             top += 57
         }
     }
+
+    @Test
+    fun `设置页就近定位优先贴下方且右缘对齐当前值_不遮挡控件行也不超屏`() {
+        val row = IntRect(40, 200, 680, 260)
+        val at = PillAnchor.placeAdjacent(row, IntSize(300, 180), area, gap = 6, margin = 12)
+        assertEquals("应贴在控件行下方 gap 处", row.bottom + 6, at.y)
+        assertEquals("右缘应对齐行右缘（紧贴右侧当前值胶囊）", row.right - 300, at.x)
+        assertTrue("绝不挡住控件行", at.y >= row.bottom)
+    }
+
+    @Test
+    fun `设置页靠底行下方放不下时翻转至控件行上方_绝不盖住当前值`() {
+        val bottomRow = IntRect(40, 1460, 680, 1520)
+        val at = PillAnchor.placeAdjacent(bottomRow, IntSize(300, 200), area, gap = 6, margin = 12)
+        assertEquals("应翻转到控件行正上方", bottomRow.top - 6 - 200, at.y)
+        assertTrue("弹窗底缘不得压到控件行顶缘", at.y + 200 <= bottomRow.top)
+        assertTrue("水平不得越界", at.x in 12..(area.width - 12 - 300))
+    }
+
+    @Test
+    fun `设置页横屏矮窗上下放不下时自动侧边展开且永不越界`() {
+        val landscape = IntSize(1600, 720)
+        val leftColRow = IntRect(30, 310, 760, 370)
+        val popSize = IntSize(360, 420)
+        val at = PillAnchor.placeAdjacent(leftColRow, popSize, landscape, gap = 6, margin = 12)
+        assertEquals("左列行上下放不下应贴右侧空区展开", leftColRow.right + 6, at.x)
+        assertTrue("不得超出屏幕边界", at.x in 12..(landscape.width - 12 - popSize.width))
+        assertTrue("垂直不得超出屏幕边界", at.y in 12..(landscape.height - 12 - popSize.height))
+    }
 }

@@ -1,6 +1,7 @@
 package com.wotagei.cam.ui
 
 import com.wotagei.cam.core.CamPill
+import com.wotagei.cam.core.HudItem
 import kotlin.math.ceil
 
 /**
@@ -205,3 +206,153 @@ fun pageDropOf(
  * 碰到过——它只管手改 prefs。值本身一个字不改（改它等于改 Dock 那一侧的同一道闸）。
  */
 fun pageGridRowCap(): Int = GridRowHardCap
+
+/**
+ * 录制页与编辑页共享的真实轨距网格边长（px）：以默认状态下左右轨相邻控件步距（[pitchDp]，
+ * 手机横屏 54dp / 平板大屏 63dp）为标准，使一格精准对应一颗默认轨道控件的真实占距。
+ */
+fun railGridCellPx(pitchDp: Float, density: Float): Int =
+    ceil(pitchDp * density.toDouble()).toInt().coerceAtLeast(1)
+
+/**
+ * 真实轨距全屏网格的占格表（以默认左右控件步距为 1 格基准）：
+ * - 所有工具圆钮、俯仰仪、音量表、单个参数读数统一占 1×1 格（54×54dp / 63×63dp）；
+ * - 顶栏宽幅信息段（分辨率/容量）占 4×1 格。
+ */
+fun railPageSpanOf(entry: HudEntry): GridSpan = when (entry.kind) {
+    HudEntryKind.READOUT -> GridSpan(1, 1)
+    HudEntryKind.PILL -> when (entry.pill) {
+        CamPill.SIZE, CamPill.STORAGE -> GridSpan(4, 1)
+        else -> GridSpan(1, 1)
+    }
+}
+
+/**
+ * 真实轨距全屏网格落点吸附：将目标格钳入整屏网格盒 [box]，避让已有控件与可选保留格，
+ * 若被占用则自动就近吸附到最近空网格位，绝不推挤或交换已有控件。
+ */
+fun railPageDropOf(
+    wanted: HudPageCell,
+    pageCells: Map<HudEntry, HudPageCell>,
+    self: HudEntry,
+    box: GridBox,
+    reservedCells: Set<HudPageCell> = emptySet()
+): HudPageCell {
+    val span = railPageSpanOf(self)
+    val clamped = clampCellToBox(wanted.toGridCell(), box, span)
+    val residents: Map<GridCell, Collection<HudEntry>> = buildMap {
+        pageCells.forEach { (e, c) ->
+            if (e != self && !c.isDefault) {
+                val gc = c.toGridCell()
+                val cur = this[gc]
+                put(gc, if (cur == null) listOf(e) else cur + e)
+            }
+        }
+        // 保留禁区（如底栏录制键 / 右上固定按钮）用占位哨兵写入居民表，使寻空位自动绕开
+        reservedCells.forEach { rc ->
+            if (!rc.isDefault) {
+                val gc = rc.toGridCell()
+                if (gc !in this) put(gc, listOf(HudEntry.of(HudItem.BITRATE)))
+            }
+        }
+    }
+    val effectiveSpanOf: (HudEntry) -> GridSpan = { e ->
+        if (e == HudEntry.of(HudItem.BITRATE) && reservedCells.isNotEmpty() && e != self) GridSpan(1, 1)
+        else railPageSpanOf(e)
+    }
+    val drop = cellDropOf(
+        wanted = clamped,
+        residents = residents,
+        self = self,
+        spanOf = effectiveSpanOf,
+        cols = box.cols.coerceAtLeast(span.cols),
+        rows = box.rows.coerceAtLeast(span.rows)
+    )
+    return drop.dropped.toPageCell()
+}
+
+/** 录制页、编辑页与自动布位引擎共享的「取景器常驻可见集」真源：未勾选的控件一律不出现。 */
+fun hudVisibleEntriesFor(
+    pillMask: Int,
+    hudMask: Int,
+    levelEnabled: Boolean,
+    advancedOn: Boolean,
+    isDefaultLayout: Boolean,
+    recording: Boolean = false,
+    audioEnabled: Boolean = false
+): Set<HudEntry> {
+    val hiddenPills = CamPill.hiddenOf(pillMask)
+    val legacyProfile = hiddenPills == CamPill.hiddenOf(CamPill.DEFAULT_MASK)
+    val advancedPills = setOf(CamPill.CURVE, CamPill.GLOW, CamPill.TONE, CamPill.ECHO)
+    return buildSet {
+        CamPill.ALL.filter { it !in hiddenPills }.filter { p ->
+            when (p) {
+                CamPill.LEVEL -> levelEnabled
+                CamPill.VOLUME -> recording && audioEnabled
+                else -> advancedOn || p !in advancedPills
+            }
+        }.forEach { add(HudEntry.of(it)) }
+        if (isDefaultLayout && legacyProfile) {
+            add(HudEntry.of(CamPill.TONE))
+            add(HudEntry.of(CamPill.ECHO))
+        }
+        // 严格遵循设置页「取景器常驻功能 -> 显示项」勾选状态，未勾选的显示项绝不出现
+        HudItem.typesOf(hudMask).forEach { add(HudEntry.of(it)) }
+    }
+}
+
+/**
+ * 新勾选控件的自动部署方案（当用户在「取景器常驻功能」中新勾选一个控件时调用）：
+ * 1. 若用户从未在自由网格中摆放过控件（`pageCells.isEmpty()`），新控件自动按默认真实轨道呈现，
+ *    保持自然对称排布，不强行写入 pageCells；
+ * 2. 若用户已进入自由网格自定义排布（`pageCells.isNotEmpty()`）：
+ *    - 优先复用该控件此前的历史格位（只要合法且不与当前已勾选控件冲突）；
+ *    - 否则按该控件的语义归属区域计算首选锚格（左轨贴左、右轨贴右、俯仰仪右上、读数右下、
+ *      顶栏左上、镜头底栏左），避开右上固定功能键与底栏居中录制键，沿最近空网格位自动落定，
+ *      绝不覆盖或推挤用户已摆放好的控件。
+ */
+fun autoDeployNewHudEntry(
+    table: HudLayoutTable,
+    entry: HudEntry,
+    visibleEntries: Set<HudEntry>,
+    box: GridBox
+): HudLayoutTable {
+    if (table.pageCells.isEmpty() || box.cols <= 0 || box.rows <= 0) return table
+    val span = railPageSpanOf(entry)
+    val activePageCells = table.pageCells.filterKeys { it in visibleEntries && it != entry }
+    // 避让顶部右侧固定按钮带（最后 3 列第 0 行）与底部居中录制键带（底行中段 3 列）
+    val reserved = buildSet {
+        if (box.cols >= 4 && box.rows >= 2) {
+            for (c in (box.cols - 3).coerceAtLeast(0) until box.cols) add(HudPageCell(c, 0))
+            val mid = box.cols / 2
+            for (c in (mid - 1).coerceAtLeast(0)..(mid + 1).coerceAtMost(box.cols - 1)) {
+                add(HudPageCell(c, box.rows - 1))
+            }
+        }
+    }
+    val existing = table.pageCellOf(entry)
+    if (existing != null) {
+        val clamped = clampCellToBox(existing.toGridCell(), box, span).toPageCell()
+        val test = railPageDropOf(clamped, activePageCells, entry, box, reserved)
+        if (test == clamped) return table
+    }
+    val leftRailSet = setOf(
+        CamPill.DENOISE, CamPill.STAB, CamPill.ECHO,
+        CamPill.TONE, CamPill.GLOW, CamPill.CURVE
+    )
+    val preferred = when (entry.kind) {
+        HudEntryKind.READOUT -> HudPageCell(
+            col = (box.cols - 3).coerceAtLeast(0),
+            row = (box.rows - 2).coerceAtLeast(0)
+        )
+        HudEntryKind.PILL -> when (entry.pill) {
+            CamPill.SIZE, CamPill.STORAGE -> HudPageCell(0, 0)
+            CamPill.LEVEL -> HudPageCell((box.cols - 1).coerceAtLeast(0), 1.coerceAtMost(box.rows - 1))
+            CamPill.LENS -> HudPageCell((box.cols / 2 - 2).coerceAtLeast(0), (box.rows - 1).coerceAtLeast(0))
+            in leftRailSet -> HudPageCell(0, 1.coerceAtMost(box.rows - 1))
+            else -> HudPageCell((box.cols - 1).coerceAtLeast(0), 1.coerceAtMost(box.rows - 1))
+        }
+    }
+    val landed = railPageDropOf(preferred, activePageCells, entry, box, reserved)
+    return table.withPageCell(entry, landed)
+}

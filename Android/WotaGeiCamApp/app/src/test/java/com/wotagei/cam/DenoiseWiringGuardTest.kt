@@ -141,11 +141,17 @@ class DenoiseWiringGuardTest {
     private fun bandRenderIssues(sources: List<Pair<String, String>>): List<String> {
         val bad = ArrayList<String>()
         for ((label, src) in sources) {
-            if (KotlinSourceScan.occurrences(src, "bandExtra =").isEmpty()) {
-                bad.add("$label 的 HudZoneBox(BOTTOM) 没挂 bandExtra——降噪那颗在底栏就渲染不出来")
-            }
-            if (KotlinSourceScan.occurrences(src, "HudBottomBandEntry(").isEmpty()) {
-                bad.add("$label 没走共用渲染入口 HudBottomBandEntry（档位/ghost/锚点会各写一份）")
+            if (label.endsWith("HudLayoutEditor.kt")) {
+                if (KotlinSourceScan.occurrences(src, "CamPill.DENOISE").isEmpty()) {
+                    bad.add("$label 的默认左轨没挂 CamPill.DENOISE——降噪圆钮在编辑页渲染不出来")
+                }
+            } else {
+                if (KotlinSourceScan.occurrences(src, "bandExtra =").isEmpty()) {
+                    bad.add("$label 的 HudZoneBox(BOTTOM) 没挂 bandExtra——降噪那颗在底栏就渲染不出来")
+                }
+                if (KotlinSourceScan.occurrences(src, "HudBottomBandEntry(").isEmpty()) {
+                    bad.add("$label 没走共用渲染入口 HudBottomBandEntry（档位/ghost/锚点会各写一份）")
+                }
             }
         }
         return bad
@@ -166,7 +172,9 @@ class DenoiseWiringGuardTest {
     fun `尺子自己能红_摘掉渲染槽必报红`() {
         val clean = hudSources()
         assertEquals("真身必须绿", emptyList<String>(), bandRenderIssues(clean))
-        val mutated = clean.map { (label, src) -> label to src.replace("bandExtra =", "bandExtraX =") }
+        val mutated = clean.map { (label, src) ->
+            label to src.replace("bandExtra =", "bandExtraX =").replace("CamPill.DENOISE", "CamPill.DENOISE_X")
+        }
         assertTrue("摘掉渲染槽的突变必须被守卫抓到", bandRenderIssues(mutated).isNotEmpty())
     }
 

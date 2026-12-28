@@ -55,21 +55,17 @@ class EditorEchoBandEntryTest {
     }
 
     @Test
-    fun `编辑页 bandExtra 渲染集合走同一函数`() {
+    fun `编辑页默认状态下降噪与残影位于左轨圆钮不再挂在底栏旧胶囊`() {
         val flat = KotlinSourceScan.flatten(
             KotlinSourceScan.codeOnly(KotlinSourceScan.mainSourceText("ui/HudLayoutEditor.kt"))
         )
         assertTrue(
-            "bandExtra 必须用 editorBottomBandEntries(visibleEntries) 取集合",
-            flat.contains("editorBottomBandEntries(visibleEntries) { draft.sourceZoneOf(it) }")
-        )
-        assertTrue(
-            "集合内逐颗走 HudBottomBandEntry（与录制页同一渲染入口、可拖）",
-            flat.contains("bandEntries.forEach { bandEntry -> HudBottomBandEntry( entry = bandEntry, ctx = ctx, clicksAccepted = true ) }")
+            "编辑页默认布局左轨必须包含降噪与残影（与录制页真实形态一致）",
+            flat.contains("CamPill.DENOISE, CamPill.STAB, CamPill.ECHO")
         )
         assertFalse(
-            "旧的只渲染 DENOISE 形态不许回流",
-            flat.contains("val denoiseEntry = HudEntry.of(CamPill.DENOISE)")
+            "编辑页不再在底 Dock 左侧以旧胶囊形态渲染降噪/残影",
+            flat.contains("HudBottomBandEntry(")
         )
     }
 }

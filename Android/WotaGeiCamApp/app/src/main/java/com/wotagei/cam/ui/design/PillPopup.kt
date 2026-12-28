@@ -60,9 +60,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.wotagei.cam.R
 import com.wotagei.cam.ui.WotaSettings
@@ -112,6 +114,43 @@ object PillAnchor {
         }
         val x = ((anchor.left + anchor.right) / 2 - popup.width / 2).coerceIn(margin, right)
         return IntOffset(x, y.coerceIn(margin, bottom))
+    }
+
+    /**
+     * 设置页就近定位（不能挡住当前控件值、不大幅远离控件、不超出可视画面）：
+     * 1. 水平方向优先将弹窗右缘对齐 [anchor] 右缘（紧贴行右侧数值胶囊），再温和钳入安全可视区；
+     * 2. 垂直方向优先放 [anchor] 正下方（距离 [gap]），下方空间不足则翻转到正上方；
+     * 3. 若横屏等矮窗下上下均放不下，优先尝试贴在 [anchor] 左/右相邻空侧（如设置页双列另一侧），
+     *    若侧边也放不下则挑上下剩余空间更大的一侧紧贴，绝不直接覆盖在 [anchor] 控件值上。
+     */
+    fun placeAdjacent(anchor: IntRect, popup: IntSize, area: IntSize, gap: Int, margin: Int): IntOffset {
+        val m = margin.coerceAtLeast(0)
+        val maxX = max(m, area.width - m - popup.width)
+        val maxY = max(m, area.height - m - popup.height)
+        val belowY = anchor.bottom + gap
+        val aboveY = anchor.top - gap - popup.height
+        val alignedX = (anchor.right - popup.width).coerceIn(m, maxX)
+        if (belowY + popup.height <= area.height - m) {
+            return IntOffset(alignedX, belowY.coerceIn(m, maxY))
+        }
+        if (aboveY >= m) {
+            return IntOffset(alignedX, aboveY.coerceIn(m, maxY))
+        }
+        // 上下都装不下：优先往左右空侧展开（紧邻控件行且完全不压住控件值）
+        val rightSideX = anchor.right + gap
+        val leftSideX = anchor.left - gap - popup.width
+        val sideY = ((anchor.top + anchor.bottom) / 2 - popup.height / 2).coerceIn(m, maxY)
+        if (rightSideX + popup.width <= area.width - m) {
+            return IntOffset(rightSideX.coerceIn(m, maxX), sideY)
+        }
+        if (leftSideX >= m) {
+            return IntOffset(leftSideX.coerceIn(m, maxX), sideY)
+        }
+        // 极端窄矮窗口：挑上下剩余空间较大的一侧贴近，由弹窗自身高度上限+内部滚动兜底不超屏
+        val spaceBelow = area.height - m - belowY
+        val spaceAbove = anchor.top - gap - m
+        val fallbackY = if (spaceBelow >= spaceAbove) belowY else aboveY
+        return IntOffset(alignedX, fallbackY.coerceIn(m, maxY))
     }
 }
 
@@ -643,16 +682,34 @@ fun WotaPillPopup(
     frameless: Boolean = false,
     /** 录制页取景器高透光学玻璃形态：拉高通透度（去掉闷黑遮罩）并采用紧凑精密抬头，不挡取景画面 */
     translucent: Boolean = false,
+    /** 设置页就近定位模式：采用绝对窗口坐标系 [PillAnchor.placeAdjacent]，紧贴右侧当前值且绝不遮挡/不超屏 */
+    adjacentSettings: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val density = LocalDensity.current
     val root = LocalView.current.rootView
-    val gapPx = with(density) { 8.dp.roundToPx() }
-    // 距屏边最小 6dp：HDS「气泡到屏幕边缘最小可以到 6vp」（.tmp/hw_popup-0000001956975269.md 指向型气泡节）
-    val marginPx = with(density) { 6.dp.roundToPx() }
+    val gapPx = with(density) { (if (adjacentSettings) 6.dp else 8.dp).roundToPx() }
+    // 距屏边最小 6dp（设置页留 12dp 避免贴边圆角裁切）
+    val marginPx = with(density) { (if (adjacentSettings) 12.dp else 6.dp).roundToPx() }
     var popupSize by remember { mutableStateOf(IntSize.Zero) }
     val area = IntSize(max(1, root.width), max(1, root.height))
-    val placed = PillAnchor.place(anchor, popupSize, area, gapPx, marginPx)
+    val positionProvider = remember(anchor, gapPx, marginPx, adjacentSettings) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize
+            ): IntOffset {
+                val safeArea = IntSize(max(1, windowSize.width), max(1, windowSize.height))
+                return if (adjacentSettings) {
+                    PillAnchor.placeAdjacent(anchor, popupContentSize, safeArea, gapPx, marginPx)
+                } else {
+                    PillAnchor.place(anchor, popupContentSize, safeArea, gapPx, marginPx)
+                }
+            }
+        }
+    }
     val effectiveMaxWidth = clampPopupWidthDp(
         designWidthDp = maxWidth.value,
         availableWidthPx = area.width,
@@ -683,10 +740,14 @@ fun WotaPillPopup(
         density.density,
         density.fontScale.coerceAtMost(1.05f)
     )
+    val openedAtMs = remember { android.os.SystemClock.uptimeMillis() }
     Popup(
-        alignment = Alignment.TopStart,
-        offset = placed,
-        onDismissRequest = onDismiss,
+        popupPositionProvider = positionProvider,
+        onDismissRequest = {
+            if (android.os.SystemClock.uptimeMillis() - openedAtMs >= 220L) {
+                onDismiss()
+            }
+        },
         properties = PopupProperties(focusable = true, dismissOnClickOutside = true, dismissOnBackPress = true)
     ) {
         CompositionLocalProvider(
@@ -721,7 +782,15 @@ fun WotaPillPopup(
         } else {
             18f + effVerticalPad.value * 2f + headerBand + dividerH + footerBand + gapCount * gapDp
         }
-        val availableContentDp = (areaHeightDp - shellFixedDp).coerceAtLeast(96f)
+        val availableContentDp = if (adjacentSettings && anchor != IntRect.Zero) {
+            val aboveRoom = (anchor.top - marginPx - gapPx) / density.density
+            val belowRoom = (area.height - marginPx - anchor.bottom - gapPx) / density.density
+            val bestVerticalBand = maxOf(aboveRoom, belowRoom)
+            val verticalCap = if (bestVerticalBand >= 150f) bestVerticalBand else areaHeightDp
+            (verticalCap - shellFixedDp).coerceAtLeast(88f)
+        } else {
+            (areaHeightDp - shellFixedDp).coerceAtLeast(96f)
+        }
         val maxRatio = if (compactVertical) 0.60f else MAX_HEIGHT_RATIO
         val maxContentH = minOf(areaHeightDp * maxRatio, availableContentDp).dp
         if (frameless) {
@@ -825,13 +894,15 @@ fun WotaPillPopup(
             borderAlphaOverride = if (translucent) 0.26f else null,
         ) {
             if (!translucent) {
-                // 非取景器页（如设置页暗底文字密集处）：保留深沉烟熏光学隔层，防止穿透下方文字重影。
+                // 非取景器页（设置页暗底文字密集处）：近纯实色光学黑底，彻底根除背后文字穿透残影。
                 Box(
                     Modifier
                         .matchParentSize()
                         .background(
-                            Color(0xFF0E1118).copy(
-                                alpha = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                            Color(0xFF0E121B).copy(
+                                alpha = if (adjacentSettings) {
+                                    0.98f
+                                } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
                                     if (ambientBright) 0.84f else 0.78f
                                 } else {
                                     if (ambientBright) 0.72f else 0.68f

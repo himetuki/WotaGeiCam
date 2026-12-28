@@ -1023,10 +1023,11 @@ private fun BlockDefault(prefs: SharedPreferences) {
                 onDismiss = { deadbandOpen = false },
                 title = stringResource(R.string.set_default_deadband),
                 valueText = "$defaultDeadband",
-                maxWidth = 340.dp,
-                contentPadding = 16.dp,
-                verticalPadding = 12.dp,
-                showDismiss = false
+                maxWidth = 300.dp,
+                contentPadding = 14.dp,
+                verticalPadding = 10.dp,
+                showDismiss = false,
+                adjacentSettings = true
             ) {
                 PillSlider(
                     value = defaultDeadband.toFloat(),
@@ -1289,6 +1290,31 @@ private fun BlockHud(prefs: SharedPreferences, onOpenHudEditor: () -> Unit) {
     var pillMask by remember { mutableIntStateOf(WotaSettings.hudPills(prefs)) }
     // 毛玻璃背板（#84 步骤 2）：默认关，只有这一颗 Switch 会把它打开（没有别的写入方）
     var frostBlur by remember { mutableStateOf(WotaSettings.frostBlurEnabled(prefs)) }
+    val density = LocalDensity.current
+    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+    val deployIfNewlyChecked: (HudEntry, Int, Int) -> Unit = { entry, nextPillMask, nextHudMask ->
+        val curLayout = WotaSettings.hudLayout(prefs)
+        if (curLayout.pageCells.isNotEmpty()) {
+            val tall = minOf(cfg.screenWidthDp, cfg.screenHeightDp) >= 800
+            val pitchDp = if (tall) 63f else 50f
+            val cellPx = railGridCellPx(pitchDp, density.density)
+            // 按横屏录制画幅计算屏幕网格（宽取大边、高取小边）
+            val wPx = with(density) { maxOf(cfg.screenWidthDp, cfg.screenHeightDp).dp.roundToPx() }
+            val hPx = with(density) { minOf(cfg.screenWidthDp, cfg.screenHeightDp).dp.roundToPx() }
+            val box = pageGridBoxOf(wPx, hPx, cellPx)
+            val vis = hudVisibleEntriesFor(
+                pillMask = nextPillMask,
+                hudMask = nextHudMask,
+                levelEnabled = WotaSettings.levelEnabled(prefs),
+                advancedOn = WotaSettings.advanced(prefs),
+                isDefaultLayout = false
+            )
+            val deployed = autoDeployNewHudEntry(curLayout, entry, vis, box)
+            if (deployed != curLayout) {
+                WotaSettings.setHudLayout(prefs, deployed)
+            }
+        }
+    }
 
     SettingGroup(stringResource(R.string.set_group_hud))
     Card {
@@ -1313,6 +1339,7 @@ private fun BlockHud(prefs: SharedPreferences, onOpenHudEditor: () -> Unit) {
                             val next = if (on) hudMask and item.bit.inv() else hudMask or item.bit
                             hudMask = next
                             prefs.edit().putInt(WotaSettings.KEY_HUD_ITEMS, next).apply()
+                            if (!on) deployIfNewlyChecked(HudEntry.of(item), pillMask, next)
                         }
                     )
                 }
@@ -1343,6 +1370,7 @@ private fun BlockHud(prefs: SharedPreferences, onOpenHudEditor: () -> Unit) {
                                 .putInt(WotaSettings.KEY_HUD_PILLS, next)
                                 .putInt(WotaSettings.KEY_HUD_PILLS_SCHEMA, CamPill.MASK_SCHEMA)
                                 .apply()
+                            if (!on) deployIfNewlyChecked(HudEntry.of(item), next, hudMask)
                         }
                     )
                 }

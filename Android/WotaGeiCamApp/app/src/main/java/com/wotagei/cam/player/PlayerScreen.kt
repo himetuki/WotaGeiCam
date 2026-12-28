@@ -13,8 +13,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
@@ -270,15 +272,17 @@ private val TopBarBackGlyphSize: Dp = 18.dp
 
 private val DockPanelWidth: Dp = 52.dp
 private val DockPanelMinHeight: Dp = 280.dp
+private val DockEdgeMargin: Dp = 28.dp
+private val DockHandleGap: Dp = 4.dp
 private val DockItemSize: Dp = 32.dp
 private val DockItemGlyph: Dp = 15.dp
 private val DockItemGap: Dp = 6.dp
 private val DockLabelGap: Dp = 3.dp
-private val DockHandleWidth: Dp = 20.dp
-private val DockHandleHeight: Dp = 46.dp
+private val DockHandleWidth: Dp = 22.dp
+private val DockHandleHeight: Dp = 48.dp
 private val DockHandleHitWidth: Dp = 44.dp
 private val DockHandleGlyph: Dp = 14.dp
-private val DockHandleAlpha: Float = 0.28f
+private val DockHandleAlpha: Float = 0.72f
 
 private val ProgressCardHeight: Dp = 46.dp
 private val TransportGroupWidth: Dp = 152.dp
@@ -873,16 +877,22 @@ fun PlayerScreen(
                 label = "playerBackAlpha"
             )
 
-            // 左纵向 Dock（画布 02/88/89）：紧贴屏幕左缘，不被横屏左侧挖孔 inset 推离边缘形成黑沟；
-            // 点把手折叠行程 = 面板宽，收起时把手严丝合缝贴紧屏幕左缘。
+            // 计算对称水平安全边距：同时覆盖横屏单侧刘海/水滴/挖孔（displayCutout）与系统边缘侧滑返回死区，
+            // 保证左右 Dock 及收起展开把手在任何全面屏/曲面屏上都左右对称、远离边缘且触摸灵敏。
+            val dockInsetsDensity = LocalDensity.current
+            val dockSafeHorizontal = run {
+                val navCutout = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
+                val leftDp = with(dockInsetsDensity) { navCutout.getLeft(dockInsetsDensity, androidx.compose.ui.unit.LayoutDirection.Ltr).toDp() }
+                val rightDp = with(dockInsetsDensity) { navCutout.getRight(dockInsetsDensity, androidx.compose.ui.unit.LayoutDirection.Ltr).toDp() }
+                maxOf(leftDp, rightDp, DockEdgeMargin) + 10.dp
+            }
             AnimatedVisibility(
                 visible = chrome.dock,
                 enter = fadeIn(cm.float),
                 exit = fadeOut(cm.float),
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Start))
-                    .padding(top = dockTopReserve, bottom = dockBottomReserve)
+                    .padding(start = dockSafeHorizontal, top = dockTopReserve, bottom = dockBottomReserve)
             ) {
                 SideDock(
                     side = DockSide.Left,
@@ -950,15 +960,14 @@ fun PlayerScreen(
                 }
             }
 
-            // 右纵向 Dock（画布 02/88/89）：与左 Dock 对称紧贴屏幕右缘，内容超高时纵向滚动。
+            // 右纵向 Dock：与左 Dock 使用完全一致的对称水平安全边距，避让刘海/水滴与边缘手势区。
             AnimatedVisibility(
                 visible = chrome.dock,
                 enter = fadeIn(cm.float),
                 exit = fadeOut(cm.float),
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.End))
-                    .padding(top = dockTopReserve, bottom = dockBottomReserve)
+                    .padding(end = dockSafeHorizontal, top = dockTopReserve, bottom = dockBottomReserve)
             ) {
                 SideDock(
                     side = DockSide.Right,
@@ -1589,40 +1598,38 @@ internal fun SideDock(
     panelContent: @Composable ColumnScope.() -> Unit
 ) {
     val motion = LocalMotion.current
-    val density = LocalDensity.current
     val panelWidth = if (compact) 46.dp else DockPanelWidth
-    val travelPx = with(density) { panelWidth.roundToPx() }
-    val targetX = when {
-        !collapsed -> 0
-        side == DockSide.Left -> -travelPx
-        else -> travelPx
-    }
-    val slide = remember { Animatable(IntOffset(targetX, 0), IntOffset.VectorConverter) }
-    LaunchedEffect(targetX) {
-        if (slide.value.x != targetX) slide.animateTo(IntOffset(targetX, 0), motion.offset)
-    }
     BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxHeight()
-            // 折叠时面板平移到安全区外：必须先裁剪到 Dock 自身宽度，否则面板残片会画进
-            // 右侧/左侧 padding+导航栏内区（800×360dp 实测约 50dp 图标/标签残影）。
-            .clipToBounds()
-            .graphicsLayer { translationX = slide.value.x.toFloat() },
+        modifier = Modifier.fillMaxHeight(),
         contentAlignment = Alignment.Center
     ) {
         val panelMaxHeight = maxHeight
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (collapsed) 0.dp else DockHandleGap)
+        ) {
             if (side == DockSide.Right) {
                 DockHandle(side = side, collapsed = collapsed, handleAlpha = handleAlpha, onToggle = onToggleCollapsed)
             }
-            DockPanel(
-                side = side,
-                maxPanelHeight = panelMaxHeight,
-                panelWidth = panelWidth,
-                panelAlpha = panelAlpha,
-                compact = compact,
-                content = panelContent
-            )
+            AnimatedVisibility(
+                visible = !collapsed,
+                enter = fadeIn(motion.float) + expandHorizontally(
+                    animationSpec = motion.intSize,
+                    expandFrom = if (side == DockSide.Left) Alignment.Start else Alignment.End
+                ),
+                exit = fadeOut(motion.float) + shrinkHorizontally(
+                    animationSpec = motion.intSize,
+                    shrinkTowards = if (side == DockSide.Left) Alignment.Start else Alignment.End
+                )
+            ) {
+                DockPanel(
+                    maxPanelHeight = panelMaxHeight,
+                    panelWidth = panelWidth,
+                    panelAlpha = panelAlpha,
+                    compact = compact,
+                    content = panelContent
+                )
+            }
             if (side == DockSide.Left) {
                 DockHandle(side = side, collapsed = collapsed, handleAlpha = handleAlpha, onToggle = onToggleCollapsed)
             }
@@ -1630,10 +1637,9 @@ internal fun SideDock(
     }
 }
 
-/** Dock 面板：单侧平直贴边抽屉造型（左 Dock 左平右圆、右 Dock 左圆右平），左右完全对称。 */
+/** Dock 面板：安全区悬浮四周圆角玻璃抽屉（避让刘海/水滴/曲面边缘，左右完全对称）。 */
 @Composable
 private fun DockPanel(
-    side: DockSide,
     maxPanelHeight: Dp,
     panelWidth: Dp,
     panelAlpha: Float,
@@ -1641,11 +1647,7 @@ private fun DockPanel(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val minPanelHeight = minOf(if (compact) 160.dp else DockPanelMinHeight, maxPanelHeight)
-    val panelShape = if (side == DockSide.Left) {
-        RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 14.dp, bottomEnd = 14.dp)
-    } else {
-        RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp, topEnd = 0.dp, bottomEnd = 0.dp)
-    }
+    val panelShape = RoundedCornerShape(14.dp)
     Box(
         modifier = Modifier
             .width(panelWidth)
@@ -1675,24 +1677,10 @@ private fun DockPanel(
     }
 }
 
-/** 折叠把手：半圆形（直边贴 Dock 侧），弹窗弹出时 alpha 降为 0 并停用点击，避免与弹窗重叠。 */
+/** 折叠把手：独立悬浮全圆角胶囊（收起与展开均留在安全边距内侧，远离边缘防误触与遮挡）。 */
 @Composable
 private fun DockHandle(side: DockSide, collapsed: Boolean, handleAlpha: Float, onToggle: () -> Unit) {
-    val shape = if (side == DockSide.Left) {
-        RoundedCornerShape(
-            topStart = 0.dp,
-            bottomStart = 0.dp,
-            topEnd = DockHandleWidth,
-            bottomEnd = DockHandleWidth
-        )
-    } else {
-        RoundedCornerShape(
-            topStart = DockHandleWidth,
-            bottomStart = DockHandleWidth,
-            topEnd = 0.dp,
-            bottomEnd = 0.dp
-        )
-    }
+    val shape = RoundedCornerShape(12.dp)
     Box(
         modifier = Modifier
             .size(width = DockHandleHitWidth, height = DockHandleHeight)
@@ -1711,10 +1699,10 @@ private fun DockHandle(side: DockSide, collapsed: Boolean, handleAlpha: Float, o
                 .wotaGlass(
                     tier = WotaGlass.thin,
                     shape = shape,
-                    tint = ComposeColor(0xFF2563EB),
+                    tint = ComposeColor(0xFF172554),
                     tintAlpha = DockHandleAlpha,
-                    borderColor = ComposeColor(0xFF60A5FA),
-                    borderAlpha = 0.65f
+                    borderColor = ComposeColor(0xFF93C5FD),
+                    borderAlpha = 0.85f
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -1728,7 +1716,7 @@ private fun DockHandle(side: DockSide, collapsed: Boolean, handleAlpha: Float, o
                 contentDescription = stringResource(
                     if (collapsed) R.string.player_dock_expand else R.string.player_dock_collapse
                 ),
-                tint = ComposeColor.White.copy(alpha = 0.92f),
+                tint = ComposeColor.White,
                 modifier = Modifier.size(DockHandleGlyph)
             )
         }

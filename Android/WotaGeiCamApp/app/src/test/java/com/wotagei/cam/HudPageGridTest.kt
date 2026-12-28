@@ -13,12 +13,14 @@ import com.wotagei.cam.ui.HudPageCell
 import com.wotagei.cam.ui.HudPointPx
 import com.wotagei.cam.ui.HudRowGapDp
 import com.wotagei.cam.ui.HudZone
+import com.wotagei.cam.ui.autoDeployNewHudEntry
 import com.wotagei.cam.ui.clampCellToBox
 import com.wotagei.cam.ui.editorVisibleEntries
 import com.wotagei.cam.ui.freeCellNear
 import com.wotagei.cam.ui.gridRowPitchPx
 import com.wotagei.cam.ui.gridSpanOf
 import com.wotagei.cam.ui.hudGridGap
+import com.wotagei.cam.ui.hudVisibleEntriesFor
 import com.wotagei.cam.ui.pageCellAtPointer
 import com.wotagei.cam.ui.pageCellOffsetPx
 import com.wotagei.cam.ui.pageCellPx
@@ -27,6 +29,8 @@ import com.wotagei.cam.ui.pageDropOf
 import com.wotagei.cam.ui.pageGridBoxOf
 import com.wotagei.cam.ui.pageGridColCap
 import com.wotagei.cam.ui.pageGridRowCap
+import com.wotagei.cam.ui.railGridCellPx
+import com.wotagei.cam.ui.railPageSpanOf
 import com.wotagei.cam.ui.spannedCells
 import com.wotagei.cam.ui.toGridCell
 import com.wotagei.cam.ui.toPageCell
@@ -386,5 +390,51 @@ class HudPageGridTest {
         )
         assertFalse("被占格不得重叠落入", landed == HudPageCell(8, 3))
         assertEquals("已落位控件原位不动", HudPageCell(8, 3), decoded.pageCellOf(ref))
+    }
+
+    @Test
+    fun railGridMatchesDefaultRailPitchAndAutoDeploysNewCheckedControls() {
+        // 手机横屏 54dp 轨距 @ 2.0x = 108px；平板 63dp @ 2.0x = 126px
+        assertEquals(108, railGridCellPx(54f, 2f))
+        assertEquals(126, railGridCellPx(63f, 2f))
+        assertEquals(GridSpan(1, 1), railPageSpanOf(e(CamPill.DENOISE)))
+        assertEquals(GridSpan(4, 1), railPageSpanOf(e(CamPill.SIZE)))
+
+        // 未勾选控件不再进入共享可见集
+        val maskWithoutStab = CamPill.maskOf(CamPill.ALL - CamPill.STAB)
+        val visWithoutStab = hudVisibleEntriesFor(
+            pillMask = maskWithoutStab,
+            hudMask = HudItem.DEFAULT_MASK,
+            levelEnabled = true,
+            advancedOn = true,
+            isDefaultLayout = false
+        )
+        assertFalse("未勾选的防抖不得出现在编辑页可见集中", e(CamPill.STAB) in visWithoutStab)
+
+        // 情况 A：用户未自定义自由网格（pageCells 为空）→ 新勾选控件保持默认归轨，不强塞 pageCells
+        val box = GridBox(cols = 14, rows = 6)
+        val defaultAfter = autoDeployNewHudEntry(
+            table = HudLayoutTable.default(),
+            entry = e(CamPill.STAB),
+            visibleEntries = visWithoutStab + e(CamPill.STAB),
+            box = box
+        )
+        assertTrue("默认布局下新勾选控件直接归入默认轨道", defaultAfter.pageCells.isEmpty())
+
+        // 情况 B：用户已自由网格布局且首选格 (0,1) 已被占 → 自动就近部署到不冲突空网格位，不挤动已有控件
+        val customized = HudLayoutTable.default()
+            .withPageCell(e(CamPill.DENOISE), HudPageCell(0, 1))
+            .withPageCell(e(CamPill.CURVE), HudPageCell(0, 2))
+        val deployed = autoDeployNewHudEntry(
+            table = customized,
+            entry = e(CamPill.STAB),
+            visibleEntries = visWithoutStab + e(CamPill.STAB),
+            box = box
+        )
+        val stabCell = deployed.pageCellOf(e(CamPill.STAB))
+        assertTrue("新勾选控件必须被自动分配到有效空网格位", stabCell != null && !stabCell.isDefault)
+        assertFalse("不得覆盖已摆放的降噪格位", stabCell == HudPageCell(0, 1))
+        assertFalse("不得覆盖已摆放的曲线格位", stabCell == HudPageCell(0, 2))
+        assertEquals("已有控件原位不动", HudPageCell(0, 1), deployed.pageCellOf(e(CamPill.DENOISE)))
     }
 }

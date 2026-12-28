@@ -55,16 +55,20 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.ui.zIndex
 import androidx.compose.material.icons.outlined.Accessibility
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -461,6 +465,8 @@ fun CameraScreen(
     val markerColor by params.markerColor.observed()
     var markerControlsOpen by remember { mutableStateOf(false) }
     var markerColorPop by remember { mutableStateOf(false) }
+    var markerOpenedAtMs by remember { mutableLongStateOf(0L) }
+    var markerColorOpenedAtMs by remember { mutableLongStateOf(0L) }
     // 浮层落点（2026-10-27 三轮）：实测的**圆钮**矩形 = 锚点，实测的**右 Dock 槽**矩形 = 右侧保留区。
     // 都取窗口坐标（boundsInWindow），与 PopupPositionProvider 的坐标口径一致；
     // 用户两次点名落点问题（先"别漂画面中间"，再"别压右 Dock"），所以这里不写任何手算常量。
@@ -474,6 +480,7 @@ fun CameraScreen(
     val stance = remember(app) { StanceFeature.get(app) }
     val stanceState by stance.state.observed()
     var stanceControlsOpen by remember { mutableStateOf(false) }
+    var stanceOpenedAtMs by remember { mutableLongStateOf(0L) }
     var stanceAnchorRect by remember { mutableStateOf<Rect?>(null) }
     // 模型组装配 + 引擎槽接缝（prepare 幂等；hooks 一次性注入）
     remember(app) {
@@ -2203,8 +2210,11 @@ fun CameraScreen(
                 Box(
                     Modifier
                         .matchParentSize()
-                        // 横屏只吃纵向安全区，左右由 HudEdgePad 对称贴边（消除单侧挖孔 inset 造成左宽右窄不对称）
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
+                        // 横屏吃纵向安全区与侧边系统导航栏，避免单侧挖孔 inset 造成左右不对称，同时防止最右按钮被三键导航栏裁切
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)
+                                .union(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
+                        )
                         .onSizeChanged {
                             val w = with(hudDensity) { it.width.toDp().value.roundToInt() }
                             val h = with(hudDensity) { it.height.toDp().value.roundToInt() }
@@ -2263,16 +2273,23 @@ fun CameraScreen(
                         description = stringResource(R.string.cam_marker),
                         selected = markerControlsOpen,
                         onClick = {
-                            // 两个浮层互斥：点圆钮只翻控件层，选色窗顺手收掉
-                            markerControlsOpen = !markerControlsOpen
-                            if (markerControlsOpen) markerColorPop = false
-                            // 取证日志（用户口径：日志多解释）：点按是否真的落到开关上、
-                            // 以及紧随其后的 dismiss 是用户点外部还是同一手势被系统当外部触摸
+                            // 两个浮层互斥：点圆钮只翻控件层，顺手收掉选色窗与 AI 站位窗；记录开窗时刻防同一点击误关
+                            val next = !markerControlsOpen
+                            markerControlsOpen = next
+                            if (next) {
+                                markerOpenedAtMs = SystemClock.uptimeMillis()
+                                markerColorPop = false
+                                stanceControlsOpen = false
+                                pop = null
+                            }
                             Log.i(TAG_UI, "marker 控件层 toggle open=$markerControlsOpen")
                         },
                         onLongClick = {
                             markerColorPop = true
+                            markerColorOpenedAtMs = SystemClock.uptimeMillis()
                             markerControlsOpen = false
+                            stanceControlsOpen = false
+                            pop = null
                         },
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -2287,13 +2304,22 @@ fun CameraScreen(
                             }
                     )
                     // 站位提示圆钮（方案 32 M3b）：站位线钮**左侧**（padding 系数 *3）、同款
-                    // 圆形（同一 size/glyph 令牌）。点按 = 开/关透明浮层（StancePopupContent）。
+                    // 圆形（同一 size/glyph 令牌）。点按 = 开/关高透光学玻璃浮层（StancePopupContent）。
                     // 叠加/播报不进成片，且录制开始会自动关闭功能（§5.1）。
                     WotaIconButton(
                         image = Icons.Outlined.Accessibility,
                         description = "站位提示",
                         selected = stanceControlsOpen,
-                        onClick = { stanceControlsOpen = !stanceControlsOpen },
+                        onClick = {
+                            val next = !stanceControlsOpen
+                            stanceControlsOpen = next
+                            if (next) {
+                                stanceOpenedAtMs = SystemClock.uptimeMillis()
+                                markerControlsOpen = false
+                                markerColorPop = false
+                                pop = null
+                            }
+                        },
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(
@@ -2314,7 +2340,7 @@ fun CameraScreen(
                             anchor = stanceAnchorRect,
                             rightKeepOutPx = rightDockSlotRect?.left?.roundToInt(),
                             density = hudDensity,
-                            fallback = 320.dp
+                            fallback = 304.dp
                         )
                     }
                     val markerRightKeepOutPx = remember(rightDockSlotRect, attitudeCardRect) {
@@ -2328,7 +2354,7 @@ fun CameraScreen(
                             anchor = markerAnchorRect,
                             rightKeepOutPx = markerRightKeepOutPx,
                             density = hudDensity,
-                            fallback = 220.dp
+                            fallback = 256.dp
                         )
                     }
                     val stancePopupBright = hudBrightForWindowRect(stanceAnchorRect, previewContentRect, hudBright)
@@ -2340,29 +2366,31 @@ fun CameraScreen(
                                 gapPx = with(hudDensity) { WotaSpace.xs.roundToPx() },
                                 marginPx = with(hudDensity) { HudEdgePad.roundToPx() }
                             ),
-                            onDismissRequest = { stanceControlsOpen = false },
+                            onDismissRequest = {
+                                if (SystemClock.uptimeMillis() - stanceOpenedAtMs >= 260L) {
+                                    stanceControlsOpen = false
+                                }
+                            },
                             properties = PopupProperties(focusable = true)
                         ) {
-                            // 弹窗内容经桥分发（docs/plan/33）：full=完整控制面板，lite=宣传导流卡。
-                            // Y55：外层按实测可用宽收缩（min 由内容侧 264dp 兜住，incoming max 更小时自动降）；
-                            // 不加 min/max 常量，宽度仍由内容决定，只是不再越过右 Dock 槽左缘。
                             CompositionLocalProvider(
                                 LocalHudBright provides stancePopupBright,
                                 LocalHudPopupAdaptive provides true
                             ) {
-                            stance.ControlsPopup(
+                                stance.ControlsPopup(
                                     gpuAllowed = renderMode == RenderMode.GPU,
-                                    modifier = Modifier.widthIn(max = stancePopupMaxWidth)
+                                    modifier = Modifier.widthIn(max = stancePopupMaxWidth),
+                                    onDismiss = { stanceControlsOpen = false }
                                 )
                             }
                         }
                     }
+                    val pickMarkerColor: (MarkerLineColor) -> Unit = { c ->
+                        params.markerColor.value = c
+                        persist.flush()
+                    }
                     val markerControlsPopupBright = hudBrightForWindowRect(markerAnchorRect, previewContentRect, hudBright)
                     if (markerControlsOpen) {
-                        // 浮层控件（用户点名「无弹窗式控件」「完全透明背景」）：+/线数/- 一行 +
-                        // 间距滑杆一行，均水平；**无卡片背景**——控件直接浮在预览上（半透明白圆钮 +
-                        // 白字带阴影，亮暗场景都可辨）。落点见 [MarkerPopupPosition]：
-                        // 贴着圆钮右下、右缘不越过右 Dock 左缘（三轮反馈：不要再漂到画面中间）。
                         Popup(
                             popupPositionProvider = MarkerPopupPosition(
                                 anchor = markerAnchorRect,
@@ -2371,13 +2399,13 @@ fun CameraScreen(
                                 marginPx = with(hudDensity) { HudEdgePad.roundToPx() }
                             ),
                             onDismissRequest = {
-                                markerControlsOpen = false
-                                Log.i(TAG_UI, "marker 控件层 dismiss(点外部/失焦)")
+                                if (SystemClock.uptimeMillis() - markerOpenedAtMs >= 260L) {
+                                    markerControlsOpen = false
+                                    Log.i(TAG_UI, "marker 控件层 dismiss(点外部/失焦)")
+                                }
                             },
                             properties = PopupProperties(focusable = true)
                         ) {
-                            // 取证：控件层真的组合了才算"点开了"；组合后立刻 dispose 说明
-                            // 开合在同一手势里被系统判成外部触摸（日志里能看见成对出现）
                             DisposableEffect(Unit) {
                                 Log.i(TAG_UI, "marker 控件层 compose")
                                 onDispose { Log.i(TAG_UI, "marker 控件层 dispose") }
@@ -2396,200 +2424,276 @@ fun CameraScreen(
                                 LocalHudBright provides markerBright,
                                 LocalHudPopupAdaptive provides true
                             ) {
-                            Column(
-                                modifier = Modifier
-                                    .widthIn(max = markerPopupMaxWidth)
-                                    .graphicsLayer {
-                                        alpha = markerAppear.value
-                                        scaleX = 0.94f + 0.06f * markerAppear.value
-                                        scaleY = 0.94f + 0.06f * markerAppear.value
+                                com.wotagei.cam.ui.design.GlassSurface(
+                                    modifier = Modifier
+                                        .widthIn(max = markerPopupMaxWidth)
+                                        .graphicsLayer {
+                                            alpha = markerAppear.value
+                                            scaleX = 0.94f + 0.06f * markerAppear.value
+                                            scaleY = 0.94f + 0.06f * markerAppear.value
+                                        },
+                                    tier = WotaGlass.regular,
+                                    corner = WotaShape.sheet,
+                                    cornerOverride = 18.dp,
+                                    tint = Color(0xFF0A0D14),
+                                    alphaOverride = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                                        if (markerBright) 0.62f else 0.50f
+                                    } else {
+                                        if (markerBright) 0.56f else 0.44f
                                     },
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(WotaSpace.s)
-                            ) {
-                                // +/线数/-：用 FlowRow 而非 Row——窄窗可用宽不足时线数/− 换到
-                                // 第二行（仍居中、仍可点），而不是把内容顶过右 Dock 槽左缘。
-                                // 1.6.8 的 FlowRow 不认 itemVerticalAlignment，计数文本用同高 Box 居中。
-                                FlowRow(
-                                    verticalArrangement = Arrangement.spacedBy(WotaSpace.xs),
-                                    horizontalArrangement = Arrangement.spacedBy(
-                                        WotaSpace.m,
-                                        Alignment.CenterHorizontally
-                                    )
+                                    borderAlphaOverride = 0.26f
                                 ) {
-                                    MarkerClusterButton(
-                                        image = Icons.Outlined.Remove,
-                                        description = stringResource(R.string.cam_marker_remove),
-                                        bright = markerBright,
-                                        onClick = {
-                                            params.markerCount.value =
-                                                MarkerLines.clampCount(markerCount - 1)
-                                        }
-                                    )
-                                    Box(
+                                    Column(
                                         modifier = Modifier
-                                            .height(MarkerClusterButtonSize)
-                                            .padding(horizontal = WotaSpace.s),
-                                        contentAlignment = Alignment.Center
+                                            .widthIn(max = markerPopupMaxWidth)
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Text(
-                                            text = markerCount.toString(),
-                                            style = MaterialTheme.typography.titleLarge.copy(
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                shadow = Shadow(
-                                                    color = if (markerBright) Color.White.copy(alpha = 0.7f) else Color.Black,
-                                                    offset = Offset(1f, 1f),
-                                                    blurRadius = 3f
-                                                )
-                                            ),
-                                            color = HudAdaptive.bareText(markerBright, Color.White),
-                                            modifier = Modifier.graphicsLayer {
-                                                scaleX = markerCountPop.value
-                                                scaleY = markerCountPop.value
-                                            }
-                                        )
-                                    }
-                                    MarkerClusterButton(
-                                        image = Icons.Outlined.Add,
-                                        description = stringResource(R.string.cam_marker_add),
-                                        bright = markerBright,
-                                        onClick = {
-                                            params.markerCount.value =
-                                                MarkerLines.clampCount(markerCount + 1)
-                                        }
-                                    )
-                                }
-                                // 画布 27：间距控件行 = 4dp 轨道（#262626 / 激活 brand）+ 14dp 白旋钮，
-                                // 右侧 9sp「间距」；底下脚注实时显示 spread 当前值与范围。
-                                // 宽度上限与旧锚点一致（220dp 与右 Dock 保留区取小），滑杆由 M3 负责触摸，
-                                // 视觉由下层 Canvas 按同一 value 绘制。
-                                Row(
-                                    Modifier
-                                        .widthIn(max = minOf(220.dp, markerPopupMaxWidth))
-                                        .fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        Modifier
-                                            .weight(1f)
-                                            .height(40.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        val fraction = (
-                                            (markerSpread - MarkerLines.MIN_SPREAD) /
-                                                (MarkerLines.MAX_SPREAD - MarkerLines.MIN_SPREAD)
-                                            ).coerceIn(0f, 1f)
-                                        // 间距滑杆 = 调「整组展开宽度」：等距线随之变疏/变密（方向一致），
-                                        // 任意 (线数, spread) 组合都保证全部线落在预览宽内（MarkerLines 头注）
-                                        Slider(
-                                            value = markerSpread,
-                                            onValueChange = {
-                                                params.markerSpread.value = MarkerLines.clampSpread(it)
-                                            },
-                                            // 松手落盘（2026-10-27）：间距入档，和 PillSlider 同一套"完成点写盘"
-                                            // 纪律——拖拽中途不写盘，避免每帧 commit
-                                            onValueChangeFinished = { persist.flush() },
-                                            valueRange = MarkerLines.MIN_SPREAD..MarkerLines.MAX_SPREAD,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(40.dp),
-                                            // 视觉由上层 Canvas 绘制；M3 默认轨道/旋钮透明，只留触摸层
-                                            colors = SliderDefaults.colors(
-                                                thumbColor = Color.Transparent,
-                                                activeTrackColor = Color.Transparent,
-                                                inactiveTrackColor = Color.Transparent,
-                                                activeTickColor = Color.Transparent,
-                                                inactiveTickColor = Color.Transparent,
-                                                disabledThumbColor = Color.Transparent,
-                                                disabledActiveTrackColor = Color.Transparent,
-                                                disabledInactiveTrackColor = Color.Transparent,
-                                                disabledActiveTickColor = Color.Transparent,
-                                                disabledInactiveTickColor = Color.Transparent
-                                            )
-                                        )
-                                        // 画布 27：4dp 轨道（#262626 / 激活 brand）+ 14dp 白旋钮。
-                                        // 用普通 composable 几何绘制（透明 Popup 窗口上实测 Canvas 自绘不出）；
-                                        // 放在 Slider 之后保证可见，Slider 仍负责触摸/回调。
-                                        BoxWithConstraints(
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .height(20.dp)
+                                        Row(
+                                            modifier = Modifier.widthIn(max = minOf(220.dp, markerPopupMaxWidth)).fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
-                                            val inset = 7.dp
-                                            val trackW = (maxWidth - inset * 2f).coerceAtLeast(0.dp)
-                                            val activeW = trackW * fraction
-                                            Box(
-                                                Modifier
-                                                    .align(Alignment.CenterStart)
-                                                    .padding(start = inset)
-                                                    .width(trackW)
-                                                    .height(4.dp)
-                                                    .background(if (markerBright) Color(0xFF1A1D20).copy(alpha = 0.78f) else Color.White.copy(alpha = 0.36f), RoundedCornerShape(2.dp))
+                                            Text(
+                                                text = stringResource(R.string.cam_marker),
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontSize = 12.5.sp,
+                                                    lineHeight = 16.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    letterSpacing = 0.3.sp
+                                                ),
+                                                color = Color(0xFFF8FAFC),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
                                             )
                                             Box(
                                                 Modifier
-                                                    .align(Alignment.CenterStart)
-                                                    .padding(start = inset)
-                                                    .width(activeW)
-                                                    .height(4.dp)
-                                                    .background(WotaColor.accent, RoundedCornerShape(2.dp))
-                                            )
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(Color(0xFF0A0E17).copy(alpha = 0.52f))
+                                                    .border(0.5.dp, Color(0xFF60A5FA).copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = if (markerCount > 0) "${markerCount}条" else "关",
+                                                    style = WotaType.mono.copy(fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium),
+                                                    color = Color(0xFF93C5FD),
+                                                    maxLines = 1
+                                                )
+                                            }
                                             Box(
                                                 Modifier
-                                                    .align(Alignment.CenterStart)
-                                                    .offset(x = inset + activeW - 7.dp)
-                                                    .size(14.dp)
-                                                    .background(HudAdaptive.bareText(markerBright, WotaColor.textHi), CircleShape)
+                                                    .size(24.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color.White.copy(alpha = 0.08f))
+                                                    .border(0.5.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                                                    .clickable { markerControlsOpen = false },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    Icons.Filled.Close,
+                                                    contentDescription = stringResource(R.string.close),
+                                                    tint = Color.White.copy(alpha = 0.80f),
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                            }
+                                        }
+                                        Box(
+                                            Modifier
+                                                .widthIn(max = minOf(220.dp, markerPopupMaxWidth))
+                                                .fillMaxWidth()
+                                                .height(0.5.dp)
+                                                .background(
+                                                    androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                                        0.0f to Color.Transparent,
+                                                        0.12f to Color.White.copy(alpha = 0.16f),
+                                                        0.88f to Color.White.copy(alpha = 0.16f),
+                                                        1.0f to Color.Transparent
+                                                    )
+                                                )
+                                        )
+                                        // +/线数/-：居中 FlowRow，窄窗自动换行不越界
+                                        FlowRow(
+                                            verticalArrangement = Arrangement.spacedBy(WotaSpace.xs),
+                                            horizontalArrangement = Arrangement.spacedBy(
+                                                WotaSpace.m,
+                                                Alignment.CenterHorizontally
+                                            )
+                                        ) {
+                                            MarkerClusterButton(
+                                                image = Icons.Outlined.Remove,
+                                                description = stringResource(R.string.cam_marker_remove),
+                                                bright = false,
+                                                onClick = {
+                                                    params.markerCount.value =
+                                                        MarkerLines.clampCount(markerCount - 1)
+                                                }
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .height(MarkerClusterButtonSize)
+                                                    .padding(horizontal = WotaSpace.s),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = markerCount.toString(),
+                                                    style = WotaType.mono.copy(
+                                                        fontSize = 15.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    ),
+                                                    color = Color(0xFFF8FAFC),
+                                                    modifier = Modifier.graphicsLayer {
+                                                        scaleX = markerCountPop.value
+                                                        scaleY = markerCountPop.value
+                                                    }
+                                                )
+                                            }
+                                            MarkerClusterButton(
+                                                image = Icons.Outlined.Add,
+                                                description = stringResource(R.string.cam_marker_add),
+                                                bright = false,
+                                                onClick = {
+                                                    params.markerCount.value =
+                                                        MarkerLines.clampCount(markerCount + 1)
+                                                }
                                             )
                                         }
-                                    }
-                                    Text(
-                                        text = stringResource(R.string.marker_spread),
-                                        style = TextStyle(
-                                            fontSize = 9.sp,
-                                            lineHeight = 12.sp,
-                                            shadow = Shadow(
-                                                color = Color.Black,
-                                                offset = Offset(1f, 1f),
-                                                blurRadius = 3f
+                                        Row(
+                                            Modifier
+                                                .widthIn(max = minOf(220.dp, markerPopupMaxWidth))
+                                                .fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Box(
+                                                Modifier
+                                                    .weight(1f)
+                                                    .height(34.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                val fraction = (
+                                                    (markerSpread - MarkerLines.MIN_SPREAD) /
+                                                        (MarkerLines.MAX_SPREAD - MarkerLines.MIN_SPREAD)
+                                                    ).coerceIn(0f, 1f)
+                                                Slider(
+                                                    value = markerSpread,
+                                                    onValueChange = {
+                                                        params.markerSpread.value = MarkerLines.clampSpread(it)
+                                                    },
+                                                    onValueChangeFinished = { persist.flush() },
+                                                    valueRange = MarkerLines.MIN_SPREAD..MarkerLines.MAX_SPREAD,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(34.dp),
+                                                    colors = SliderDefaults.colors(
+                                                        thumbColor = Color.Transparent,
+                                                        activeTrackColor = Color.Transparent,
+                                                        inactiveTrackColor = Color.Transparent,
+                                                        activeTickColor = Color.Transparent,
+                                                        inactiveTickColor = Color.Transparent,
+                                                        disabledThumbColor = Color.Transparent,
+                                                        disabledActiveTrackColor = Color.Transparent,
+                                                        disabledInactiveTrackColor = Color.Transparent,
+                                                        disabledActiveTickColor = Color.Transparent,
+                                                        disabledInactiveTickColor = Color.Transparent
+                                                    )
+                                                )
+                                                BoxWithConstraints(
+                                                    Modifier
+                                                        .fillMaxWidth()
+                                                        .height(20.dp)
+                                                ) {
+                                                    val inset = 7.dp
+                                                    val trackW = (maxWidth - inset * 2f).coerceAtLeast(0.dp)
+                                                    val activeW = trackW * fraction
+                                                    Box(
+                                                        Modifier
+                                                            .align(Alignment.CenterStart)
+                                                            .padding(start = inset)
+                                                            .width(trackW)
+                                                            .height(3.5.dp)
+                                                            .background(Color.White.copy(alpha = 0.24f), RoundedCornerShape(2.dp))
+                                                    )
+                                                    Box(
+                                                        Modifier
+                                                            .align(Alignment.CenterStart)
+                                                            .padding(start = inset)
+                                                            .width(activeW)
+                                                            .height(3.5.dp)
+                                                            .background(Color(0xFF3B82F6), RoundedCornerShape(2.dp))
+                                                    )
+                                                    Box(
+                                                        Modifier
+                                                            .align(Alignment.CenterStart)
+                                                            .offset(x = inset + activeW - 6.dp)
+                                                            .size(12.dp)
+                                                            .background(Color(0xFFF8FAFC), CircleShape)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = stringResource(R.string.marker_spread),
+                                                style = TextStyle(fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium),
+                                                color = Color(0xFFCBD5E1),
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(start = 6.dp)
                                             )
-                                        ),
-                                        color = HudAdaptive.bareSubText(markerBright, WotaColor.textMid),
-                                        maxLines = 1,
-                                        modifier = Modifier.padding(start = 6.dp)
-                                    )
+                                        }
+                                        Text(
+                                            text = stringResource(
+                                                R.string.marker_spread_note,
+                                                String.format(Locale.US, "%.2f", markerSpread),
+                                                String.format(Locale.US, "%.2f", MarkerLines.MIN_SPREAD),
+                                                String.format(Locale.US, "%.2f", MarkerLines.MAX_SPREAD)
+                                            ),
+                                            style = TextStyle(fontSize = 9.5.sp, lineHeight = 13.sp),
+                                            color = Color(0xFF94A3B8),
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        // 快捷选色条：无需记长按手势也能在站位线弹窗里一键切换线色
+                                        Row(
+                                            modifier = Modifier
+                                                .widthIn(max = minOf(220.dp, markerPopupMaxWidth))
+                                                .fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            MarkerLineColor.ALL.forEach { c ->
+                                                val selected = c == markerColor
+                                                Box(
+                                                    Modifier
+                                                        .size(26.dp)
+                                                        .clip(CircleShape)
+                                                        .then(
+                                                            if (selected) Modifier.border(1.5.dp, Color.White, CircleShape)
+                                                            else Modifier
+                                                        )
+                                                        .clickable {
+                                                            pickMarkerColor(c)
+                                                        }
+                                                        .semantics {
+                                                            contentDescription = context.getString(c.labelRes)
+                                                        },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Box(
+                                                        Modifier
+                                                            .size(16.dp)
+                                                            .clip(CircleShape)
+                                                            .background(Color(c.argb.toULong() shl 32))
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
-                                val spreadNoteStyle = TextStyle(
-                                    fontSize = 9.sp,
-                                    lineHeight = 12.sp,
-                                    shadow = Shadow(
-                                        color = Color.Black,
-                                        offset = Offset(1f, 1f),
-                                        blurRadius = 3f
-                                    )
-                                )
-                                Text(
-                                    text = stringResource(
-                                        R.string.marker_spread_note,
-                                        String.format(Locale.US, "%.2f", markerSpread),
-                                        String.format(Locale.US, "%.2f", MarkerLines.MIN_SPREAD),
-                                        String.format(Locale.US, "%.2f", MarkerLines.MAX_SPREAD)
-                                    ),
-                                    style = spreadNoteStyle,
-                                    color = HudAdaptive.bareSubText(markerBright, WotaColor.textMid),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
                             }
                         }
                     }
                     val markerColorPopupBright = hudBrightForWindowRect(markerAnchorRect, previewContentRect, hudBright)
                     if (markerColorPop) {
-                        // 选色弹窗（圆钮长按）：只选色——线数/间距按用户口径留在透明浮层里，
-                        // 不入此窗。落点与控件层同一套（[MarkerPopupPosition]）：贴圆钮右下、
-                        // 右缘不越过右 Dock。点窗外即关（focusable）。
                         Popup(
                             popupPositionProvider = MarkerPopupPosition(
                                 anchor = markerAnchorRect,
@@ -2597,84 +2701,119 @@ fun CameraScreen(
                                 gapPx = with(hudDensity) { WotaSpace.xs.roundToPx() },
                                 marginPx = with(hudDensity) { HudEdgePad.roundToPx() }
                             ),
-                            onDismissRequest = { markerColorPop = false },
+                            onDismissRequest = {
+                                if (SystemClock.uptimeMillis() - markerColorOpenedAtMs >= 260L) {
+                                    markerColorPop = false
+                                }
+                            },
                             properties = PopupProperties(focusable = true)
                         ) {
-                            // 2026-12-22：无背景弹窗（去 wotaCard/固定 268×180/分隔线），紧凑 FlowRow；
-                            // 文字/选中环按锚点背景局部明暗，颜色即时跟随。
                             val markerColorBright = markerColorPopupBright
-                            FlowRow(
-                                Modifier
-                                    .widthIn(max = markerPopupMaxWidth)
-                                    .padding(2.dp),
-                                horizontalArrangement = Arrangement.spacedBy(
-                                    2.dp,
-                                    Alignment.CenterHorizontally
-                                ),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            com.wotagei.cam.ui.design.GlassSurface(
+                                modifier = Modifier.widthIn(max = markerPopupMaxWidth),
+                                tier = WotaGlass.regular,
+                                corner = WotaShape.sheet,
+                                cornerOverride = 18.dp,
+                                tint = Color(0xFF0A0D14),
+                                alphaOverride = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                                    if (markerColorBright) 0.62f else 0.50f
+                                } else {
+                                    if (markerColorBright) 0.56f else 0.44f
+                                },
+                                borderAlphaOverride = 0.26f
                             ) {
-                                Column(
-                                    Modifier.padding(horizontal = 2.dp, vertical = 1.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                FlowRow(
+                                    Modifier
+                                        .widthIn(max = markerPopupMaxWidth)
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(
+                                        2.dp,
+                                        Alignment.CenterHorizontally
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
-                                    Text(
-                                        text = stringResource(R.string.marker_color_panel_title),
-                                        style = TextStyle(
-                                            fontSize = 11.sp,
-                                            lineHeight = 15.sp,
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        color = HudAdaptive.bareText(markerColorBright, WotaColor.textHi),
-                                        maxLines = 1
-                                    )
-                                    FlowRow(
-                                        Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    Column(
+                                        Modifier.padding(horizontal = 2.dp, vertical = 1.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        MarkerLineColor.ALL.forEach { c ->
-                                            val selected = c == markerColor
-                                            Column(
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.marker_color_panel_title),
+                                                style = TextStyle(
+                                                    fontSize = 12.sp,
+                                                    lineHeight = 16.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = Color(0xFFF8FAFC),
+                                                maxLines = 1,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Box(
                                                 Modifier
-                                                    .width(72.dp)
-                                                    .clickable {
-                                                        params.markerColor.value = c
-                                                        markerColorPop = false
-                                                        // 选色是离散完成点：当场落盘（颜色入档，线数不入档）
-                                                        persist.flush()
-                                                    }
-                                                    .semantics {
-                                                        contentDescription = context.getString(c.labelRes)
-                                                    },
-                                                horizontalAlignment = Alignment.CenterHorizontally
+                                                    .size(22.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color.White.copy(alpha = 0.08f))
+                                                    .border(0.5.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                                                    .clickable { markerColorPop = false },
+                                                contentAlignment = Alignment.Center
                                             ) {
-                                                Box(
+                                                Icon(
+                                                    Icons.Filled.Close,
+                                                    contentDescription = stringResource(R.string.close),
+                                                    tint = Color.White.copy(alpha = 0.80f),
+                                                    modifier = Modifier.size(11.dp)
+                                                )
+                                            }
+                                        }
+                                        FlowRow(
+                                            Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            MarkerLineColor.ALL.forEach { c ->
+                                                val selected = c == markerColor
+                                                Column(
                                                     Modifier
-                                                        .size(36.dp)
-                                                        .then(
-                                                            if (selected) Modifier.border(
-                                                                2.dp, HudAdaptive.bareText(markerColorBright, WotaColor.textHi), CircleShape
-                                                            ) else Modifier
-                                                        ),
-                                                    contentAlignment = Alignment.Center
+                                                        .width(64.dp)
+                                                        .clickable {
+                                                            pickMarkerColor(c)
+                                                            markerColorPop = false
+                                                        }
+                                                        .semantics {
+                                                            contentDescription = context.getString(c.labelRes)
+                                                        },
+                                                    horizontalAlignment = Alignment.CenterHorizontally
                                                 ) {
                                                     Box(
                                                         Modifier
-                                                            .size(24.dp)
-                                                            .clip(CircleShape)
-                                                            .background(Color(c.argb.toULong() shl 32))
+                                                            .size(32.dp)
+                                                            .then(
+                                                                if (selected) Modifier.border(
+                                                                    1.8.dp, Color.White, CircleShape
+                                                                ) else Modifier
+                                                            ),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Box(
+                                                            Modifier
+                                                                .size(22.dp)
+                                                                .clip(CircleShape)
+                                                                .background(Color(c.argb.toULong() shl 32))
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = stringResource(c.labelRes),
+                                                        style = TextStyle(
+                                                            fontSize = 9.5.sp,
+                                                            lineHeight = 13.sp
+                                                        ),
+                                                        color = if (selected) Color(0xFFF8FAFC) else Color(0xFF94A3B8),
+                                                        maxLines = 1
                                                     )
                                                 }
-                                                Text(
-                                                    text = stringResource(c.labelRes),
-                                                    style = TextStyle(
-                                                        fontSize = 9.sp,
-                                                        lineHeight = 12.sp
-                                                    ),
-                                                    color = if (selected) HudAdaptive.bareText(markerColorBright, WotaColor.textHi)
-                                                    else HudAdaptive.bareSubText(markerColorBright, WotaColor.textMid),
-                                                    maxLines = 1
-                                                )
                                             }
                                         }
                                     }
@@ -2694,11 +2833,13 @@ fun CameraScreen(
                     }
                     val hudEdgePadPx = with(hudDensity) { HudEdgePad.toPx() }
                     val hudRootView = LocalView.current.rootView
-                    // 右上独立水平俯仰仪：42×42dp，中心距右缘 6+21=27dp，与右轨中心 8+19=27dp 严格 0dp 垂直对齐。
+                    // 右上独立水平俯仰仪：图示态 42×42dp，中心距右缘 6+21=27dp，与右轨中心 8+19=27dp 严格 0dp 垂直对齐；
+                    // zIndex 略高于右轨，切到数值态（自撑高不裁字）时依然完整清晰可见。
                     if (levelFromRightRail && levelEnabled) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
+                                .zIndex(2f)
                                 .padding(
                                     top = topBarH.dp + 4.dp,
                                     end = if (p1TallScreen) 16.dp else (HudEdgePad - 2.dp)
@@ -2752,17 +2893,19 @@ fun CameraScreen(
                     val pagePinned = hudLayout.pageCells.filterKeys { it in visibleEntries }
                     val containerVisible = visibleEntries - pagePinned.keys
                     val containerGridPlan = gridPlan.copy(visible = containerVisible)
+                    // 顶栏左读数保留大 R 圆角曲屏（Mate60Pro 等）安全左距（HudEdgePad 8 + start 14 + TopSegment 6 = 28dp），
+                    // 避免非直板大圆角物理切割左上角文字像素。
                     HudZoneBox(
                         zone = HudZone.TOP,
                         placement = placementOf(HudZone.TOP),
                         area = baseArea,
                         modifier = Modifier
                             .widthIn(max = topBarMaxWidthDp)
-                            .padding(start = if (p1TallScreen) 16.dp else 0.dp)
+                            .padding(start = if (p1TallScreen) 16.dp else 14.dp)
                             .graphicsLayer {
                                 alpha = if (recording) 1f else (1f - dockSlide.value).coerceIn(0f, 1f)
                             },
-                        nativeTopMinDp = if (p1TallScreen) 18 else 8,
+                        nativeTopMinDp = if (p1TallScreen) 18 else 10,
                         onCardRect = { putCardRect(HudZone.TOP, it) }
                     ) {
                         HudTopZone(hudLayout.visibleOrderOf(HudZone.TOP, containerVisible), hudCtx)
@@ -2798,7 +2941,7 @@ fun CameraScreen(
                             dotGap = 3.dp,
                             itemGap = 6.dp,
                             edgeInset = 14.dp,
-                            pitch = 54.dp,
+                            pitch = 50.dp,
                             labelLineHeight = 11.sp,
                         )
                     }
@@ -2916,16 +3059,16 @@ fun CameraScreen(
                                 frostVisible = !docksOut
                             )
                         }
-                        // 全屏自由网格落位层：按编辑器「图标与网格对齐」保存的格位精准渲染，保留完整点击与锚点弹窗
+                        // 全屏自由网格落位层：与编辑页共读真实轨距格长（54dp/63dp）与占格表，100% 像素级同源
                         if (pagePinned.isNotEmpty()) {
-                            val pageCellPxNow = pageCellPx(hudDensity.fontScale, hudDensity.density)
+                            val pageCellPxNow = railGridCellPx(unifiedRailSpec.pitch.value, hudDensity.density)
                             CompositionLocalProvider(
                                 com.wotagei.cam.ui.design.LocalHudRailSpec provides unifiedRailSpec
                             ) {
                                 pagePinned.forEach { (entry, pageCell) ->
                                     if (!pageCell.isDefault) {
                                         val at = pageCellOffsetPx(pageCell, pageCellPxNow)
-                                        val span = pageSpanOf(entry)
+                                        val span = railPageSpanOf(entry)
                                         val boxW = with(hudDensity) { (span.cols * pageCellPxNow).toDp() }
                                         val boxH = with(hudDensity) { (span.rows * pageCellPxNow).toDp() }
                                         val tier = if (entry.kind == HudEntryKind.PILL &&

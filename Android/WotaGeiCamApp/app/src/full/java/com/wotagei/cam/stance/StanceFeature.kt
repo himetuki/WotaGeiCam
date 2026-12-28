@@ -115,7 +115,7 @@ class StanceFeature private constructor(
      * 窄窗/分屏时面板整体收缩而不是越过右 Dock 槽左缘。
      */
     @Composable
-    fun ControlsPopup(gpuAllowed: Boolean, modifier: Modifier = Modifier) {
+    fun ControlsPopup(gpuAllowed: Boolean, modifier: Modifier = Modifier, onDismiss: (() -> Unit)? = null) {
         val s by ctrl.state.observed()
         StancePopupContent(
             state = s,
@@ -131,6 +131,7 @@ class StanceFeature private constructor(
             onBrighten = { ctrl.setBrighten(appContext, it) },
             onImportFromDir = { ctrl.importFromExternalDir(appContext) },
             modifier = modifier,
+            onDismiss = onDismiss,
         )
     }
 

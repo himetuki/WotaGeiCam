@@ -226,10 +226,11 @@ fun TierPicker(
                     onDismiss = { expanded = false },
                     title = label,
                     valueText = format(selected),
-                    maxWidth = 340.dp,
-                    contentPadding = 16.dp,
-                    verticalPadding = 12.dp,
-                    showDismiss = false
+                    maxWidth = 300.dp,
+                    contentPadding = 14.dp,
+                    verticalPadding = 10.dp,
+                    showDismiss = false,
+                    adjacentSettings = true
                 ) {
                     val domain = continuousDomain
                     if (showSlider && domain != null) {

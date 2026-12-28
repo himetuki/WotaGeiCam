@@ -3,26 +3,43 @@ package com.wotagei.cam.stance
 import android.content.Context
 import android.hardware.camera2.CameraCharacteristics
 import android.media.ImageReader
+import android.os.Build
 import android.view.Surface
+import com.wotagei.cam.R
 import com.wotagei.cam.camera.AnalysisSessionDecision
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.wotagei.cam.ui.design.WotaColor
+import com.wotagei.cam.ui.design.GlassSurface
+import com.wotagei.cam.ui.design.LocalHudBright
 import com.wotagei.cam.ui.design.WotaGlass
 import com.wotagei.cam.ui.design.WotaShape
-import com.wotagei.cam.ui.design.WotaSpace
 import com.wotagei.cam.ui.design.WotaType
-import com.wotagei.cam.ui.design.wotaGlass
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -108,39 +125,109 @@ class StanceFeature private constructor(private val appContext: Context) {
      */
     @Suppress("UNUSED_PARAMETER")
     @Composable
-    fun ControlsPopup(gpuAllowed: Boolean, modifier: Modifier = Modifier) {
-        Column(
-            modifier
-                .widthIn(max = 320.dp)
-                .padding(horizontal = 2.dp, vertical = 1.dp),
-            verticalArrangement = Arrangement.spacedBy(WotaSpace.xs),
+    fun ControlsPopup(gpuAllowed: Boolean, modifier: Modifier = Modifier, onDismiss: (() -> Unit)? = null) {
+        val bright = LocalHudBright.current
+        GlassSurface(
+            modifier = modifier.widthIn(min = 248.dp, max = 304.dp),
+            tier = WotaGlass.regular,
+            corner = WotaShape.sheet,
+            cornerOverride = 18.dp,
+            tint = Color(0xFF0A0D14),
+            alphaOverride = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                if (bright) 0.62f else 0.50f
+            } else {
+                if (bright) 0.56f else 0.44f
+            },
+            borderAlphaOverride = 0.26f,
         ) {
-            Text(
-                text = "站位提示",
-                style = WotaType.title.copy(
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                ),
-                color = com.wotagei.cam.ui.design.HudAdaptive.bareText(com.wotagei.cam.ui.design.LocalHudBright.current, WotaColor.textHi),
-            )
-            HorizontalDivider(color = com.wotagei.cam.ui.design.HudAdaptive.border(com.wotagei.cam.ui.design.LocalHudBright.current, 0.18f))
-            Text(
-                text = "此版本为无AI站位指示版本，如需使用AI站位指示功能，请前往项目仓库获取",
-                style = WotaType.chip.copy(
-                    fontWeight = FontWeight.Normal,
-                    lineHeight = 19.sp,
-                ),
-                color = com.wotagei.cam.ui.design.HudAdaptive.bareText(com.wotagei.cam.ui.design.LocalHudBright.current, WotaColor.textHi),
-            )
-            Text(
-                text = "（full 变体内置 YOLO 站位检测、判定模型与安全区标定，可在录制前对站位偏差给出逐号位语音与画面提示）",
-                style = WotaType.label.copy(
-                    fontWeight = FontWeight.Normal,
-                    lineHeight = 16.sp,
-                ),
-                color = com.wotagei.cam.ui.design.HudAdaptive.bareSubText(com.wotagei.cam.ui.design.LocalHudBright.current, WotaColor.textMid),
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "AI 站位提示",
+                        style = WotaType.title.copy(
+                            fontSize = 12.5.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.3.sp,
+                        ),
+                        color = Color(0xFFF8FAFC),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFF0A0E17).copy(alpha = 0.52f))
+                            .border(0.5.dp, Color(0xFF60A5FA).copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Lite",
+                            style = WotaType.mono.copy(fontSize = 9.5.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium),
+                            color = Color(0xFF93C5FD),
+                            maxLines = 1,
+                        )
+                    }
+                    if (onDismiss != null) {
+                        Box(
+                            Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .border(0.5.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                                .clickable(onClick = onDismiss),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.close),
+                                tint = Color.White.copy(alpha = 0.80f),
+                                modifier = Modifier.size(12.dp),
+                            )
+                        }
+                    }
+                }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(0.5.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                0.0f to Color.Transparent,
+                                0.12f to Color.White.copy(alpha = 0.16f),
+                                0.88f to Color.White.copy(alpha = 0.16f),
+                                1.0f to Color.Transparent,
+                            )
+                        )
+                )
+                Text(
+                    text = "此版本为无AI站位指示版本，如需使用AI站位指示功能，请前往项目仓库获取",
+                    style = WotaType.chip.copy(
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Normal,
+                        lineHeight = 17.sp,
+                    ),
+                    color = Color(0xFFF1F5F9),
+                )
+                Text(
+                    text = "（full 变体内置 YOLO 站位检测、判定模型与安全区标定，可在录制前对站位偏差给出逐号位语音与画面提示）",
+                    style = WotaType.label.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Normal,
+                        lineHeight = 14.5.sp,
+                    ),
+                    color = Color(0xFF94A3B8),
+                )
+            }
         }
     }
 

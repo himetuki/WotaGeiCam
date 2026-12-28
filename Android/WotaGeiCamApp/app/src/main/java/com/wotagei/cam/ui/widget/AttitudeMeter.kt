@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,6 +36,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -146,11 +149,14 @@ fun AttitudeCard(roll: Float, pitch: Float, enabled: Boolean, card: Boolean = tr
         Modifier
     }
     val sizeModifier = if (numeric) {
-        Modifier.width(56.dp).height(72.dp)
+        // 数值态禁止写死固定高度：改用最小宽高 + 自适应包裹高度，防止 HarmonyOS / 厂商大行高字体下截断俯仰文本下半部分
+        Modifier.widthIn(min = 64.dp).heightIn(min = 76.dp).wrapContentHeight()
     } else {
         // 42×42dp 与右轨圆钮严格垂直同轴居中，紧凑贴边不歪斜
         Modifier.size(42.dp)
     }
+    @Suppress("DEPRECATION")
+    val noFontPad = PlatformTextStyle(includeFontPadding = false)
     CompositionLocalProvider(LocalDensity provides clampedDensity) {
     Box(
         modifier = surfaceModifier
@@ -160,37 +166,57 @@ fun AttitudeCard(roll: Float, pitch: Float, enabled: Boolean, card: Boolean = tr
                 onClickLabel = stringResource(R.string.level_mode_toggle),
                 role = Role.Button
             ) { numeric = !numeric },
-        contentAlignment = if (numeric) Alignment.CenterStart else Alignment.Center
+        contentAlignment = Alignment.Center
     ) {
         if (numeric) {
             Column(
-                Modifier.padding(start = 10.dp, top = 6.dp),
+                Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
                     text = stringResource(R.string.level_tag_roll),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 10.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 8.5.sp,
+                        lineHeight = 11.sp,
+                        platformStyle = noFontPad
+                    ),
                     color = WotaColor.textMid,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false
                 )
                 Text(
                     text = stringResource(R.string.level_angle_value, roll),
-                    style = MonoStyle.copy(fontSize = 12.sp, lineHeight = 15.sp),
+                    style = MonoStyle.copy(
+                        fontSize = 11.5.sp,
+                        lineHeight = 14.5.sp,
+                        platformStyle = noFontPad
+                    ),
                     color = if (kotlin.math.abs(roll) > 15f) WotaColor.warn else WotaColor.textHi,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false
                 )
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = stringResource(R.string.level_tag_pitch),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 10.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 8.5.sp,
+                        lineHeight = 11.sp,
+                        platformStyle = noFontPad
+                    ),
                     color = WotaColor.textMid,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false
                 )
                 Text(
                     text = stringResource(R.string.level_angle_value, pitch),
-                    style = MonoStyle.copy(fontSize = 12.sp, lineHeight = 15.sp),
+                    style = MonoStyle.copy(
+                        fontSize = 11.5.sp,
+                        lineHeight = 14.5.sp,
+                        platformStyle = noFontPad
+                    ),
                     color = if (kotlin.math.abs(pitch) > 15f) WotaColor.warn else WotaColor.textHi,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         } else {

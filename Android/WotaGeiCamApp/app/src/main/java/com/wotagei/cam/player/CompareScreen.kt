@@ -1020,15 +1020,22 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                 .graphicsLayer { alpha = backAlpha }
         )
 
-        // 左纵向紧凑贴边折叠 Dock：全部控件一屏直出，无需上下滑动
+        // 对称水平安全边距：与内置播放器同源，同时避让横屏刘海/水滴/挖孔与系统边缘手势返回死区
+        val cmpDockDensity = androidx.compose.ui.platform.LocalDensity.current
+        val cmpDockSafeH = run {
+            val navCutout = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
+            val leftDp = with(cmpDockDensity) { navCutout.getLeft(cmpDockDensity, androidx.compose.ui.unit.LayoutDirection.Ltr).toDp() }
+            val rightDp = with(cmpDockDensity) { navCutout.getRight(cmpDockDensity, androidx.compose.ui.unit.LayoutDirection.Ltr).toDp() }
+            maxOf(leftDp, rightDp, 28.dp) + 10.dp
+        }
+        // 左纵向紧凑悬浮折叠 Dock：对称大安全边距，远离边缘与刘海，触控灵敏
         androidx.compose.animation.AnimatedVisibility(
             visible = controlsVisible,
             enter = fadeIn(motion.float),
             exit = fadeOut(motion.float),
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Start))
-                .padding(top = 12.dp, bottom = 64.dp)
+                .padding(start = cmpDockSafeH, top = 12.dp, bottom = 64.dp)
         ) {
             SideDock(
                 side = DockSide.Left,
@@ -1116,15 +1123,14 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
             }
         }
 
-        // 右纵向紧凑贴边折叠 Dock：7 项一屏完整可见，彻底免滚动
+        // 右纵向紧凑悬浮折叠 Dock：与左 Dock 完全对称的大安全边距
         androidx.compose.animation.AnimatedVisibility(
             visible = controlsVisible,
             enter = fadeIn(motion.float),
             exit = fadeOut(motion.float),
             modifier = Modifier
                 .align(Alignment.CenterEnd)
-                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.End))
-                .padding(top = 12.dp, bottom = 64.dp)
+                .padding(end = cmpDockSafeH, top = 12.dp, bottom = 64.dp)
         ) {
             SideDock(
                 side = DockSide.Right,
