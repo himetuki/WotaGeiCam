@@ -410,11 +410,13 @@ private fun SizePill(
     WotaPillPopup(
         anchor, onClose,
         frameless = false,
+        translucent = true,
+        showDismiss = false,
         title = stringResource(R.string.cam_p_size),
         valueText = sizeText(size),
-        maxWidth = 400.dp,
-        contentPadding = 20.dp,
-        verticalPadding = 20.dp
+        maxWidth = 304.dp,
+        contentPadding = 13.dp,
+        verticalPadding = 10.dp
     ) {
         if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
         if (options.isEmpty()) Note(R.string.unsupported_by_device, WotaColor.warn)
@@ -571,11 +573,13 @@ private fun FpsPill(
     WotaPillPopup(
         anchor, onClose,
         frameless = false,
+        translucent = true,
+        showDismiss = false,
         title = stringResource(R.string.cam_p_fps),
         valueText = fps.value.toString(),
-        maxWidth = 400.dp,
-        contentPadding = 20.dp,
-        verticalPadding = 20.dp
+        maxWidth = 296.dp,
+        contentPadding = 13.dp,
+        verticalPadding = 10.dp
     ) {
         if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
         FpsChoices(
@@ -793,11 +797,13 @@ private fun ShutterPill(
     WotaPillPopup(
         anchor, onClose,
         frameless = false,
+        translucent = true,
+        showDismiss = false,
         title = stringResource(R.string.cam_p_shutter),
         valueText = currentText,
-        maxWidth = 360.dp,
-        contentPadding = 20.dp,
-        verticalPadding = 20.dp
+        maxWidth = 272.dp,
+        contentPadding = 13.dp,
+        verticalPadding = 10.dp
     ) {
         // 快门不在录制中可调白名单（A4）：能开窗看档位，但控件全部禁用
         if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
@@ -925,11 +931,13 @@ private fun IsoPill(
     WotaPillPopup(
         anchor, onClose,
         frameless = false,
+        translucent = true,
+        showDismiss = false,
         title = stringResource(R.string.cam_p_iso),
         valueText = iso.value.toString(),
-        maxWidth = 380.dp,
-        contentPadding = 20.dp,
-        verticalPadding = 20.dp
+        maxWidth = 276.dp,
+        contentPadding = 13.dp,
+        verticalPadding = 10.dp
     ) {
         AeModeRow(params, ability, enabled = editable)
         if (hi > lo) {
@@ -968,11 +976,13 @@ private fun EvPill(
     WotaPillPopup(
         anchor, onClose,
         frameless = false,
+        translucent = true,
+        showDismiss = false,
         title = stringResource(R.string.cam_p_ev),
         valueText = evText(ev.value, evStep),
-        maxWidth = 380.dp,
-        contentPadding = 20.dp,
-        verticalPadding = 20.dp
+        maxWidth = 276.dp,
+        contentPadding = 13.dp,
+        verticalPadding = 10.dp
     ) {
         AeModeRow(params, ability, enabled = editable)
         if (hi <= lo) {
@@ -1015,11 +1025,13 @@ private fun WbPill(
     WotaPillPopup(
         anchor, onClose,
         frameless = false,
+        translucent = true,
+        showDismiss = false,
         title = stringResource(R.string.cam_p_wb),
         valueText = names.getOrElse(wbMode.ordinal) { "" },
-        maxWidth = 380.dp,
-        contentPadding = 20.dp,
-        verticalPadding = 20.dp
+        maxWidth = 280.dp,
+        contentPadding = 13.dp,
+        verticalPadding = 10.dp
     ) {
         // 白平衡属录制中可调白名单（A4）：预设行保持可选，否则手动组（色温/色调）不可达
         // 画布 36/37：9 档 3 列等宽玻璃按钮（自动/白炽灯/荧光灯…手动色温），保留 XML 门控与写入逻辑。
@@ -1115,11 +1127,13 @@ private fun ZoomPill(
     WotaPillPopup(
         anchor, onClose,
         frameless = false,
+        translucent = true,
+        showDismiss = false,
         title = stringResource(R.string.cam_p_zoom),
         valueText = fmtX(zoom.value),
-        maxWidth = 380.dp,
-        contentPadding = 20.dp,
-        verticalPadding = 20.dp
+        maxWidth = 276.dp,
+        contentPadding = 13.dp,
+        verticalPadding = 10.dp
     ) {
         // 2026-10-17 需求：变焦快捷倍率 chip 删除，档位全部由刻度滑杆承担
         if (hi > lo) {
@@ -1209,11 +1223,13 @@ private fun FocusPill(
     WotaPillPopup(
         anchor, onClose,
         frameless = false,
+        translucent = true,
+        showDismiss = false,
         title = stringResource(R.string.pill_focus),
         valueText = names.getOrElse(afMode.ordinal) { "" },
-        maxWidth = 360.dp,
-        contentPadding = 20.dp,
-        verticalPadding = 20.dp
+        maxWidth = 272.dp,
+        contentPadding = 13.dp,
+        verticalPadding = 10.dp
     ) {
         // 画布 46/47：对焦模式分组标签 + 2×2 等宽玻璃按钮（不再内容宽小胶囊）
         Text(
@@ -1325,11 +1341,13 @@ private fun BitratePill(anchor: IntRect, params: WotaParams, editable: Boolean, 
     WotaPillPopup(
         anchor, onClose,
         frameless = false,
+        translucent = true,
+        showDismiss = false,
         title = stringResource(R.string.cam_p_bitrate),
         valueText = "${bitrate / 1_000_000} Mbps",
-        maxWidth = 380.dp,
-        contentPadding = 20.dp,
-        verticalPadding = 20.dp
+        maxWidth = 276.dp,
+        contentPadding = 13.dp,
+        verticalPadding = 10.dp
     ) {
         if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
         // 画布 40/41：码率标签 + 5 档 3 列等宽玻璃按钮（5/10/20/35/50 Mbps），20 档示例选中；
@@ -1382,11 +1400,13 @@ private fun FlashPill(
     WotaPillPopup(
         anchor, onClose,
         frameless = false,
+        translucent = true,
+        showDismiss = false,
         title = stringResource(R.string.cam_p_flash),
         valueText = names.getOrElse(flash.ordinal) { "" },
-        maxWidth = 360.dp,
-        contentPadding = 20.dp,
-        verticalPadding = 20.dp
+        maxWidth = 264.dp,
+        contentPadding = 13.dp,
+        verticalPadding = 10.dp
     ) {
         if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
         if (!available) Note(R.string.unsupported_by_device, WotaColor.warn)
@@ -1427,11 +1447,13 @@ private fun RefLinePill(anchor: IntRect, params: WotaParams, editable: Boolean, 
     WotaPillPopup(
         anchor, onClose,
         frameless = false,
+        translucent = true,
+        showDismiss = false,
         title = stringResource(R.string.cam_refline_title),
         valueText = stringResource(R.string.cam_refline_count, RefLineType.typesOf(mask).size),
-        maxWidth = 420.dp,
-        contentPadding = 20.dp,
-        verticalPadding = 20.dp
+        maxWidth = 296.dp,
+        contentPadding = 13.dp,
+        verticalPadding = 10.dp
     ) {
         if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
         PillChoices(
@@ -1482,12 +1504,14 @@ private fun MonitorPill(
     WotaPillPopup(
         anchor, onClose,
         frameless = false,
+        translucent = true,
+        showDismiss = false,
         title = stringResource(R.string.cam_monitor_title),
         valueText = if (!gpuMode) stringResource(R.string.cam_monitor_direct_meta)
         else effectNames.getOrElse(effect.ordinal) { "" },
-        maxWidth = 380.dp,
-        contentPadding = 20.dp,
-        verticalPadding = 20.dp
+        maxWidth = 296.dp,
+        contentPadding = 13.dp,
+        verticalPadding = 10.dp
     ) {
         // 常驻口径（25 号计划 B4）：监看叠加是判读工具，只上屏——录制中可调，但改了不动成片。
         // 放在效果档之上，用户切档前就看得到；与"录制中不可调"的只读提示是两件事（后者对
@@ -1632,13 +1656,15 @@ private fun GlowPill(
     WotaPillPopup(
         anchor, onClose,
         frameless = false,
+        translucent = true,
+        showDismiss = false,
         title = stringResource(R.string.cam_pill_glow),
         valueText = stringResource(
             if (glow.colorOnly) R.string.cam_glow_color_wheel else R.string.cam_glow_color_pixel
         ),
-        maxWidth = 380.dp,
-        contentPadding = 20.dp,
-        verticalPadding = 20.dp
+        maxWidth = 296.dp,
+        contentPadding = 13.dp,
+        verticalPadding = 10.dp
     ) {
         if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
         // 常驻口径：进成片（与监看面板的"只上屏"相反，两处各说各的，不许含糊）
@@ -1927,13 +1953,15 @@ private fun EchoPill(
     WotaPillPopup(
         anchor, onClose,
         frameless = false,
+        translucent = true,
+        showDismiss = false,
         title = stringResource(R.string.cam_pill_echo),
         valueText = stringResource(
             if (trail) R.string.cam_echo_mode_trail else R.string.cam_echo_mode_keep
         ),
-        maxWidth = 380.dp,
-        contentPadding = 20.dp,
-        verticalPadding = 20.dp
+        maxWidth = 296.dp,
+        contentPadding = 13.dp,
+        verticalPadding = 10.dp
     ) {
         if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
         // 常驻口径：进成片（与监看面板的"只上屏"相反；与 Glow/TONE 同一套说明纪律）
@@ -2140,10 +2168,12 @@ private fun TonePill(
     WotaPillPopup(
         anchor, onClose,
         frameless = false,
+        translucent = true,
+        showDismiss = false,
         title = stringResource(R.string.cam_tone_title),
-        maxWidth = 360.dp,
-        contentPadding = 20.dp,
-        verticalPadding = 20.dp
+        maxWidth = 276.dp,
+        contentPadding = 13.dp,
+        verticalPadding = 10.dp
     ) {
         if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
         // 常驻口径：进成片（与监看面板的"只上屏"相反；与 Glow 同一套说明纪律）
@@ -2248,11 +2278,13 @@ private fun LensPill(
     WotaPillPopup(
         anchor, onClose,
         frameless = false,
+        translucent = true,
+        showDismiss = false,
         title = stringResource(R.string.cam_p_lens),
         valueText = currentLabel,
-        maxWidth = 400.dp,
-        contentPadding = 20.dp,
-        verticalPadding = 20.dp
+        maxWidth = 296.dp,
+        contentPadding = 13.dp,
+        verticalPadding = 10.dp
     ) {
         if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
         if (items.isEmpty()) {
@@ -2320,11 +2352,13 @@ private fun StabPill(
     WotaPillPopup(
         anchor, onClose,
         frameless = false,
+        translucent = true,
+        showDismiss = false,
         title = stringResource(R.string.cam_p_stab),
         valueText = names.getOrElse(stabilize.ordinal) { "" },
-        maxWidth = 360.dp,
-        contentPadding = 20.dp,
-        verticalPadding = 20.dp
+        maxWidth = 264.dp,
+        contentPadding = 13.dp,
+        verticalPadding = 10.dp
     ) {
         if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
         // 画布 52/53：四档 2×2 等宽玻璃按钮；能力可用性与点选即关闭保持原样。
@@ -2393,11 +2427,13 @@ private fun DenoisePill(
     WotaPillPopup(
         anchor, onClose,
         frameless = false,
+        translucent = true,
+        showDismiss = false,
         title = stringResource(R.string.cam_pill_denoise),
         valueText = videoNames.getOrElse(video.ordinal) { "" },
-        maxWidth = 380.dp,
-        contentPadding = 20.dp,
-        verticalPadding = 20.dp
+        maxWidth = 280.dp,
+        contentPadding = 13.dp,
+        verticalPadding = 10.dp
     ) {
         if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
 
@@ -2481,11 +2517,13 @@ private fun StoragePill(anchor: IntRect, params: WotaParams, freeMb: Long, edita
     WotaPillPopup(
         anchor, onClose,
         frameless = false,
+        translucent = true,
+        showDismiss = false,
         title = stringResource(R.string.cam_free_space_title),
         valueText = freeSpaceText(freeMb),
-        maxWidth = 380.dp,
-        contentPadding = 20.dp,
-        verticalPadding = 20.dp
+        maxWidth = 276.dp,
+        contentPadding = 13.dp,
+        verticalPadding = 10.dp
     ) {
         if (!editable) Note(R.string.cam_recording_readonly, WotaColor.warn)
         PillChoices(
@@ -2509,8 +2547,8 @@ private fun Note(res: Int, color: Color? = null) {
 private fun NoteText(text: String, color: Color? = null) {
     Text(
         text = text,
-        style = WotaType.caption,
-        color = color ?: WotaColor.textMid,
+        style = WotaType.caption.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
+        color = color ?: Color(0xFF94A3B8),
         // 封宽（2026-10-05 紧凑化）：长说明句不封宽会把弹窗顶到 400dp 上限，
         // 改成在 220dp 内折行——弹窗面积由档位行决定，说明文字只往下加行
         modifier = Modifier.widthIn(max = 220.dp)

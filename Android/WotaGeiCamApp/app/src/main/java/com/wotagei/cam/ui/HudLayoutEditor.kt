@@ -318,10 +318,14 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         )
     }
     val readoutArea = baseArea.copy(bottomAvoidDp = readoutPlan.bottomAvoidDp)
+    // 竖 Dock 顶部同时让开操作栏与顶栏胶囊组自身高度，防止默认态下顶栏与左/右竖 Dock 互叠报错。
+    val topCardH = zoneRects[HudZone.TOP].dpHeightToDp(density)
+    val dockTopAvoidDp = if (topCardH > 0) chromeAvoidDp + topCardH + WotaSpace.xs.value.roundToInt() else chromeAvoidDp
     // 与录制页同一条：右竖 Dock 的下界还要让开读数块那一截，但同一条横带上取大不求和。
     // 10-01 第 5 项起两枚竖 Dock 都改读 dockBottomAvoidDp——只避**真横向重叠**的邻居（底栏居中，
     // 常规屏宽下与竖 Dock 不叠，那整条 72dp 不再白让）；编辑器与录制页必须同账，同一条函数同一批输入。
     val rightArea = baseArea.copy(
+        topAvoidDp = dockTopAvoidDp,
         bottomAvoidDp = dockBottomAvoidDp(
             safeWidthDp = safeW,
             dockWidthDp = zoneRects[HudZone.RIGHT].dpWidthToDp(density),   // 实测宽；0 = 首帧还没量到
@@ -334,6 +338,7 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     )
     // 左 Dock 同一条账、fromEnd = false：读数块在右缘 ⇒ 读数那两枚入参不参与左支，显式传 0
     val leftArea = baseArea.copy(
+        topAvoidDp = dockTopAvoidDp,
         bottomAvoidDp = dockBottomAvoidDp(
             safeWidthDp = safeW,
             dockWidthDp = zoneRects[HudZone.LEFT].dpWidthToDp(density),
@@ -762,7 +767,17 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     ctx,
                     zoneBandHeight(HudZone.LEFT, leftArea),
                     draft.defaultGridOf(HudZone.LEFT, gridPlan),   // #80 锚定与预留的唯一来源
-                    frostVisible = true   // 编辑页拖拽位移另有壳层回报，无滑出撤板一回事
+                    frostVisible = true,   // 编辑页拖拽位移另有壳层回报，无滑出撤板一回事
+                    overrideRailSpec = com.wotagei.cam.ui.design.HudRailSpec(
+                        button = 26.dp,
+                        icon = 14.dp,
+                        label = androidx.compose.ui.unit.TextUnit(8f, androidx.compose.ui.unit.TextUnitType.Sp),
+                        dotGap = 1.dp,
+                        itemGap = 2.dp,
+                        edgeInset = 8.dp,
+                        pitch = 34.dp,
+                        labelLineHeight = androidx.compose.ui.unit.TextUnit(9.5f, androidx.compose.ui.unit.TextUnitType.Sp),
+                    )
                 )
             }
             HudZoneBox(
@@ -780,7 +795,17 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     ctx,
                     zoneBandHeight(HudZone.RIGHT, rightArea),
                     draft.defaultGridOf(HudZone.RIGHT, gridPlan),   // #80 锚定与预留的唯一来源
-                    frostVisible = true
+                    frostVisible = true,
+                    overrideRailSpec = com.wotagei.cam.ui.design.HudRailSpec(
+                        button = 26.dp,
+                        icon = 14.dp,
+                        label = androidx.compose.ui.unit.TextUnit(8f, androidx.compose.ui.unit.TextUnitType.Sp),
+                        dotGap = 1.dp,
+                        itemGap = 2.dp,
+                        edgeInset = 8.dp,
+                        pitch = 34.dp,
+                        labelLineHeight = androidx.compose.ui.unit.TextUnit(9.5f, androidx.compose.ui.unit.TextUnitType.Sp),
+                    )
                 )
             }
             HudZoneBox(

@@ -127,12 +127,16 @@ fun GlassSurface(
     corner: Dp = WotaShape.sheet,
     tint: Color = WotaColor.surface,
     layer: Int = LocalGlassLayer.current,
+    alphaOverride: Float? = null,
+    borderAlphaOverride: Float? = null,
+    cornerOverride: Dp? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val shape: Shape = RoundedCornerShape(corner)
+    val shape: Shape = RoundedCornerShape(cornerOverride ?: corner)
     val supportsBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val degrade = wotaGlassShouldDegrade(layer)
-    val alpha = glassAlphaFor(tier, layer, supportsBlur)
+    val alpha = alphaOverride ?: glassAlphaFor(tier, layer, supportsBlur)
+    val edgeAlpha = borderAlphaOverride ?: tier.borderAlpha
     val clipModifier = Modifier.clip(shape)
     Box(modifier.then(clipModifier)) {
         // 背景层：API 31+ 才真的上模糊；采用光学微渐变底色增强玻璃厚度感
@@ -146,7 +150,7 @@ fun GlassSurface(
         Box(
             Modifier
                 .matchParentSize()
-                .border(0.75.dp, glassEdgeBrush(Color.White, tier.borderAlpha), shape)
+                .border(0.75.dp, glassEdgeBrush(Color.White, edgeAlpha), shape)
         )
         CompositionLocalProvider(LocalGlassLayer provides layer + 1) {
             content()

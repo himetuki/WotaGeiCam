@@ -23,7 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -44,6 +44,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
@@ -77,12 +78,9 @@ import androidx.compose.runtime.LaunchedEffect
 private const val MAX_HEIGHT_RATIO = 0.62f
 
 /**
- * 弹窗内滑杆的最大宽（2026-10-05 紧凑化裁决）：滑杆要一段可用的拖动行程，不能像档位 chip 那样
- * 收成内容宽，但也不该把整枚弹窗顶到 400dp——封顶后滑杆行只在这段宽里铺，弹窗宽度改由
- * 「最宽的档位行/读数行」与它一起决定。
- * **真机可调点**：嫌行程短就加大，上限是 400dp 的弹窗 max。
+ * 弹窗内滑杆的最大宽（紧凑专业调参行程）：缩短整体弹窗宽度，避免取景器浮层过于肥宽。
  */
-private val PILL_SLIDER_MAX_WIDTH = 220.dp
+private val PILL_SLIDER_MAX_WIDTH = 188.dp
 
 /**
  * 就近锚定的胶囊小弹窗（仿 HarmonyOS Next 的控件级浮层）。
@@ -201,67 +199,64 @@ fun PillToggles(
                     val on = opt.enabled && enabled
                     val adaptive = LocalHudPopupAdaptive.current
                     val bright = LocalHudBright.current
-                    // 画布 44/45：14×14 r4 复选框 + 11–12sp 标签，两列行式；整行 48dp 命中。
+                    // 紧凑双列多选行：矢量对勾 + 精细 15dp 复选框 + 缩窄最小宽，整体更精致利落。
                     // 仍用 weight(1f, fill = false) 保持弹窗「内容定宽」紧凑口径（不新增裸 weight）。
                     Row(
                         modifier = Modifier
                             .weight(1f, fill = false)
-                            .widthIn(min = 128.dp)
-                            .heightIn(min = WotaHit.min)
+                            .widthIn(min = 102.dp)
+                            .heightIn(min = 34.dp)
                             .clickable(enabled = on) { onToggle(opt) }
-                            .padding(vertical = 6.dp),
+                            .padding(vertical = 4.dp, horizontal = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         val checked = isOn(opt)
-                        val boxShape = RoundedCornerShape(WotaShape.level2)
+                        val boxShape = RoundedCornerShape(4.dp)
                         Box(
                             Modifier
-                                .size(14.dp)
+                                .size(15.dp)
                                 .clip(boxShape)
                                 .background(
                                     when {
-                                        !on -> WotaColor.textLo.copy(alpha = 0.18f)
-                                        checked -> WotaColor.accent
-                                        else -> if (adaptive) HudAdaptive.fill(bright, 0.18f) else Color.White.copy(alpha = 0.06f)
+                                        !on -> WotaColor.textLo.copy(alpha = 0.16f)
+                                        checked -> Color(0xFF2563EB)
+                                        else -> Color(0xFF0A0D14).copy(alpha = 0.36f)
                                     }
                                 )
                                 .border(
-                                    1.dp,
+                                    0.75.dp,
                                     when {
-                                        !on -> WotaColor.textLo.copy(alpha = 0.45f)
-                                        checked -> WotaColor.accent
-                                        else -> if (adaptive) HudAdaptive.border(bright, 0.25f) else Color.White.copy(alpha = 0.25f)
+                                        !on -> WotaColor.textLo.copy(alpha = 0.40f)
+                                        checked -> Color(0xFF60A5FA)
+                                        else -> Color.White.copy(alpha = 0.24f)
                                     },
                                     boxShape,
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
                             if (checked) {
-                                Text(
-                                    text = "✓",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        lineHeight = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    ),
-                                    color = if (on) WotaColor.textHi else WotaColor.textLo,
-                                    maxLines = 1,
+                                Icon(
+                                    imageVector = Icons.Outlined.Check,
+                                    contentDescription = null,
+                                    tint = if (on) Color.White else WotaColor.textLo,
+                                    modifier = Modifier.size(11.dp),
                                 )
                             }
                         }
                         Text(
                             text = opt.label,
                             style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp,
+                                fontSize = 11.5.sp,
+                                lineHeight = 15.sp,
+                                fontWeight = if (checked) FontWeight.Medium else FontWeight.Normal,
                             ),
                             color = if (adaptive) {
-                                if (on) HudAdaptive.bareText(bright, WotaColor.textHi)
+                                if (on) HudAdaptive.bareText(bright, Color(0xFFF1F5F9))
                                 else HudAdaptive.bareSubText(bright, WotaColor.textMid)
-                            } else if (on) WotaColor.textHi else WotaColor.textLo,
+                            } else if (on) Color(0xFFF1F5F9) else WotaColor.textLo,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(start = 8.dp),
+                            modifier = Modifier.padding(start = 7.dp),
                         )
                     }
                 }
@@ -292,40 +287,40 @@ fun PillRowList(
                     // 2026-12-21：行底走 glassThin r8 分段样式（选中 brand 18% + 55% 边）。
                     .wotaGlass(
                         tier = WotaGlass.thin,
-                        shape = WotaShape.small,
-                        tint = if (row.active) WotaColor.accent else if (LocalHudPopupAdaptive.current) HudAdaptive.fillColor(LocalHudBright.current) else Color.White,
-                        tintAlpha = if (row.active) 0.18f else if (LocalHudPopupAdaptive.current) HudAdaptive.fillAlpha(LocalHudBright.current, 0.12f) else 0.06f,
-                        borderColor = if (row.active) WotaColor.accent else Color.White,
-                        borderAlpha = if (row.active) 0.55f else if (LocalHudPopupAdaptive.current) HudAdaptive.borderAlpha(LocalHudBright.current, 0.12f) else 0.12f,
+                        shape = RoundedCornerShape(9.dp),
+                        tint = if (row.active) Color(0xFF2563EB) else Color(0xFF0A0D14),
+                        tintAlpha = if (row.active) 0.34f else 0.38f,
+                        borderColor = if (row.active) Color(0xFF60A5FA) else Color.White,
+                        borderAlpha = if (row.active) 0.90f else 0.12f,
                     )
                     .clickable(enabled = enabled) { onPick(row) }
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    // 激活指示改用 accent 圆点：accent 换 HarmonyOS 蓝（2026-10-01）后
-                    // 蓝小字压 surface CR≈3.15 过不了正文档 4.5，但过图形档 3.0——
-                    // 文字保持 textHi，语义交给这枚图形件（原先是蓝字当指示，已撤）
                     if (row.active) {
                         Box(
                             Modifier
                                 .padding(end = 6.dp)
                                 .size(6.dp)
                                 .clip(androidx.compose.foundation.shape.CircleShape)
-                                .background(WotaColor.accent)
+                                .background(Color(0xFF60A5FA))
                         )
                     }
                     Text(
                         text = row.label,
-                        style = WotaType.chip,
-                        color = if (enabled) WotaColor.textHi else WotaColor.textLo,
+                        style = WotaType.chip.copy(
+                            fontSize = 11.5.sp,
+                            fontWeight = if (row.active) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
+                        color = if (enabled) Color(0xFFF8FAFC) else WotaColor.textLo,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
                 Text(
                     text = row.detail,
-                    style = WotaType.label,
-                    color = WotaColor.textMid,
+                    style = WotaType.mono.copy(fontSize = 10.sp, lineHeight = 13.sp),
+                    color = if (row.active) Color(0xFFBAE6FD) else Color(0xFF94A3B8),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -340,16 +335,20 @@ private fun PillGroupLabel(text: String) {
     val bright = LocalHudBright.current
     Text(
         text = text,
-        style = WotaType.label,
-        color = if (adaptive) HudAdaptive.bareSubText(bright, WotaColor.textMid) else WotaColor.textMid,
+        style = WotaType.label.copy(
+            fontSize = 10.5.sp,
+            lineHeight = 14.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 0.4.sp,
+        ),
+        color = if (adaptive) HudAdaptive.bareSubText(bright, Color(0xFF94A3B8)) else Color(0xFF94A3B8),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
     )
 }
 
 /**
- * 弹窗内分段块（画布 28–65）：r8（WotaShape.chip）+ glassThin，选中 brand 18% 洗底 + 55% 描边，
- * 常态白 6% + 白 12% 边；文字 13sp（WotaType.chip），禁用退 textLo。
+ * 弹窗内精密光学选项格：紧凑 28dp 高 + 8dp 利落圆角；未选为极通透暗凹槽，选中为电影蓝光学微光。
  * 保留调用方传入的 weight(fill=false)（紧凑化守卫要求恰 4 处）。
  */
 @Composable
@@ -360,29 +359,31 @@ private fun PillSegment(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(WotaShape.chip)
+    val shape = RoundedCornerShape(8.dp)
     Box(
         modifier
-            .heightIn(min = 32.dp)
+            .heightIn(min = 28.dp)
             .wotaGlass(
                 tier = WotaGlass.thin,
                 shape = shape,
-                tint = if (selected) Color(0xFF2563EB) else Color.White,
-                tintAlpha = if (selected) 0.24f else 0.05f,
+                tint = if (selected) Color(0xFF2563EB) else Color(0xFF0A0D14),
+                tintAlpha = if (selected) 0.40f else 0.28f,
                 borderColor = if (selected) Color(0xFF60A5FA) else Color.White,
-                borderAlpha = if (selected) 0.85f else 0.11f,
+                borderAlpha = if (selected) 0.94f else 0.14f,
             )
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(horizontal = 9.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
             style = WotaType.chip.copy(
-                fontSize = 11.5.sp,
-                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                letterSpacing = 0.15.sp,
             ),
-            color = if (!enabled) WotaColor.textLo else Color.White.copy(alpha = if (selected) 0.96f else 0.84f),
+            color = if (!enabled) Color(0xFF64748B) else Color.White.copy(alpha = if (selected) 0.98f else 0.86f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -454,18 +455,14 @@ fun PillSlider(
         // 滑杆行封顶见 [PILL_SLIDER_MAX_WIDTH]：不封顶时 weight(fill=true) 的滑杆会把弹窗撑到最大宽
         Row(
             Modifier
-                .height(40.dp)
+                .height(34.dp)
                 .widthIn(max = PILL_SLIDER_MAX_WIDTH),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 画布 28–65 滑杆：3dp 细轨道 #262626 / 激活 brand / 12dp 白旋钮。
-            // M3 Slider 仍负责触摸、吸附与刻度索引（enabled 读同一枚 interactive），
-            // 其默认 4dp 轨道/20dp 旋钮透明化，由下层 Canvas 精确绘制设计规格；
-            // 唯一裸 weight(1f) 保留在此 Box 上（PopupCompactGuard 钉死恰 1 处）。
             Box(
                 Modifier
                     .weight(1f)
-                    .height(40.dp),
+                    .height(34.dp),
                 contentAlignment = Alignment.Center
             ) {
                 val span = tickRange.endInclusive - tickRange.start
@@ -477,52 +474,64 @@ fun PillSlider(
                         .fillMaxWidth()
                         .height(16.dp)
                 ) {
-                    val inset = 10.dp.toPx()
+                    val inset = 9.dp.toPx()
                     val trackLen = (size.width - inset * 2f).coerceAtLeast(1f)
                     val cy = size.height / 2f
-                    val trackH = 2.5.dp.toPx()
+                    val trackH = 3.dp.toPx()
                     val thumbR = 6.dp.toPx()
                     val x0 = inset
                     val thumbX = x0 + trackLen * fraction
-                    // 未激活轨（禁用时一起压暗）
+                    // 未激活光学槽轨
                     val trackIdle = if (adaptive) {
-                        if (bright) Color(0xFF1A1D20).copy(alpha = 0.78f) else Color.White.copy(alpha = 0.40f)
-                    } else WotaColor.surfaceHigh
+                        if (bright) Color(0xFF1A1D20).copy(alpha = 0.78f) else Color.White.copy(alpha = 0.34f)
+                    } else Color.White.copy(alpha = 0.16f)
                     drawRoundRect(
-                        color = if (interactive) trackIdle else trackIdle.copy(alpha = 0.55f),
+                        color = if (interactive) trackIdle else trackIdle.copy(alpha = 0.50f),
                         topLeft = Offset(x0, cy - trackH / 2f),
                         size = Size(trackLen, trackH),
                         cornerRadius = CornerRadius(trackH / 2f)
                     )
-                    // 已激活轨
-                    drawRoundRect(
-                        color = if (interactive) WotaColor.accent else WotaColor.textLo.copy(alpha = 0.45f),
-                        topLeft = Offset(x0, cy - trackH / 2f),
-                        size = Size((thumbX - x0).coerceAtLeast(0f), trackH),
-                        cornerRadius = CornerRadius(trackH / 2f)
-                    )
-                    // 梯刻度点（有梯时；禁用同样退暗）
+                    // 激活段：电影蓝→冰蓝渐亮光学条
+                    val activeLen = (thumbX - x0).coerceAtLeast(0f)
+                    if (activeLen > 0.5f) {
+                        drawRoundRect(
+                            brush = Brush.horizontalGradient(
+                                colors = if (interactive) {
+                                    listOf(Color(0xFF2563EB), Color(0xFF60A5FA))
+                                } else {
+                                    listOf(WotaColor.textLo.copy(alpha = 0.38f), WotaColor.textLo.copy(alpha = 0.38f))
+                                },
+                                startX = x0,
+                                endX = (x0 + activeLen).coerceAtLeast(x0 + 1f),
+                            ),
+                            topLeft = Offset(x0, cy - trackH / 2f),
+                            size = Size(activeLen, trackH),
+                            cornerRadius = CornerRadius(trackH / 2f)
+                        )
+                    }
+                    // 精密刻度光点
                     if (ticks != null && ticks.size >= 2) {
-                        val dotR = 1.2.dp.toPx()
+                        val dotR = 1.1.dp.toPx()
                         for (i in ticks.indices) {
                             val tx = x0 + trackLen * (i.toFloat() / (ticks.size - 1))
                             drawCircle(
                                 color = if (interactive) {
-                                    if (adaptive) {
-                                        if (bright) Color(0xFF0B0D10).copy(alpha = 0.45f) else Color.White.copy(alpha = 0.45f)
-                                    } else Color.White.copy(alpha = 0.28f)
-                                } else WotaColor.textLo.copy(alpha = 0.30f),
+                                    Color.White.copy(alpha = if (tx <= thumbX) 0.58f else 0.30f)
+                                } else WotaColor.textLo.copy(alpha = 0.28f),
                                 radius = dotR,
                                 center = Offset(tx, cy)
                             )
                         }
                     }
-                    // 12dp 旋钮（白；禁用退暗）
+                    // 双环光学金属推子：亮白外环 + 电影蓝微光内芯
                     drawCircle(
-                        color = if (interactive) {
-                            if (adaptive) { if (bright) Color(0xFF0B0D10) else Color.White } else WotaColor.textHi
-                        } else WotaColor.textLo.copy(alpha = 0.70f),
+                        color = if (interactive) Color(0xFFF8FAFC) else WotaColor.textLo.copy(alpha = 0.65f),
                         radius = thumbR,
+                        center = Offset(thumbX, cy)
+                    )
+                    drawCircle(
+                        color = if (interactive) Color(0xFF2563EB) else Color(0xFF475569),
+                        radius = 2.2.dp.toPx(),
                         center = Offset(thumbX, cy)
                     )
                 }
@@ -545,7 +554,7 @@ fun PillSlider(
                     onValueChangeFinished = onValueChangeFinished,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(40.dp),
+                        .height(34.dp),
                     colors = SliderDefaults.colors(
                         // 真实视觉全部由下层 Canvas 画；这里让 M3 默认图形透明，仅保留触摸层
                         thumbColor = Color.Transparent,
@@ -563,11 +572,11 @@ fun PillSlider(
             }
             Text(
                 text = format(shown),
-                style = WotaType.mono.copy(fontSize = 12.sp, lineHeight = 15.sp),
+                style = WotaType.mono.copy(fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium),
                 color = if (interactive) WotaColor.textHi else WotaColor.textLo,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(min = 54.dp).padding(start = 6.dp)
+                modifier = Modifier.widthIn(min = 44.dp).padding(start = 6.dp)
             )
         }
     }
@@ -627,6 +636,8 @@ fun WotaPillPopup(
     showDismiss: Boolean = true,
     /** 录制页 2026-12-22：无背景形态（完全不渲染 GlassSurface/霜板；紧凑头/无收起脚；其他页默认 false 不改） */
     frameless: Boolean = false,
+    /** 录制页取景器高透光学玻璃形态：拉高通透度（去掉闷黑遮罩）并采用紧凑精密抬头，不挡取景画面 */
+    translucent: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val density = LocalDensity.current
@@ -685,16 +696,16 @@ fun WotaPillPopup(
         val hasHeader = title != null || valueText != null
         val areaHeightDp = area.height / density.density
         val compactVertical = areaHeightDp < 460f
-        val effContentPad = if (compactVertical) minOf(contentPadding, 14.dp) else contentPadding
-        val effVerticalPad = if (compactVertical) minOf(verticalPadding, 10.dp) else verticalPadding
+        val effContentPad = if (compactVertical) minOf(contentPadding, 13.dp) else contentPadding
+        val effVerticalPad = if (compactVertical) minOf(verticalPadding, 9.dp) else verticalPadding
         val headerBand = if (hasHeader) {
-            if (frameless) 30f else if (compactVertical) 36f else 44f
+            if (frameless || translucent) 28f else if (compactVertical) 34f else 40f
         } else 0f
         val footerBand = if (showDismiss && !frameless) {
-            if (compactVertical) 38f else 44f
+            if (compactVertical) 36f else 40f
         } else 0f
         val dividerH = if (hasHeader && !frameless) 1f else 0f
-        val gapDp = if (compactVertical && !frameless) 6f else 8f
+        val gapDp = if (translucent) 7f else if (compactVertical && !frameless) 6f else 8f
         val gapCount = when {
             hasHeader && showDismiss -> 3
             hasHeader || showDismiss -> 2
@@ -786,7 +797,7 @@ fun WotaPillPopup(
         // 1vp 顶部高光（白 30%）+ 1vp 描边（白 20%）由 GlassSurface 统一绘制；深色层级用明度差，不用投影。
         GlassSurface(
             modifier = modifier
-                // 最大宽按窗口实际可用宽钳制：360dp 竖屏上 380/400/420dp 设计宽自动收窄，不溢出；
+                // 最大宽按窗口实际可用宽钳制：360dp 竖屏上设计宽自动收窄，不溢出；
                 // 仍保留「上限只是 max、内容定宽」的紧凑口径（2026-10-05 裁决）。
                 .widthIn(max = effectiveMaxWidth)
                 .onSizeChanged { popupSize = it }
@@ -797,22 +808,33 @@ fun WotaPillPopup(
                 },
             tier = WotaGlass.regular,
             corner = WotaShape.sheet,
-            tint = if (ambientBright) Color(0xFF0E1117) else Color(0xFF13161C),
+            cornerOverride = if (translucent) 18.dp else null,
+            tint = if (translucent) Color(0xFF0A0D14) else if (ambientBright) Color(0xFF0E1117) else Color(0xFF13161C),
+            alphaOverride = if (translucent) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                    if (ambientBright) 0.50f else 0.38f
+                } else {
+                    if (ambientBright) 0.44f else 0.32f
+                }
+            } else null,
+            borderAlphaOverride = if (translucent) 0.26f else null,
         ) {
-            // 深沉烟熏光学玻璃底衬：彻底隔绝底层参考线/文字重影，同时保留通透微光层次。
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .background(
-                        Color(0xFF0E1118).copy(
-                            alpha = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-                                if (ambientBright) 0.84f else 0.78f
-                            } else {
-                                if (ambientBright) 0.72f else 0.68f
-                            }
+            if (!translucent) {
+                // 非取景器页（如设置页暗底文字密集处）：保留深沉烟熏光学隔层，防止穿透下方文字重影。
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .background(
+                            Color(0xFF0E1118).copy(
+                                alpha = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                                    if (ambientBright) 0.84f else 0.78f
+                                } else {
+                                    if (ambientBright) 0.72f else 0.68f
+                                }
+                            )
                         )
-                    )
-            )
+                )
+            }
             Column(
                 Modifier.padding(horizontal = effContentPad, vertical = effVerticalPad),
                 verticalArrangement = Arrangement.spacedBy(gapDp.dp)
@@ -826,12 +848,12 @@ fun WotaPillPopup(
                             Text(
                                 text = title,
                                 style = MaterialTheme.typography.titleMedium.copy(
-                                    fontSize = 13.5.sp,
-                                    lineHeight = 18.sp,
+                                    fontSize = if (translucent) 12.5.sp else 13.5.sp,
+                                    lineHeight = 16.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 0.2.sp
+                                    letterSpacing = 0.3.sp
                                 ),
-                                color = Color(0xFFF3F5F9),
+                                color = Color(0xFFF8FAFC),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = true)
@@ -840,13 +862,22 @@ fun WotaPillPopup(
                             Box(Modifier.weight(1f, fill = true))
                         }
                         if (valueText != null) {
-                            Text(
-                                text = valueText,
-                                style = WotaType.mono.copy(fontSize = 10.sp, lineHeight = 13.sp),
-                                color = Color(0xFF93C5FD),
-                                maxLines = 1,
-                                modifier = Modifier.padding(end = 6.dp)
-                            )
+                            Box(
+                                Modifier
+                                    .padding(end = 6.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFF0A0E17).copy(alpha = 0.52f))
+                                    .border(0.5.dp, Color(0xFF60A5FA).copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = valueText,
+                                    style = WotaType.mono.copy(fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium),
+                                    color = Color(0xFF93C5FD),
+                                    maxLines = 1
+                                )
+                            }
                         }
                         Box(
                             Modifier
@@ -857,22 +888,36 @@ fun WotaPillPopup(
                         ) {
                             Box(
                                 Modifier
-                                    .size(26.dp)
+                                    .size(if (translucent) 23.dp else 26.dp)
                                     .clip(CircleShape)
                                     .background(Color.White.copy(alpha = 0.08f))
-                                    .border(0.75.dp, Color.White.copy(alpha = 0.14f), CircleShape),
+                                    .border(0.5.dp, Color.White.copy(alpha = 0.18f), CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     Icons.Filled.Close,
                                     contentDescription = stringResource(R.string.close),
-                                    tint = Color.White.copy(alpha = 0.78f),
-                                    modifier = Modifier.size(13.dp)
+                                    tint = Color.White.copy(alpha = 0.80f),
+                                    modifier = Modifier.size(12.dp)
                                 )
                             }
                         }
                     }
-                    HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.10f))
+                    // 光学发丝渐隐光边：中亮两端渐隐，替代生硬全宽灰横线
+                    Box(
+                        Modifier
+                            .height(0.5.dp)
+                            .align(Alignment.CenterHorizontally)
+                            .widthIn(min = 120.dp, max = effectiveMaxWidth)
+                            .background(
+                                Brush.horizontalGradient(
+                                    0.0f to Color.Transparent,
+                                    0.18f to Color.White.copy(alpha = 0.16f),
+                                    0.82f to Color.White.copy(alpha = 0.16f),
+                                    1.0f to Color.Transparent
+                                )
+                            )
+                    )
                 }
                 Column(
                     Modifier.heightIn(max = maxContentH).verticalScroll(rememberScrollState()),

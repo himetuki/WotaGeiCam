@@ -43,8 +43,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -805,16 +807,15 @@ fun PlayerScreen(
 
             val cm = LocalMotion.current
 
-            // 左纵向 Dock（画布 02/88/89）：A/B/循环/清除/循环模式；玻璃 thick r16；
-            // 面板内控件 glassThin；点把手折叠（页面会话态），行程 = 面板宽 62，动效走 LocalMotion.offset。
+            // 左纵向 Dock（画布 02/88/89）：紧贴屏幕左缘，不被横屏左侧挖孔 inset 推离边缘形成黑沟；
+            // 点把手折叠行程 = 面板宽，收起时把手严丝合缝贴紧屏幕左缘。
             AnimatedVisibility(
                 visible = chrome.dock,
                 enter = fadeIn(cm.float),
                 exit = fadeOut(cm.float),
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout))
-                    .padding(start = 4.dp)
+                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Start))
                     .padding(top = dockTopReserve, bottom = dockBottomReserve)
             ) {
                 SideDock(
@@ -881,16 +882,14 @@ fun PlayerScreen(
                 }
             }
 
-            // 右纵向 Dock（画布 02/88/89）：倍速/镜像/音轨（双音轨三控件）/光弧修复（实验门）/剪辑；
-            // 面板高可增长、内容超高时纵向滚动（dualAudio 时 5+3 项不溢出）。
+            // 右纵向 Dock（画布 02/88/89）：与左 Dock 对称紧贴屏幕右缘，内容超高时纵向滚动。
             AnimatedVisibility(
                 visible = chrome.dock,
                 enter = fadeIn(cm.float),
                 exit = fadeOut(cm.float),
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout))
-                    .padding(end = 4.dp)
+                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.End))
                     .padding(top = dockTopReserve, bottom = dockBottomReserve)
             ) {
                 SideDock(
@@ -1507,7 +1506,7 @@ private fun SideDock(
             if (side == DockSide.Right) {
                 DockHandle(side = side, collapsed = collapsed, onToggle = onToggleCollapsed)
             }
-            DockPanel(maxPanelHeight = panelMaxHeight, content = panelContent)
+            DockPanel(side = side, maxPanelHeight = panelMaxHeight, content = panelContent)
             if (side == DockSide.Left) {
                 DockHandle(side = side, collapsed = collapsed, onToggle = onToggleCollapsed)
             }
@@ -1515,21 +1514,32 @@ private fun SideDock(
     }
 }
 
-/** Dock 面板：glassThick r16；高度下限 363、可随内容增长，超过可用高度时纵向滚动。 */
+/** Dock 面板：单侧平直贴边抽屉造型（左 Dock 左平右圆、右 Dock 左圆右平），左右完全对称。 */
 @Composable
 private fun DockPanel(
+    side: DockSide,
     maxPanelHeight: Dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val minPanelHeight = minOf(DockPanelMinHeight, maxPanelHeight)
-    GlassSurface(
+    val panelShape = if (side == DockSide.Left) {
+        RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 16.dp, bottomEnd = 16.dp)
+    } else {
+        RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp, topEnd = 0.dp, bottomEnd = 0.dp)
+    }
+    Box(
         modifier = Modifier
             .width(DockPanelWidth)
             .heightIn(min = minPanelHeight, max = maxPanelHeight)
-            .pointerInput(Unit) {},
-        tier = WotaGlass.regular,
-        corner = 14.dp,
-        tint = ComposeColor(0xFF11151E)
+            .wotaGlass(
+                tier = WotaGlass.regular,
+                shape = panelShape,
+                tint = ComposeColor(0xFF10141D),
+                tintAlpha = 0.62f,
+                borderColor = ComposeColor.White,
+                borderAlpha = 0.16f
+            )
+            .pointerInput(Unit) {}
     ) {
         Column(
             modifier = Modifier

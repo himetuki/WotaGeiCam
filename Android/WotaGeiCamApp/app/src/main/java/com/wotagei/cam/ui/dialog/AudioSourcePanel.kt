@@ -94,16 +94,16 @@ fun AudioSourcePanel(
     val dampedDensity = remember(rawDensity) {
         Density(rawDensity.density, rawDensity.fontScale.coerceAtMost(1.05f))
     }
-    // 画布 62/63：400 宽壳、内距 20（标题行 + 右上圆底 × + 分隔线由 WotaPillPopup 统一绘制；
-    // showDismiss = false 去掉与右上 × 重复的底部「收起」，为蓝牙权限说明与按钮留出充裕纵高）。
+    // 录制页取景器高透光学玻璃弹窗：缩短至 316dp、拉高透明度不遮挡取景画面
     WotaPillPopup(
         anchor,
         onDismiss,
         title = stringResource(R.string.audio_panel_title),
-        maxWidth = 400.dp,
-        contentPadding = 18.dp,
-        verticalPadding = 12.dp,
+        maxWidth = 316.dp,
+        contentPadding = 14.dp,
+        verticalPadding = 10.dp,
         showDismiss = false,
+        translucent = true,
     ) {
         CompositionLocalProvider(LocalDensity provides dampedDensity) {
         // A4 录制中只读：弹窗可开，两个开关禁用（BT 不在可调白名单）
@@ -159,14 +159,14 @@ private fun AudioTabSegment(
     Box(
         modifier
             .fillMaxWidth()
-            .heightIn(min = 30.dp)
+            .heightIn(min = 28.dp)
             .wotaGlass(
                 tier = WotaGlass.thin,
                 shape = shape,
-                tint = if (selected) Color(0xFF2563EB) else Color(0xFF161B26),
-                tintAlpha = if (selected) 0.26f else 0.72f,
+                tint = if (selected) Color(0xFF2563EB) else Color(0xFF0A0D14),
+                tintAlpha = if (selected) 0.36f else 0.36f,
                 borderColor = if (selected) Color(0xFF60A5FA) else Color.White,
-                borderAlpha = if (selected) 0.85f else 0.14f,
+                borderAlpha = if (selected) 0.90f else 0.14f,
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 5.dp),

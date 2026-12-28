@@ -239,7 +239,9 @@ fun CurvePopup(
                             .wotaGlass(
                                 tier = WotaGlass.regular,
                                 shape = RoundedCornerShape(WotaShape.sheet),
-                                tint = Color(0xFF131720),
+                                tint = Color(0xFF0A0D14),
+                                tintAlpha = 0.46f,
+                                borderAlpha = 0.24f,
                             )
                             // 面板本体是吞噬层：落在内边距/缝隙上的按压不外溢给关闭捕获层
                             // （子级钮/画布在 Main pass 先消费，这里只兜没人认领的）

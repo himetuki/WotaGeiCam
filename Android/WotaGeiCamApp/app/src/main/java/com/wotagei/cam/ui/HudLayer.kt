@@ -1725,25 +1725,54 @@ fun HudDockZone(
                     )
                     .then(Modifier.hudFrostDockRegistrar(plateRadiusPx, frostVisible, frostSlot))
             )
-            Column(
-                Modifier
-                    .animateContentSize(motion.intSize)
-                    .heightIn(max = bandHeightDp.dp)
-                    .verticalScroll(rememberScrollState())
-                    // 短屏 Mini/Compact 不再加 8dp 上下内距，让按 86% 规则算出的留白真实可见
-                    .padding(vertical = if (railSpec == HudRailSpec.Standard) WotaSpace.xs else 0.dp)
-                    .then(ctx.gridOf(zone)),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(railSpec.itemGap)
-            ) {
-                items.forEach { item ->
-                    HudEntryItem(
-                        item.entry,
-                        ctx,
-                        Modifier.ghostWhileDragged(ctx.hiddenEntry == item.entry),
-                        tier,
-                        clicksAccepted = true
-                    )
+            val useGrid = items.any { !it.cell.isDefault }
+            val density = LocalDensity.current
+            if (useGrid) {
+                Box(
+                    Modifier
+                        .animateContentSize(motion.intSize)
+                        .heightIn(max = bandHeightDp.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = WotaSpace.xs)
+                ) {
+                    HudEntryGrid(
+                        items = items,
+                        zone = zone,
+                        rowPitchPx = hudGridRowPitchPx(zone, density),
+                        heights = ctx.entryHeights,
+                        defaultCells = defaultCells,
+                        modifier = Modifier.then(ctx.gridOf(zone))
+                    ) { entry ->
+                        HudEntryItem(
+                            entry,
+                            ctx,
+                            Modifier.ghostWhileDragged(ctx.hiddenEntry == entry),
+                            tier,
+                            clicksAccepted = true
+                        )
+                    }
+                }
+            } else {
+                Column(
+                    Modifier
+                        .animateContentSize(motion.intSize)
+                        .heightIn(max = bandHeightDp.dp)
+                        .verticalScroll(rememberScrollState())
+                        // 短屏 Mini/Compact 不再加 8dp 上下内距，让按 86% 规则算出的留白真实可见
+                        .padding(vertical = if (railSpec == HudRailSpec.Standard) WotaSpace.xs else 0.dp)
+                        .then(ctx.gridOf(zone)),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(railSpec.itemGap)
+                ) {
+                    items.forEach { item ->
+                        HudEntryItem(
+                            item.entry,
+                            ctx,
+                            Modifier.ghostWhileDragged(ctx.hiddenEntry == item.entry),
+                            tier,
+                            clicksAccepted = true
+                        )
+                    }
                 }
             }
         }
@@ -1821,6 +1850,8 @@ fun HudReadoutZone(
         rowGap = 7.dp,
         rowPitch = 36.dp,
     )
+    val useGrid = gridItems.any { !it.cell.isDefault }
+    val density = LocalDensity.current
     CompositionLocalProvider(LocalHudReadoutSpec provides readoutSpec) {
     Column(
         modifier
@@ -1831,24 +1862,45 @@ fun HudReadoutZone(
         verticalArrangement = Arrangement.spacedBy(rowGap)
     ) {
         if (gridItems.isNotEmpty()) {
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(rowGap)
-            ) {
-                gridItems.chunked(perRow.coerceAtLeast(1)).forEach { rowItems ->
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(colGap),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        rowItems.forEach { entry ->
-                            Box(Modifier.width(cellWidth)) {
-                                HudEntryItem(
-                                    entry.entry, ctx,
-                                    Modifier.ghostWhileDragged(ctx.hiddenEntry == entry.entry),
-                                    chipTierFor(HudZone.READOUT),
-                                    // 读数块在 Dock 之外（#70 A 硬约束），永远不参与吸收，所以闸门恒开
-                                    clicksAccepted = true
-                                )
+            if (useGrid) {
+                HudEntryGrid(
+                    items = gridItems,
+                    zone = HudZone.READOUT,
+                    rowPitchPx = hudGridRowPitchPx(HudZone.READOUT, density),
+                    heights = ctx.entryHeights,
+                    defaultCells = defaultCells,
+                    modifier = Modifier.then(ctx.gridOf(HudZone.READOUT))
+                ) { entry ->
+                    Box(Modifier.width(cellWidth)) {
+                        HudEntryItem(
+                            entry, ctx,
+                            Modifier.ghostWhileDragged(ctx.hiddenEntry == entry),
+                            chipTierFor(HudZone.READOUT),
+                            // 读数块在 Dock 之外（#70 A 硬约束），永远不参与吸收，所以闸门恒开
+                            clicksAccepted = true
+                        )
+                    }
+                }
+            } else {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(rowGap)
+                ) {
+                    gridItems.chunked(perRow.coerceAtLeast(1)).forEach { rowItems ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(colGap),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            rowItems.forEach { entry ->
+                                Box(Modifier.width(cellWidth)) {
+                                    HudEntryItem(
+                                        entry.entry, ctx,
+                                        Modifier.ghostWhileDragged(ctx.hiddenEntry == entry.entry),
+                                        chipTierFor(HudZone.READOUT),
+                                        // 读数块在 Dock 之外（#70 A 硬约束），永远不参与吸收，所以闸门恒开
+                                        clicksAccepted = true
+                                    )
+                                }
                             }
                         }
                     }
