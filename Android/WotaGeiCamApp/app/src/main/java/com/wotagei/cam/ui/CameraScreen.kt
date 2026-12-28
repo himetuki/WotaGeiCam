@@ -1629,16 +1629,16 @@ fun CameraScreen(
     val leftRailArea = if (p1TallScreen) {
         leftArea.copy(topAvoidDp = 0, bottomAvoidDp = 0)
     } else {
-        // 手机横屏：为左上角「预览：原片」读数留出清晰呼吸间距，不再与左轨首颗圆钮紧贴；
-        // 左右轨都在屏幕两侧，与居中的 Dock 横向不重叠。
-        val previewExtraTop = if (renderMode == RenderMode.GPU) 20 else 0
-        leftArea.copy(topAvoidDp = leftArea.topAvoidDp + previewExtraTop, bottomAvoidDp = 0)
+        // 手机横屏：顶栏已贴顶收紧，仅给「预览：原片」留 6dp 呼吸缝；底侧微垫 24dp 使左右轨视觉重心整体上提，
+        // 消除屏幕上方大片空余。
+        val previewExtraTop = if (renderMode == RenderMode.GPU) 6 else 0
+        leftArea.copy(topAvoidDp = leftArea.topAvoidDp + previewExtraTop, bottomAvoidDp = 24)
     }
     val rightRailArea = if (p1TallScreen) {
         rightArea.copy(topAvoidDp = 0, bottomAvoidDp = 0)
     } else {
-        // 短屏读数块已左移让开右轨（见 HudReadoutZone end=56dp），右轨不再让读数那截高度
-        rightArea.copy(bottomAvoidDp = 0)
+        // 与左轨保持对称重心上提（底侧同垫 24dp），同时让开右下读数区不显拥挤
+        rightArea.copy(bottomAvoidDp = 24)
     }
     // 顶栏胶囊组的宽度上限：抽取前它待在 `fillMaxWidth` 的顶栏 Row 里，右边被设置入口顶死，
     // 装不下时靠 Text 的 maxLines+Ellipsis 收；搬进独立可拖容器后没有那层约束了，120% 文本 + 窄窗
@@ -2738,8 +2738,8 @@ fun CameraScreen(
                     // 凭证，跟着四周一起收掉就等于把录制指示藏了，所以这里与 [HudTopChrome] 同进同出。
                     // 宽度上限补回抽取前那条 fillMaxWidth Row 给的硬约束（见 topBarMaxWidthDp）：胶囊组一旦
                     // 脱离那行 Row 就没有布局兜底了，字宽估算是纯算术，估算偏了只会从右缘溢出去。
-                    // 画布 05 §1.1：顶栏左读数左缘 32dp、字号/行高与 05 表一致；nativeTopMinDp=26 让
-                    // 读数文本顶落到 y≈30dp（按钮组仍走 TopTopPad=16 → 可视顶≈20dp）。
+                    // 顶栏左读数紧贴屏幕上方并与右上 4 钮顶部齐平（手机短屏 8dp，平板大屏 18dp），
+                    // 彻底消除录制页上方大片空余。
                     HudZoneBox(
                         zone = HudZone.TOP,
                         placement = placementOf(HudZone.TOP),
@@ -2750,7 +2750,7 @@ fun CameraScreen(
                             .graphicsLayer {
                                 alpha = if (recording) 1f else (1f - dockSlide.value).coerceIn(0f, 1f)
                             },
-                        nativeTopMinDp = 26,
+                        nativeTopMinDp = if (p1TallScreen) 18 else 8,
                         onCardRect = { putCardRect(HudZone.TOP, it) }
                     ) {
                         HudTopZone(hudLayout.visibleOrderOf(HudZone.TOP, visibleEntries), hudCtx)

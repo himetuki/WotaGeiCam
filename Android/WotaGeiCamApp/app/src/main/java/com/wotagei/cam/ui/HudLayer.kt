@@ -260,8 +260,8 @@ internal val TopBarSpace = 44.dp
  */
 internal val HudEdgePad = WotaSpace.s
 
-/** 顶栏胶囊组定稿的上内边距（画布 05 §1.1：顶栏 4 钮 y=20，命中盒 38 → 上内边距 16 使可视顶缘≈20dp） */
-internal val TopTopPad = 16.dp
+/** 顶栏上内边距：紧凑贴顶 6dp，消除手机横屏顶栏上方的大片空余 */
+internal val TopTopPad = 6.dp
 
 /** 顶栏胶囊组内部的条目间隔（改前是 TopBar 那行的 `spacedBy(6.dp)`） */
 internal val TopRowGap = 6.dp
