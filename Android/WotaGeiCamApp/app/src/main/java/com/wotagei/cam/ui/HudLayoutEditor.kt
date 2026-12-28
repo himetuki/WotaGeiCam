@@ -276,12 +276,9 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     var originXPx by remember { mutableIntStateOf(0) }
     var originYPx by remember { mutableIntStateOf(0) }
-    // 编辑页的"顶栏避让量"就是自己这条操作栏压到多低（与录制页读顶栏实测高同一手法）。
-    // 回报的是**窗口坐标下的下缘 px**，不是内容高：内容高不含操作栏自己那圈上下内边距，
-    // 少算那 8dp 就会让顶栏那两枚仍压在操作栏的下内边距里（#79，量法与理由见 [chromeBandBottomDp]）。
-    // 挂在 `safeDrawingPadding()` 之内、那圈 padding 之外的链上，所以系统栏与挖孔那两截不会被重复扣。
-    var chromeBottomWinPx by remember { mutableIntStateOf(0) }
-    val chromeAvoidDp = chromeBandBottomDp(chromeBottomWinPx, originYPx, density.density)
+    // 操作栏已移至屏幕正中央（不再占用顶部空间），顶部避让恒为 0，
+    // 确保顶栏胶囊组与左右竖 Dock 100% 呈现录制页真实位置，不再被操作栏整体下推。
+    val chromeAvoidDp = 0
     val bottomOuterPadDp = BottomBarOuterPadV.value.roundToInt()
     val dockCardH = zoneRects[HudZone.BOTTOM].dpHeightToDp(density)
     val dockStripH = if (dockCardH > 0) dockCardH + 2 * bottomOuterPadDp
@@ -318,9 +315,11 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         )
     }
     val readoutArea = baseArea.copy(bottomAvoidDp = readoutPlan.bottomAvoidDp)
-    // 竖 Dock 顶部同时让开操作栏与顶栏胶囊组自身高度，防止默认态下顶栏与左/右竖 Dock 互叠报错。
+    // 竖 Dock 顶部同时让开顶栏自身高度与 TopTopPad 留白，防止默认态下顶栏全宽框与右竖 Dock 擦边误报重叠。
     val topCardH = zoneRects[HudZone.TOP].dpHeightToDp(density)
-    val dockTopAvoidDp = if (topCardH > 0) chromeAvoidDp + topCardH + WotaSpace.xs.value.roundToInt() else chromeAvoidDp
+    val dockTopAvoidDp = if (topCardH > 0) {
+        chromeAvoidDp + topCardH + TopTopPad.value.roundToInt() + WotaSpace.xs.value.roundToInt()
+    } else chromeAvoidDp
     // 与录制页同一条：右竖 Dock 的下界还要让开读数块那一截，但同一条横带上取大不求和。
     // 10-01 第 5 项起两枚竖 Dock 都改读 dockBottomAvoidDp——只避**真横向重叠**的邻居（底栏居中，
     // 常规屏宽下与竖 Dock 不叠，那整条 72dp 不再白让）；编辑器与录制页必须同账，同一条函数同一批输入。
@@ -721,11 +720,14 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         val noteW = noteLayout.size.width
                         val noteH = noteLayout.size.height
                         if (noteW <= 0 || noteH <= 0) return@drawBehind
+                        // 水印放在屏幕中腹偏下（避开居中悬浮的「返回/保存/恢复默认」操作栏），
+                        // 不碰底栏与左右 Dock，可读性更佳。
+                        val topY = (size.height * 0.56f - noteH / 2f).coerceIn(0f, (size.height - noteH).coerceAtLeast(0f))
                         drawText(
                             textLayoutResult = noteLayout,
                             topLeft = Offset(
                                 ((size.width - noteW) / 2f).coerceAtLeast(0f),
-                                ((size.height - noteH) / 2f).coerceAtLeast(0f)
+                                topY
                             )
                         )
                     }
@@ -1026,19 +1028,13 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             Density(density.density, density.fontScale.coerceAtMost(1.05f))
         }
         CompositionLocalProvider(LocalDensity provides barDensity) {
+        // 操作栏居中悬浮在屏幕中腹上方（离开顶部区域），绝不挤占顶栏与左右 Dock 的真实位置。
         Column(
             Modifier
-                .align(Alignment.TopStart)
-                .fillMaxWidth()
-                .safeDrawingPadding()
-                // 回报点挂在 safeDrawingPadding() **之内**、下面那圈 padding **之外**：这样量到的下缘
-                // 含操作栏自己的上下内边距（顶栏最低只许贴到它之下），不含系统栏与挖孔那两截
-                // （那两截安全区原点里已经扣过一次，再算就是双重让位——HudAreaDp 记着同一笔账）
-                .onGloballyPositioned { coords ->
-                    val bottom = coords.boundsInWindow().bottom.roundToInt()
-                    if (chromeBottomWinPx != bottom) chromeBottomWinPx = bottom
-                }
-                .padding(start = WotaSpace.s, end = WotaSpace.s, top = TopTopPad, bottom = WotaSpace.xs),
+                .align(Alignment.Center)
+                .offset(y = (-64).dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(WotaSpace.xs)
         ) {
             Row(

@@ -5,7 +5,9 @@
 package com.wotagei.cam.player
 
 import android.graphics.Color
+import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -16,6 +18,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -116,15 +119,20 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -313,9 +321,9 @@ private val PlayerPopupSectionTitleStyle = TextStyle(fontSize = 11.5.sp, lineHei
 private val PlayerPopupButtonStyle = TextStyle(fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
 private val PlayerPopupPercentStyle = MonoStyle.copy(fontSize = 10.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
 
-private val PlayerPopupContentWidth: Dp = 340.dp
-private val PlayerSpeedPopupContentWidth: Dp = 176.dp
-private val ClipPopupContentWidth: Dp = 360.dp
+private val PlayerPopupContentWidth: Dp = 256.dp
+private val PlayerSpeedPopupContentWidth: Dp = 152.dp
+private val ClipPopupContentWidth: Dp = 264.dp
 private val PlayerPopupButtonHeight: Dp = 36.dp
 
 /** 倍速档位文案（05 文档档位定版：0.1 / 0.3 / 0.5 / 0.75 / 1.0） */
@@ -589,10 +597,9 @@ fun PlayerScreen(
     }
 
     var controlsVisible by remember { mutableStateOf(true) }
-    // 左右 Dock 折叠态（画布 88/89）：仅页面会话态，不落盘（源码无对应 prefs key）；
-    // 默认展开，点把手切换，行程 = 面板自身宽 62。
-    var leftDockCollapsed by remember { mutableStateOf(false) }
-    var rightDockCollapsed by remember { mutableStateOf(false) }
+    // 左右 Dock 折叠态：默认收起（不挡画面、视野开阔），轻点边缘半圆把手即可展开；仅页面会话态。
+    var leftDockCollapsed by remember { mutableStateOf(true) }
+    var rightDockCollapsed by remember { mutableStateOf(true) }
     // 顶栏持久收起（29 §6.3）：进页读、点按写，冷启保持；chrome 四层的唯一真源是 playerChromeOf
     //（prefs 已在上方光弧段声明，直接复用同一份）
     var topBarCollapsed by remember { mutableStateOf(WotaSettings.playerTopBarCollapsed(prefs)) }
@@ -614,6 +621,41 @@ fun PlayerScreen(
     // 双指平移（2026-10-04）：与缩放同一手势，域由 pinchZoom 内 clampPan 夹住，捏回 1x 自动归零
     val pan = remember { mutableStateOf(Offset.Zero) }
     var dragFrac by remember { mutableStateOf<Float?>(null) }
+    // 进度条按住上滑→逐帧精调 + 实时帧预览状态
+    var frameScrubActive by remember { mutableStateOf(false) }
+    var frameScrubMs by remember { mutableLongStateOf(0L) }
+    var frameScrubXFrac by remember { mutableFloatStateOf(0.5f) }
+    var framePreviewBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    val frameRetriever = remember(clip.uri) {
+        runCatching {
+            MediaMetadataRetriever().apply { setDataSource(app, clip.uri) }
+        }.getOrNull()
+    }
+    DisposableEffect(frameRetriever) {
+        onDispose { runCatching { frameRetriever?.release() } }
+    }
+    LaunchedEffect(frameScrubActive, frameScrubMs, frameRetriever) {
+        if (!frameScrubActive || frameRetriever == null) {
+            if (!frameScrubActive) framePreviewBitmap = null
+            return@LaunchedEffect
+        }
+        val targetUs = (frameScrubMs.coerceAtLeast(0L)) * 1000L
+        val bmp = withContext(Dispatchers.IO) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                    frameRetriever.getScaledFrameAtTime(
+                        targetUs, MediaMetadataRetriever.OPTION_CLOSEST, 320, 180
+                    ) ?: frameRetriever.getScaledFrameAtTime(
+                        targetUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 320, 180
+                    )
+                } else {
+                    frameRetriever.getFrameAtTime(targetUs, MediaMetadataRetriever.OPTION_CLOSEST)
+                        ?: frameRetriever.getFrameAtTime(targetUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                }
+            }.getOrNull()
+        }
+        if (bmp != null) framePreviewBitmap = bmp.asImageBitmap()
+    }
     var tagDialog by remember { mutableStateOf(false) }
     var purgeDialog by remember { mutableStateOf(false) }
     var speedMenu by remember { mutableStateOf(false) }
@@ -1020,18 +1062,21 @@ fun PlayerScreen(
                             modifier = m,
                             pos = pos,
                             duration = duration,
+                            fps = fps,
                             fraction = fraction,
                             aFrac = aFrac,
                             bFrac = bFrac,
-                            chrome = chrome,
+                            frameScrubActive = frameScrubActive,
                             onDrag = { dragFrac = it },
                             onDragEnd = { frac ->
                                 engine.seekTo((frac * duration).toLong())
                                 dragFrac = null
+                                frameScrubActive = false
                             },
-                            onPullOut = {
-                                topBarCollapsed = false
-                                WotaSettings.setPlayerTopBarCollapsed(prefs, false)
+                            onFrameScrubChange = { active, frac, pointerX ->
+                                frameScrubActive = active
+                                frameScrubMs = (frac * duration).toLong().coerceIn(0L, duration)
+                                frameScrubXFrac = pointerX
                             }
                         )
                     }
@@ -1115,6 +1160,32 @@ fun PlayerScreen(
                     clipName = clip.name,
                     onBack = onBack,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+
+            // 顶栏收起时的展开钮：移至画面顶部右侧高透明，不挤占进度条空间也不遮挡观看。
+            if (chrome.pullOut) {
+                PullOutButton(
+                    onClick = {
+                        topBarCollapsed = false
+                        WotaSettings.setPlayerTopBarCollapsed(prefs, false)
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
+                        .padding(top = 6.dp, end = 10.dp)
+                )
+            }
+
+            // 进度条按住上滑逐帧精调时的实时帧画面预览浮窗（紧贴底栏上方、横向跟随手指）
+            if (frameScrubActive && chrome.dock) {
+                FramePreviewOverlay(
+                    bitmap = framePreviewBitmap,
+                    timeMs = frameScrubMs,
+                    fps = fps,
+                    pointerXFrac = frameScrubXFrac,
+                    bottomOffsetDp = dockBottomReserve + 8.dp,
+                    modifier = Modifier.fillMaxSize()
                 )
             }
 
@@ -1462,7 +1533,7 @@ internal fun AbRow(
 
 // region 画布 02 / 18 / 88 / 89 播放器主屏组件
 
-private enum class DockSide { Left, Right }
+internal enum class DockSide { Left, Right }
 
 /**
  * 左右纵向 Dock（画布 02/88/89）：面板 62×363 r16 glassThick + 内缘把手 36×71 r18 brand20%。
@@ -1474,7 +1545,7 @@ private enum class DockSide { Left, Right }
  * - 折叠态只存页面会话（remember），不落盘。
  */
 @Composable
-private fun SideDock(
+internal fun SideDock(
     side: DockSide,
     collapsed: Boolean,
     onToggleCollapsed: () -> Unit,
@@ -1664,7 +1735,7 @@ private fun PlayerDockItem(
 }
 
 @Composable
-private fun PlayerDockIconItem(
+internal fun PlayerDockIconItem(
     image: ImageVector,
     description: String,
     label: String?,
@@ -1690,7 +1761,7 @@ private fun PlayerDockIconItem(
 }
 
 @Composable
-private fun PlayerDockLetterItem(
+internal fun PlayerDockLetterItem(
     letter: String,
     letterSize: TextUnit,
     description: String,
@@ -1789,53 +1860,63 @@ private fun PlayerTopBarIcon(
     }
 }
 
-/** 底部进度卡（画布 02）：1206×64 r24 glassThick；时间 16sp、轨道 12dp、A/B 蓝标、蓝 thumb。 */
+/** 底部进度卡：满宽审片时间轴（展开顶栏钮已移至顶部右侧，绝不挤占进度条宽度），支持上滑逐帧精调。 */
 @Composable
 private fun ProgressCard(
     modifier: Modifier = Modifier,
     pos: Long,
     duration: Long,
+    fps: Float,
     fraction: Float,
     aFrac: Float?,
     bFrac: Float?,
-    chrome: PlayerChrome,
+    frameScrubActive: Boolean,
     onDrag: (Float) -> Unit,
     onDragEnd: (Float) -> Unit,
-    onPullOut: () -> Unit
+    onFrameScrubChange: (active: Boolean, frac: Float, pointerXFrac: Float) -> Unit
 ) {
     GlassSurface(
         modifier = modifier,
         tier = PlayerBarGlass,
         corner = 18.dp,
-        tint = ComposeColor(0xFF11151E)
+        tint = ComposeColor(0xFF11151E),
+        borderAlphaOverride = if (frameScrubActive) 0.42f else null
     ) {
         Row(
             modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp).pointerInput(Unit) {},
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(formatDuration(pos), style = PlayerTimeStyle, color = ComposeColor(0xFFF3F5F9), maxLines = 1)
+            Text(
+                formatDuration(pos),
+                style = PlayerTimeStyle,
+                color = if (frameScrubActive) ComposeColor(0xFF93C5FD) else ComposeColor(0xFFF3F5F9),
+                maxLines = 1
+            )
             WotaSeekBar(
                 fraction = fraction,
                 aFraction = aFrac,
                 bFraction = bFrac,
+                durationMs = duration,
+                fps = fps,
                 onDrag = onDrag,
                 onDragEnd = onDragEnd,
+                onFrameScrubChange = onFrameScrubChange,
                 modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
             )
             Text(formatDuration(duration), style = PlayerTimeStyle, color = ComposeColor(0xFF8B95A5), maxLines = 1)
-            if (chrome.pullOut) {
-                PullOutButton(onClick = onPullOut)
-            }
         }
     }
 }
 
+/** 顶栏收起时的展开钮：置于画面顶部右侧，高透明度轻盈玻璃圆钮，不挤占进度条且不干扰观影。 */
 @Composable
-private fun PullOutButton(onClick: () -> Unit) {
+private fun PullOutButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     Box(
-        modifier = Modifier
-            .padding(start = 6.dp)
-            .size(width = 44.dp, height = 44.dp)
+        modifier = modifier
+            .size(38.dp)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -1845,25 +1926,119 @@ private fun PullOutButton(onClick: () -> Unit) {
     ) {
         Box(
             Modifier
-                .size(width = PullOutWidth, height = PullOutHeight)
-                .clip(WotaShape.pill)
-                .background(ComposeColor(0xFF16A34A).copy(alpha = 0.28f))
-                .border(0.75.dp, ComposeColor(0xFF4ADE80).copy(alpha = 0.80f), WotaShape.pill),
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(ComposeColor(0xFF0A0D14).copy(alpha = 0.28f))
+                .border(0.5.dp, ComposeColor.White.copy(alpha = 0.20f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 Icons.Outlined.KeyboardArrowDown,
                 contentDescription = stringResource(R.string.player_top_bar_expand),
-                tint = PullOutGlyphColor,
-                modifier = Modifier.size(PullOutGlyphSize)
+                tint = ComposeColor.White.copy(alpha = 0.58f),
+                modifier = Modifier.size(16.dp)
             )
         }
     }
 }
 
-/** 右下运输组：帧后退 / 电影蓝微光播放暂停 / 帧步进。 */
+/** 进度条按住上滑逐帧精调的实时帧预览浮窗（16:9 实时解码缩略帧 + 时间码/帧序号）。 */
 @Composable
-private fun TransportGroup(
+private fun FramePreviewOverlay(
+    bitmap: ImageBitmap?,
+    timeMs: Long,
+    fps: Float,
+    pointerXFrac: Float,
+    bottomOffsetDp: Dp,
+    modifier: Modifier = Modifier
+) {
+    val safeFps = fps.coerceIn(12f, 120f)
+    val frameIndex = ((timeMs / 1000.0) * safeFps).roundToInt().coerceAtLeast(0)
+    val frameInSec = frameIndex % safeFps.roundToInt().coerceAtLeast(1)
+    BoxWithConstraints(modifier) {
+        val cardWidth = 172.dp
+        val margin = 12.dp
+        val maxLeft = (maxWidth - cardWidth - margin).coerceAtLeast(margin)
+        val rawLeft = maxWidth * pointerXFrac.coerceIn(0f, 1f) - cardWidth / 2
+        val clampedLeft = rawLeft.coerceIn(margin, maxLeft)
+        val cardShape = RoundedCornerShape(14.dp)
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = clampedLeft, bottom = bottomOffsetDp)
+                .width(cardWidth)
+                .wotaGlass(
+                    tier = WotaGlass.regular,
+                    shape = cardShape,
+                    tint = ComposeColor(0xFF0A0D14),
+                    tintAlpha = 0.68f,
+                    borderColor = ComposeColor(0xFF60A5FA),
+                    borderAlpha = 0.55f
+                )
+                .padding(6.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(90.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(ComposeColor.Black),
+                contentAlignment = Alignment.Center
+            ) {
+                if (bitmap != null) {
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    CircularProgressIndicator(
+                        color = ComposeColor(0xFF60A5FA),
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(ComposeColor(0xFF2563EB).copy(alpha = 0.72f))
+                        .border(0.5.dp, ComposeColor(0xFF93C5FD).copy(alpha = 0.85f), RoundedCornerShape(5.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                ) {
+                    Text(
+                        text = "逐帧",
+                        style = TextStyle(fontSize = 8.5.sp, lineHeight = 11.sp, fontWeight = FontWeight.SemiBold),
+                        color = ComposeColor.White
+                    )
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "${formatDuration(timeMs)}.${frameInSec.toString().padStart(2, '0')}",
+                    style = MonoStyle.copy(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold),
+                    color = ComposeColor(0xFFF8FAFC)
+                )
+                Text(
+                    text = "#$frameIndex",
+                    style = MonoStyle.copy(fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium),
+                    color = ComposeColor(0xFF93C5FD)
+                )
+            }
+        }
+    }
+}
+
+/** 右下/居中运输组：帧后退 / 电影蓝微光播放暂停 / 帧步进。 */
+@Composable
+internal fun TransportGroup(
     modifier: Modifier = Modifier,
     playing: Boolean,
     onStepBack: () -> Unit,
@@ -2423,7 +2598,7 @@ internal fun SpeedTierPopup(
     onPick: (Float) -> Unit,
     onDismiss: () -> Unit
 ) {
-    WotaPillPopup(anchor, onDismiss, showDismiss = false) {
+    WotaPillPopup(anchor, onDismiss, showDismiss = false, translucent = true) {
         Column(
             Modifier
                 .width(PlayerSpeedPopupContentWidth)
@@ -2521,7 +2696,8 @@ private fun ClipExportPopup(
         anchor = anchor,
         onDismiss = onDismiss,
         modifier = Modifier.widthIn(min = CLIP_POPUP_MIN_WIDTH),
-        showDismiss = false
+        showDismiss = false,
+        translucent = true
     ) {
         // 画布 72–75：外宽 400（内容 380 + 壳 20）；标题 15sp + × / 区间读数 / 分段 / 效果 chips / 实心主按钮。
         Column(
@@ -2867,7 +3043,7 @@ private fun TrackPickPopup(
     onPick: (SelectedTrack) -> Unit,
     onDismiss: () -> Unit
 ) {
-    WotaPillPopup(anchor, onDismiss, showDismiss = false) {
+    WotaPillPopup(anchor, onDismiss, showDismiss = false, translucent = true) {
         Column(
             Modifier
                 .width(PlayerPopupContentWidth)
@@ -2923,7 +3099,8 @@ private fun TrackExportPopup(
         anchor = anchor,
         onDismiss = onDismiss,
         modifier = Modifier.widthIn(min = CLIP_POPUP_MIN_WIDTH),
-        showDismiss = false
+        showDismiss = false,
+        translucent = true
     ) {
         Column(
             Modifier
@@ -3143,7 +3320,7 @@ private fun ArcRepairPopup(
 ) {
     val deadband by params.arcMergeDeadband.collectAsState()
     var l5Choice by remember { mutableStateOf(com.wotagei.cam.record.L5ExportTarget.AT_24) }
-    WotaPillPopup(anchor, onDismiss, showDismiss = false) {
+    WotaPillPopup(anchor, onDismiss, showDismiss = false, translucent = true) {
         Column(
             Modifier
                 .width(PlayerPopupContentWidth)
@@ -3606,30 +3783,70 @@ fun WotaSeekBar(
     aFraction: Float? = null,
     bFraction: Float? = null,
     enabled: Boolean = true,
+    durationMs: Long = 0L,
+    fps: Float = 25f,
     onDrag: (Float) -> Unit = {},
-    onDragEnd: (Float) -> Unit = {}
+    onDragEnd: (Float) -> Unit = {},
+    onFrameScrubChange: ((active: Boolean, frac: Float, pointerXFrac: Float) -> Unit)? = null
 ) {
     var dragging by remember { mutableStateOf(false) }
+    var frameScrubbing by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val frameEnterPx = with(density) { 28.dp.toPx() }
+    val frameExitPx = with(density) { 10.dp.toPx() }
+    val pxPerFrame = with(density) { 10.dp.toPx() }
     Box(
         modifier
             .fillMaxWidth()
             .height(SeekBarHeight)
-            .pointerInput(enabled) {
+            .pointerInput(enabled, durationMs, fps) {
                 awaitEachGesture {
                     if (!enabled) return@awaitEachGesture
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    val downY = down.position.y
                     var last = fracOf(down.position.x, size.width)
+                    var inFrameMode = false
+                    var frameAnchorX = down.position.x
+                    var frameAnchorFrac = last
                     down.consume()
                     dragging = true
+                    frameScrubbing = false
                     onDrag(last)
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.pressed } ?: break
-                        last = fracOf(change.position.x, size.width)
+                        val liftPx = downY - change.position.y
+                        val ptrFrac = fracOf(change.position.x, size.width)
+                        if (durationMs > 0L && onFrameScrubChange != null) {
+                            if (!inFrameMode && liftPx >= frameEnterPx) {
+                                inFrameMode = true
+                                frameScrubbing = true
+                                frameAnchorX = change.position.x
+                                frameAnchorFrac = last
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            } else if (inFrameMode && liftPx <= frameExitPx) {
+                                inFrameMode = false
+                                frameScrubbing = false
+                            }
+                        }
+                        last = if (inFrameMode && durationMs > 0L) {
+                            val frameMs = (1000.0 / fps.coerceIn(12f, 120f)).coerceAtLeast(8.0)
+                            val deltaFrames = ((change.position.x - frameAnchorX) / pxPerFrame).roundToInt()
+                            val targetMs = (frameAnchorFrac * durationMs + deltaFrames * frameMs)
+                                .toLong()
+                                .coerceIn(0L, durationMs)
+                            (targetMs.toDouble() / durationMs.toDouble()).toFloat().coerceIn(0f, 1f)
+                        } else {
+                            ptrFrac
+                        }
                         change.consume()
                         onDrag(last)
+                        onFrameScrubChange?.invoke(inFrameMode, last, ptrFrac)
                     }
                     dragging = false
+                    frameScrubbing = false
+                    onFrameScrubChange?.invoke(false, last, last)
                     onDragEnd(last)
                 }
             },
@@ -3654,7 +3871,8 @@ fun WotaSeekBar(
             }
             if (f > 0f) {
                 val fillX = (w * f).coerceIn(startX, endX)
-                drawLine(ComposeColor(0xFFE2E8F0), Offset(startX, cy), Offset(fillX, cy), strokeWidth = trackW, cap = StrokeCap.Round)
+                val activeColor = if (frameScrubbing) ComposeColor(0xFF60A5FA) else ComposeColor(0xFFE2E8F0)
+                drawLine(activeColor, Offset(startX, cy), Offset(fillX, cy), strokeWidth = trackW, cap = StrokeCap.Round)
             }
             val tickHalf = SeekAbTickHeight.toPx() / 2f
             val tickW = SeekAbTickWidth.toPx()
@@ -3666,8 +3884,8 @@ fun WotaSeekBar(
                 val x = (w * it.coerceIn(0f, 1f)).coerceIn(0f, w)
                 drawLine(ComposeColor(0xFF60A5FA), Offset(x, cy - tickHalf), Offset(x, cy + tickHalf), strokeWidth = tickW, cap = StrokeCap.Round)
             }
-            val thumbR = ((SeekThumbSize / 2) + if (dragging) 1.5.dp else 0.dp).toPx()
-            drawCircle(ComposeColor(0xFF3B82F6), radius = thumbR, center = Offset(w * f, cy))
+            val thumbR = ((SeekThumbSize / 2) + if (frameScrubbing) 2.5.dp else if (dragging) 1.5.dp else 0.dp).toPx()
+            drawCircle(if (frameScrubbing) ComposeColor(0xFF60A5FA) else ComposeColor(0xFF3B82F6), radius = thumbR, center = Offset(w * f, cy))
             drawCircle(ComposeColor.White, radius = thumbR * 0.45f, center = Offset(w * f, cy))
         }
     }

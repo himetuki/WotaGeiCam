@@ -29,6 +29,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,12 +53,22 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Flip
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material.icons.outlined.RepeatOne
 import androidx.compose.material.icons.automirrored.outlined.RotateLeft
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.VideocamOff
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -393,6 +411,9 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
     var mirrorMenu by remember { mutableStateOf(false) }
     var mirrorAnchor by remember { mutableStateOf(androidx.compose.ui.unit.IntRect.Zero) }
     var speedAnchor by remember { mutableStateOf(androidx.compose.ui.unit.IntRect.Zero) }
+    // 与内置播放器同款的左右贴边折叠 Dock 状态（默认收起，视野开阔不遮画面）
+    var leftDockCollapsed by remember { mutableStateOf(true) }
+    var rightDockCollapsed by remember { mutableStateOf(true) }
     // 历史面板开关（顶栏「历史」胶囊），面板本体在文件尾 CompareHistorySheet
     var historyOpen by remember { mutableStateOf(false) }
     val repo = rememberMediaRepo()
@@ -826,7 +847,7 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                 ZoomBadge(zoomL.floatValue, Modifier.align(Alignment.TopStart).padding(8.dp))
                 SideLabel(
                     stringResource(R.string.compare_left, left.name),
-                    Modifier.align(Alignment.TopEnd).padding(top = if (controlsVisible) 46.dp else 0.dp)
+                    Modifier.align(Alignment.TopEnd).padding(top = 4.dp)
                 )
             }
             Box(Modifier.width(1.dp).fillMaxHeight().background(Color.White.copy(alpha = 0.14f))) {}
@@ -873,7 +894,7 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                     ZoomBadge(zoomR.floatValue, Modifier.align(Alignment.TopStart).padding(8.dp))
                     SideLabel(
                         stringResource(R.string.compare_right, r.name),
-                        Modifier.align(Alignment.TopEnd).padding(top = if (controlsVisible) 46.dp else 0.dp)
+                        Modifier.align(Alignment.TopEnd).padding(top = 4.dp)
                     )
                     // 右窗旋转钮（观看辅助，逆时针 90°/按）：计划原定右上角与左上 ZoomBadge 对称，
                     // 但右上角已被片名标签 SideLabel 占着（叠放互相遮），按「避开已有控件」条款
@@ -889,196 +910,284 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
             }
         }
 
-        // ② 控制层：浮在画面上。insets 只包这一层（视频仍然全幅出血），顶栏贴状态栏/挖孔、
-        //    底栏贴导航栏，方向性避让交给系统（#68 铁律：不写死方向常量）
-        Column(Modifier.matchParentSize().safeDrawingPadding()) {
-            // 顶栏（仿 HarmonyOS/iOS 26 浮层芯片组：无整条 bar 底，控件各自带半透衬底）
-            Box(Modifier.fillMaxWidth()) {
-                // 全限定调用：这里在 overlay Column 的 Box 里，ColumnScope 扩展重载会被
-                // 隐式接收者挡下（编译器点名的那条），与页内 banner 的写法保持一致
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = controlsVisible,
-                    enter = fadeIn(motion.float) + scaleIn(motion.float, initialScale = 0.92f),
-                    exit = fadeOut(motion.float) + scaleOut(motion.float, targetScale = 0.92f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            // 竖屏 360dp 装不下整排芯片（审查 P1：溢出即尾部裁切、历史/＋不可达），
-                            // 允许横向滚动。⚠ 这里**不许用 weight Spacer 占位**：horizontalScroll 注入
-                            // 无限宽度约束后 weight 子项不报错、而是塌成 0 宽（foundation 1.5.4 的
-                            // RowColumnMeasurementHelper 走 minWidth 分支，剩余空间恒 0），「＋」会贴死
-                            // 历史胶囊。两端分布改用 SpaceBetween + 三段分组承担
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        // 第一段：返回 + 同步模式（手动=选中蓝底，自动=深底——当前模式要可辨识）
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            WotaIconButton(
-                                image = Icons.AutoMirrored.Outlined.ArrowBack,
-                                description = stringResource(R.string.gallery_desc_back),
-                                onClick = onBack,
-                                size = BarIconSize,
-                                glyph = BarGlyphSize
-                            )
-                            WotaChip(
-                                label = stringResource(if (manual) R.string.compare_mode_manual else R.string.compare_mode_auto),
-                                selected = manual,
-                                onClick = { manual = !manual }
-                            )
-                        }
-                        // 第二段：音频源与同步动作
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            WotaChip(
-                                label = stringResource(R.string.compare_side_a),
-                                selected = audioSide == Side.LEFT,
-                                onClick = { audioSide = Side.LEFT }
-                            )
-                            WotaChip(
-                                label = stringResource(R.string.compare_side_b),
-                                selected = audioSide == Side.RIGHT,
-                                onClick = {
-                                    val clip = r
-                                    if (clip == null) banner = R.string.compare_need_right else audioSide = Side.RIGHT
-                                }
-                            )
-                            // 音轨选 pill（剪辑模型）：只在当前音频侧的片是双音轨片时出现，环境/内录二选一。
-                            // 门与行为门同源（audioSideDual）——两处各写一份判据会「UI 能选、点了没效果」。
-                            // 文案复用既有资源（任务 3 独占 strings.xml，不新增文案）
-                            if (audioSideDual) {
-                                WotaChip(
-                                    label = stringResource(
-                                        if (audioTrack == AudioTrackKind.ENV) R.string.player_track_env else R.string.player_track_cap
-                                    ),
-                                    selected = audioTrack == AudioTrackKind.CAP,
-                                    onClick = {
-                                        audioTrack = if (audioTrack == AudioTrackKind.ENV) AudioTrackKind.CAP else AudioTrackKind.ENV
-                                    }
-                                )
-                            }
-                            WotaChip(
-                                label = stringResource(R.string.compare_sync),
-                                selected = syncing,
-                                onClick = {
-                                    val clip = r
-                                    if (clip == null) banner = R.string.compare_need_right else runAudioSync(clip)
-                                }
-                            )
-                            WotaChip(
-                                label = stringResource(R.string.compare_history),
-                                selected = historyOpen,
-                                onClick = { historyOpen = !historyOpen }
-                            )
-                        }
-                        // 第三段：添加右片
-                        WotaIconButton(
-                            image = Icons.Outlined.Add,
-                            description = stringResource(R.string.compare_add_right),
-                            onClick = { launchPicker() },
-                            size = BarIconSize,
-                            glyph = BarGlyphSize
-                        )
+        // ② 控制层（与内置播放器统一视觉体系）：无顶栏，仅左上保留一枚高质光学玻璃返回圆钮；
+        //    音频源、自动/手动同步、执行同步、历史、A/B、倍速、镜像、练舞全数收进左右对称贴边折叠 Dock；
+        //    底栏仅保留满宽进度条 + 居中「步退帧 / 播放 / 步进帧」运输组及两侧遥测微胶囊，绝不超出屏幕。
+
+        // 左上角常驻返回圆钮（全沉浸隐藏控件时依然保留出口）
+        WotaIconButton(
+            image = Icons.AutoMirrored.Outlined.ArrowBack,
+            description = stringResource(R.string.gallery_desc_back),
+            onClick = onBack,
+            size = 40.dp,
+            glyph = 18.dp,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
+                .padding(start = 10.dp, top = 8.dp)
+        )
+
+        // 左纵向贴边折叠 Dock：左/右音频、双音轨切换、A/B 循环、全程循环
+        androidx.compose.animation.AnimatedVisibility(
+            visible = controlsVisible,
+            enter = fadeIn(motion.float),
+            exit = fadeOut(motion.float),
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Start))
+                .padding(top = 56.dp, bottom = 104.dp)
+        ) {
+            SideDock(
+                side = DockSide.Left,
+                collapsed = leftDockCollapsed,
+                onToggleCollapsed = { leftDockCollapsed = !leftDockCollapsed }
+            ) {
+                PlayerDockIconItem(
+                    image = Icons.AutoMirrored.Outlined.VolumeUp,
+                    description = stringResource(R.string.compare_side_a),
+                    label = stringResource(R.string.compare_side_a),
+                    selected = audioSide == Side.LEFT,
+                    onClick = { audioSide = Side.LEFT }
+                )
+                PlayerDockIconItem(
+                    image = Icons.AutoMirrored.Outlined.VolumeUp,
+                    description = stringResource(R.string.compare_side_b),
+                    label = stringResource(R.string.compare_side_b),
+                    selected = audioSide == Side.RIGHT,
+                    onClick = {
+                        val clip = r
+                        if (clip == null) banner = R.string.compare_need_right else audioSide = Side.RIGHT
                     }
-                }
-                // 控制层隐藏时只留返回钮（与单播放页同款），免得卡在播放页里出不去
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = !controlsVisible,
-                    enter = fadeIn(motion.float),
-                    exit = fadeOut(motion.float),
-                    modifier = Modifier.align(Alignment.TopStart)
-                ) {
-                    WotaIconButton(
-                        image = Icons.AutoMirrored.Outlined.ArrowBack,
-                        description = stringResource(R.string.gallery_desc_back),
-                        onClick = onBack,
-                        modifier = Modifier.padding(6.dp),
-                        size = BarIconSize,
-                        glyph = BarGlyphSize
+                )
+                if (audioSideDual) {
+                    PlayerDockIconItem(
+                        image = Icons.Outlined.GraphicEq,
+                        description = stringResource(
+                            if (audioTrack == AudioTrackKind.ENV) R.string.player_track_env else R.string.player_track_cap
+                        ),
+                        label = stringResource(
+                            if (audioTrack == AudioTrackKind.ENV) R.string.player_track_env else R.string.player_track_cap
+                        ),
+                        selected = audioTrack == AudioTrackKind.CAP,
+                        onClick = {
+                            audioTrack = if (audioTrack == AudioTrackKind.ENV) AudioTrackKind.CAP else AudioTrackKind.ENV
+                        }
                     )
                 }
+                PlayerDockLetterItem(
+                    letter = "A",
+                    letterSize = 14.sp,
+                    description = stringResource(R.string.player_ab_a),
+                    selected = ab.aMs >= 0,
+                    onClick = { if (currentTimelineMs() < 0L) banner = R.string.player_ab_invalid else leftEngine.markA() }
+                )
+                PlayerDockLetterItem(
+                    letter = "B",
+                    letterSize = 14.sp,
+                    description = stringResource(R.string.player_ab_b),
+                    selected = ab.bMs >= 0,
+                    onClick = { if (currentTimelineMs() < 0L || !leftEngine.markB()) banner = R.string.player_ab_invalid }
+                )
+                PlayerDockIconItem(
+                    image = Icons.Outlined.Repeat,
+                    description = stringResource(R.string.player_ab_loop),
+                    label = stringResource(R.string.player_ab_loop),
+                    selected = ab.loopEnabled,
+                    onClick = { if (!leftEngine.toggleAbLoop()) banner = R.string.player_ab_invalid }
+                )
+                PlayerDockIconItem(
+                    image = Icons.Outlined.Close,
+                    description = stringResource(R.string.player_ab_clear),
+                    label = stringResource(R.string.player_ab_clear),
+                    selected = false,
+                    onClick = { leftEngine.clearAb() }
+                )
+                PlayerDockIconItem(
+                    image = if (timelineLoop) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat,
+                    description = stringResource(R.string.compare_loop_full),
+                    label = stringResource(R.string.compare_loop_full),
+                    selected = timelineLoop,
+                    onClick = { timelineLoop = !timelineLoop }
+                )
             }
+        }
 
-            Spacer(Modifier.weight(1f))
-
-            // 底部控制层：细进度条直接压在画面上，时间/控件各自带半透衬底（仿参考图）
-            androidx.compose.animation.AnimatedVisibility(
-                visible = controlsVisible,
-                enter = fadeIn(motion.float) + scaleIn(motion.float, initialScale = 0.92f),
-                exit = fadeOut(motion.float) + scaleOut(motion.float, targetScale = 0.92f),
-                modifier = Modifier.fillMaxWidth()
+        // 右纵向贴边折叠 Dock：自动/手动同步模式、音频同步、历史、选片、倍速、镜像、对着左片练
+        androidx.compose.animation.AnimatedVisibility(
+            visible = controlsVisible,
+            enter = fadeIn(motion.float),
+            exit = fadeOut(motion.float),
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.End))
+                .padding(top = 56.dp, bottom = 104.dp)
+        ) {
+            SideDock(
+                side = DockSide.Right,
+                collapsed = rightDockCollapsed,
+                onToggleCollapsed = { rightDockCollapsed = !rightDockCollapsed }
             ) {
-                Column {
-                    // 手动模式双进度条（offset 同刻取两路 live 位置的逻辑一行未动），
-                    // 收进一枚半透卡：白底进度线压在亮画面上读不出，衬底是可读性的下限
-                    if (manual) {
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                                // WotaShape.card 是 Dp 件位值（24dp）不是 Shape，就地包 RoundedCornerShape；
-                                // 2026-12-21 换肤：手动双进度卡走 wotaGlass(thin) 玻璃卡（容器内控件同材质族）
-                                .wotaGlass(tier = WotaGlass.thin, shape = RoundedCornerShape(WotaShape.card))
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                                // 有衬底的卡片必须自己是命中目标：「左片/右片」标签 Text 与卡片内边距
-                                // 原本不构成命中，点上去会穿透到画面层被当成单击（误切控制层显隐），
-                                // 两下凑成双击还会误启停。空 pointerInput 让整卡进入命中路径；
-                                // 卡内进度条自己的拖动手势在 Main pass 先于容器，不受影响。
-                                // 顶/底两条芯片 Row 不需要这行：horizontalScroll 注入的 scrollable
-                                // 本身就是 pointerInput，整行 bounds 已拦住穿透（芯片之间无缝隙衬底
-                                // 的空当落不到画面层，与浮层芯片设计一致）。
-                                // 防退化点：删掉这行不会有任何 JVM 测试变红——兄弟节点穿透属
-                                // Compose 命中测试路径，JVM 单测桩测不到，真机手动模式点「左片」标签实证。
-                                .pointerInput(Unit) {},
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(stringResource(R.string.compare_left_tag), style = MaterialTheme.typography.labelSmall, color = WotaTextDim)
-                                WotaSeekBar(
-                                    fraction = dragLeft ?: if (leftDuration > 0) leftPos.toFloat() / leftDuration.toFloat() else 0f,
-                                    onDrag = { dragLeft = it },
-                                    onDragEnd = { frac ->
-                                        val target = (frac * leftDuration).toLong().coerceAtLeast(0L)
-                                        // 偏移必须同一时刻取两路真实位置，轮询值会把最多 120ms 的量化误差算进偏移
-                                        val rightLive = rightEngine.livePositionMs()
-                                        leftEngine.seekTo(target)
-                                        dragLeft = null
-                                        offsetMs.longValue = rightLive - target
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(stringResource(R.string.compare_right_tag), style = MaterialTheme.typography.labelSmall, color = WotaTextDim)
-                                WotaSeekBar(
-                                    fraction = dragRight ?: run {
-                                        val rd = if (rightDur > 0) rightDur else r?.durationMs ?: 0L
-                                        if (rd > 0) (rightPos.toFloat() / rd.toFloat()) else 0f
-                                    },
-                                    onDrag = { dragRight = it },
-                                    onDragEnd = { frac ->
-                                        val rd = if (rightDur > 0) rightDur else r?.durationMs ?: 0L
-                                        val target = (frac * rd).toLong().coerceAtLeast(0L)
-                                        // 先取左路瞬时位置再落右路 seek，两路同一时刻才不会把轮询量化误差算进偏移
-                                        val leftLive = leftEngine.livePositionMs()
-                                        rightEngine.seekTo(target)
-                                        dragRight = null
-                                        offsetMs.longValue = target - leftLive
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
+                PlayerDockIconItem(
+                    image = Icons.Outlined.Tune,
+                    description = stringResource(if (manual) R.string.compare_mode_manual else R.string.compare_mode_auto),
+                    label = if (manual) "手动同步" else "自动同步",
+                    selected = manual,
+                    onClick = { manual = !manual }
+                )
+                PlayerDockIconItem(
+                    image = Icons.Outlined.Sync,
+                    description = stringResource(R.string.compare_sync),
+                    label = stringResource(R.string.compare_sync),
+                    selected = syncing,
+                    onClick = {
+                        val clip = r
+                        if (clip == null) banner = R.string.compare_need_right else runAudioSync(clip)
+                    }
+                )
+                PlayerDockIconItem(
+                    image = Icons.Outlined.History,
+                    description = stringResource(R.string.compare_history),
+                    label = stringResource(R.string.compare_history),
+                    selected = historyOpen,
+                    onClick = { historyOpen = !historyOpen }
+                )
+                PlayerDockIconItem(
+                    image = Icons.Outlined.Add,
+                    description = stringResource(R.string.compare_add_right),
+                    label = "换右片",
+                    selected = false,
+                    onClick = { launchPicker() }
+                )
+                PlayerDockIconItem(
+                    image = Icons.Outlined.Speed,
+                    description = stringResource(R.string.player_speed_title),
+                    label = stringResource(speedLabelRes(speed)),
+                    selected = speed != PlayerSpeedTiers.DEFAULT,
+                    modifier = Modifier.pillAnchor { rect -> speedAnchor = rect },
+                    onClick = { speedMenu = !speedMenu }
+                )
+                PlayerDockIconItem(
+                    image = Icons.Outlined.Flip,
+                    description = stringResource(R.string.compare_mirror),
+                    label = stringResource(R.string.compare_mirror),
+                    selected = mirror != 0,
+                    modifier = Modifier.pillAnchor { rect -> mirrorAnchor = rect },
+                    onClick = { mirrorMenu = !mirrorMenu }
+                )
+                PlayerDockIconItem(
+                    image = Icons.Outlined.Videocam,
+                    description = stringResource(R.string.compare_practice),
+                    label = "跟练",
+                    selected = false,
+                    onClick = {
+                        setPlaying(false)
+                        ComparePractice.primeWith(
+                            left.id,
+                            (practiceOwner as? NavBackStackEntry)?.id
+                        )
+                        onPractice()
+                    }
+                )
+            }
+        }
+
+        // 底部控制层：进度条 + 居中步退帧/播放/步进帧（彻底杜绝溢出屏幕）
+        androidx.compose.animation.AnimatedVisibility(
+            visible = controlsVisible,
+            enter = fadeIn(motion.float) + scaleIn(motion.float, initialScale = 0.96f),
+            exit = fadeOut(motion.float) + scaleOut(motion.float, targetScale = 0.96f),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout))
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (manual) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .wotaGlass(
+                                tier = WotaGlass.thin,
+                                shape = RoundedCornerShape(14.dp),
+                                tint = Color(0xFF10141D),
+                                tintAlpha = 0.68f,
+                                borderColor = Color.White,
+                                borderAlpha = 0.14f
+                            )
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                            .pointerInput(Unit) {},
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                stringResource(R.string.compare_left_tag),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF94A3B8),
+                                modifier = Modifier.padding(end = 8.dp)
+                            )
+                            WotaSeekBar(
+                                fraction = dragLeft ?: if (leftDuration > 0) leftPos.toFloat() / leftDuration.toFloat() else 0f,
+                                onDrag = { dragLeft = it },
+                                onDragEnd = { frac ->
+                                    val target = (frac * leftDuration).toLong().coerceAtLeast(0L)
+                                    val rightLive = rightEngine.livePositionMs()
+                                    leftEngine.seekTo(target)
+                                    dragLeft = null
+                                    offsetMs.longValue = rightLive - target
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                stringResource(R.string.compare_right_tag),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF94A3B8),
+                                modifier = Modifier.padding(end = 8.dp)
+                            )
+                            WotaSeekBar(
+                                fraction = dragRight ?: run {
+                                    val rd = if (rightDur > 0) rightDur else r?.durationMs ?: 0L
+                                    if (rd > 0) (rightPos.toFloat() / rd.toFloat()) else 0f
+                                },
+                                onDrag = { dragRight = it },
+                                onDragEnd = { frac ->
+                                    val rd = if (rightDur > 0) rightDur else r?.durationMs ?: 0L
+                                    val target = (frac * rd).toLong().coerceAtLeast(0L)
+                                    val leftLive = leftEngine.livePositionMs()
+                                    rightEngine.seekTo(target)
+                                    dragRight = null
+                                    offsetMs.longValue = target - leftLive
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
-                    // 统一轴：A/B 刻度由 WotaSeekBar 自带，拖动=双引擎同帧 seek（逻辑不变）
+                }
+                // 统一进度条卡（满宽审片时间轴）
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(36.dp)
+                        .wotaGlass(
+                            tier = WotaGlass.regular,
+                            shape = RoundedCornerShape(14.dp),
+                            tint = Color(0xFF10141D),
+                            tintAlpha = 0.62f,
+                            borderColor = Color.White,
+                            borderAlpha = 0.14f
+                        )
+                        .padding(horizontal = 12.dp)
+                        .pointerInput(Unit) {},
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        formatDuration(leftPos),
+                        style = MonoStyle.copy(fontSize = 11.sp, lineHeight = 13.sp),
+                        color = Color(0xFFF3F5F9),
+                        maxLines = 1
+                    )
                     WotaSeekBar(
                         fraction = unifiedFrac,
                         aFraction = aFrac,
@@ -1089,123 +1198,39 @@ private fun CompareContent(left: VideoClip, onBack: () -> Unit, onPractice: () -
                             dragUnified = null
                         },
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp)
+                            .weight(1f)
+                            .padding(horizontal = 10.dp)
                     )
-                    // 时间读数与控件**合并成同一行**（用户 10-01 指令：下侧所有控件都要与
-                    // 「当前播放时长 / 视频总时长」同一行）。三段分组 + SpaceBetween：运输组在左、
-                    // 时间读数居中、AB/倍速/镜像在右——横屏 766dp 三段同时放得下，竖屏 360dp
-                    // 放不下时仍可横向滚动。
-                    // ⚠ 同顶栏那条：horizontalScroll 里**不许用 weight Spacer**——注入无限宽度约束后
-                    // weight 子项不报错、直接塌成 0 宽（审查员反汇编 foundation 1.5.4 证实）。
-                    // 这里 SpaceBetween 还能把三段分到两端与中间，是因为 fillMaxWidth 在 scroll 之外：
-                    // 内容没超屏时内层行拿到的最小宽=视口宽（不是 0），三段才有余量可分。
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            WotaIconButton(
-                                image = Icons.Outlined.SkipPrevious,
-                                description = stringResource(R.string.player_step_back),
-                                onClick = { stepBoth(false) },
-                                size = BarIconSize,
-                                glyph = BarGlyphSize
-                            )
-                            WotaIconButton(
-                                image = if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                                description = stringResource(R.string.player_play_pause),
-                                selected = true,
-                                onClick = { setPlaying(!playing) },
-                                size = PlayIconSize,
-                                glyph = PlayGlyphSize
-                            )
-                            WotaIconButton(
-                                image = Icons.Outlined.SkipNext,
-                                description = stringResource(R.string.player_step_fwd),
-                                onClick = { stepBoth(true) },
-                                size = BarIconSize,
-                                glyph = BarGlyphSize
-                            )
-                        }
-                        // 第二段：统一轴读数（左=当前、中=右偏移、右=时间线总长 Tmax−Tmin）。
-                        // 三个读数从原来独立一行搬进来，功能一个不少；偏移仍在中间，
-                        // 与统一轴「以左片为基准、右片按 offsetMs 平移」的语义对位。
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            TimePill(formatDuration(leftPos))
-                            TimePill(stringResource(R.string.compare_offset, formatDuration(offsetMs.longValue)))
-                            // 第三格=时间线总长（off=0 且右片不长于左片时数值与旧口径一致）
-                            TimePill(formatDuration(timelineSpan))
-                            // 剪辑语义：当前在播的音频在哪条视频轨的哪条音轨（两条视频轨由左右两窗表达）。
-                            // 只用既有资源拼接，不新增 strings
-                            TimePill(
-                                stringResource(if (audioSide == Side.LEFT) R.string.compare_left_tag else R.string.compare_right_tag) +
-                                    "·" +
-                                    stringResource(if (audioTrack == AudioTrackKind.ENV) R.string.player_track_env else R.string.player_track_cap)
-                            )
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            // pre-roll（T<0）不可打 AB 点：AB 数值是左片时间，pre-roll 区左片
-                            // 停在 park 位、位置无意义，打点钮给横幅提示（复用 player_ab_invalid 通道）
-                            AbRow(
-                                ab = ab,
-                                onA = { if (currentTimelineMs() < 0L) banner = R.string.player_ab_invalid else leftEngine.markA() },
-                                onB = { if (currentTimelineMs() < 0L || !leftEngine.markB()) banner = R.string.player_ab_invalid },
-                                onLoop = { if (!leftEngine.toggleAbLoop()) banner = R.string.player_ab_invalid },
-                                onClear = { leftEngine.clearAb() }
-                            )
-                            // 全程循环（时间线开关，r02）：开=T≥Tmax 双轨统一回绕 Tmin；关=末帧停驻，
-                            // ENDED 后点播放重播。语义与单页循环钮同族，A/B 段循环仍归 AbRow 那颗「循环」
-                            WotaChip(
-                                label = stringResource(R.string.compare_loop_full),
-                                selected = timelineLoop,
-                                onClick = { timelineLoop = !timelineLoop }
-                            )
-                            WotaChip(
-                                label = stringResource(speedLabelRes(speed)),
-                                selected = speed != PlayerSpeedTiers.DEFAULT,
-                                modifier = Modifier.pillAnchor { rect -> speedAnchor = rect },
-                                onClick = { speedMenu = !speedMenu }
-                            )
-                            WotaChip(
-                                label = stringResource(R.string.compare_mirror),
-                                selected = mirror != 0,
-                                modifier = Modifier.pillAnchor { rect -> mirrorAnchor = rect },
-                                onClick = { mirrorMenu = !mirrorMenu }
-                            )
-                            // 对着左片练（2026-10-04 方向 4）：左路参考视频 primeWith 记下后压栈
-                            // 录制页——录制页自动切分屏、右半屏循环播放这条左片，录完自动弹回来
-                            // 把新片填进右槽（桥见 ComparePractice）
-                            WotaChip(
-                                label = stringResource(R.string.compare_practice),
-                                selected = false,
-                                onClick = {
-                                    setPlaying(false)
-                                    // 记发起页身份（Y51）：回程弹栈前核对它是否仍在栈上，
-                                    // 过期回调不再落错栈顶。测试环境本地 LifecycleOwner 不是
-                                    // 导航条目，投射失败即 null（回程退回不校验发起者）。
-                                    ComparePractice.primeWith(
-                                        left.id,
-                                        (practiceOwner as? NavBackStackEntry)?.id
-                                    )
-                                    onPractice()
-                                }
-                            )
-                        }
-                    }
+                    Text(
+                        formatDuration(timelineSpan),
+                        style = MonoStyle.copy(fontSize = 11.sp, lineHeight = 13.sp),
+                        color = Color(0xFF8B95A5),
+                        maxLines = 1
+                    )
+                }
+                // 底部居中运输行：左侧偏移微胶囊 + 正中「步退帧 / 播放 / 步进帧」 + 右侧音源微胶囊
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                ) {
+                    TimePill(
+                        text = stringResource(R.string.compare_offset, formatDuration(offsetMs.longValue)),
+                        modifier = Modifier.align(Alignment.CenterStart)
+                    )
+                    TransportGroup(
+                        playing = playing,
+                        onStepBack = { stepBoth(false) },
+                        onPlayPause = { setPlaying(!playing) },
+                        onStepFwd = { stepBoth(true) },
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                    TimePill(
+                        text = stringResource(if (audioSide == Side.LEFT) R.string.compare_left_tag else R.string.compare_right_tag) +
+                            "·" +
+                            stringResource(if (audioTrack == AudioTrackKind.ENV) R.string.player_track_env else R.string.player_track_cap),
+                        modifier = Modifier.align(Alignment.CenterEnd)
+                    )
                 }
             }
         }
@@ -1506,32 +1531,45 @@ private fun MirrorPopup(
     onPick: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    WotaPillPopup(anchor, onDismiss, title = stringResource(R.string.compare_mirror)) {
-        Column(Modifier.width(120.dp)) {
+    WotaPillPopup(
+        anchor,
+        onDismiss,
+        title = stringResource(R.string.compare_mirror),
+        maxWidth = 172.dp,
+        contentPadding = 12.dp,
+        verticalPadding = 10.dp,
+        showDismiss = false,
+        translucent = true
+    ) {
+        Column(Modifier.width(140.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             listOf(
                 1 to R.string.compare_mirror_left,
                 2 to R.string.compare_mirror_right,
                 3 to R.string.compare_mirror_all
             ).forEach { (value, res) ->
                 val picked = value == current
+                val rowShape = RoundedCornerShape(8.dp)
                 Row(
                     Modifier
                         .fillMaxWidth()
+                        .height(34.dp)
+                        .clip(rowShape)
+                        .background(if (picked) Color(0xFF2563EB).copy(alpha = 0.24f) else Color.Transparent)
                         .clickable { onPick(value) }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                        .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         stringResource(res),
                         style = MaterialTheme.typography.labelMedium,
-                        color = WotaText,
+                        color = if (picked) Color(0xFFF8FAFC) else Color(0xFFCBD5E1),
                         modifier = Modifier.weight(1f)
                     )
                     if (picked) {
                         Icon(
                             Icons.Outlined.Check,
                             contentDescription = null,
-                            tint = WotaColor.accent,
+                            tint = Color(0xFF93C5FD),
                             modifier = Modifier.size(15.dp)
                         )
                     }

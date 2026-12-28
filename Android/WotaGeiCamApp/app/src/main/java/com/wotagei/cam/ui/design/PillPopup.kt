@@ -55,6 +55,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -78,9 +79,9 @@ import androidx.compose.runtime.LaunchedEffect
 private const val MAX_HEIGHT_RATIO = 0.62f
 
 /**
- * 弹窗内滑杆的最大宽（紧凑专业调参行程）：缩短整体弹窗宽度，避免取景器浮层过于肥宽。
+ * 弹窗内滑杆的最大宽：与弹窗内容内宽对齐，避免滑块右侧留出大片空白。
  */
-private val PILL_SLIDER_MAX_WIDTH = 188.dp
+private val PILL_SLIDER_MAX_WIDTH = 264.dp
 
 /**
  * 就近锚定的胶囊小弹窗（仿 HarmonyOS Next 的控件级浮层）。
@@ -199,15 +200,15 @@ fun PillToggles(
                     val on = opt.enabled && enabled
                     val adaptive = LocalHudPopupAdaptive.current
                     val bright = LocalHudBright.current
-                    // 紧凑双列多选行：矢量对勾 + 精细 15dp 复选框 + 缩窄最小宽，整体更精致利落。
+                    // 紧凑三列/两列多选行：矢量对勾 + 精细 15dp 复选框，缩窄单项宽度使三列齐整填满弹窗。
                     // 仍用 weight(1f, fill = false) 保持弹窗「内容定宽」紧凑口径（不新增裸 weight）。
                     Row(
                         modifier = Modifier
                             .weight(1f, fill = false)
-                            .widthIn(min = 102.dp)
-                            .heightIn(min = 34.dp)
+                            .widthIn(min = if (columns >= 3) 82.dp else 104.dp)
+                            .heightIn(min = 32.dp)
                             .clickable(enabled = on) { onToggle(opt) }
-                            .padding(vertical = 4.dp, horizontal = 2.dp),
+                            .padding(vertical = 3.dp, horizontal = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         val checked = isOn(opt)
@@ -362,6 +363,7 @@ private fun PillSegment(
     val shape = RoundedCornerShape(8.dp)
     Box(
         modifier
+            .widthIn(min = 66.dp)
             .heightIn(min = 28.dp)
             .wotaGlass(
                 tier = WotaGlass.thin,
@@ -452,11 +454,13 @@ fun PillSlider(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        // 滑杆行封顶见 [PILL_SLIDER_MAX_WIDTH]：不封顶时 weight(fill=true) 的滑杆会把弹窗撑到最大宽
+        // 滑杆行铺满弹窗内容宽（上限 PILL_SLIDER_MAX_WIDTH），左右与弹窗标题/按钮严丝合缝视觉对齐，
+        // 彻底消除滑杆右侧空白；唯一裸 weight(1f) 仍保留在轨道 Box 上（PopupCompactGuardTest 守卫）。
         Row(
             Modifier
-                .height(34.dp)
-                .widthIn(max = PILL_SLIDER_MAX_WIDTH),
+                .fillMaxWidth()
+                .widthIn(min = 216.dp, max = PILL_SLIDER_MAX_WIDTH)
+                .height(34.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -574,9 +578,10 @@ fun PillSlider(
                 text = format(shown),
                 style = WotaType.mono.copy(fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium),
                 color = if (interactive) WotaColor.textHi else WotaColor.textLo,
+                textAlign = TextAlign.End,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(min = 44.dp).padding(start = 6.dp)
+                modifier = Modifier.widthIn(min = 42.dp).padding(start = 6.dp)
             )
         }
     }

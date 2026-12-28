@@ -1471,8 +1471,8 @@ private fun RefLinePill(anchor: IntRect, params: WotaParams, editable: Boolean, 
         PillToggles(
             options = types.mapIndexed { i, t -> PillOption(i, t.label) },
             isOn = { RefLineType.isOn(mask, types[it.value]) },
-            columns = 2,
-            // 画布 44/45：计数只在弹窗标题右上一次，选项区不再重复「已选 N 种」
+            columns = 3,
+            // 三列排布填满右侧空白，11 种参考线四行一屏全显，视觉左右对齐
             onToggle = { opt -> types.getOrNull(opt.value)?.let { params.refLines.value = RefLineType.toggle(mask, it) } },
             enabled = editable
         )

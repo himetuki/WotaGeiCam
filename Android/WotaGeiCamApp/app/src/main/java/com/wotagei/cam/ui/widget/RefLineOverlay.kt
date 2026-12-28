@@ -17,10 +17,9 @@ import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.sin
 
-// 与 res/values/colors.xml 的 wota_refline / wota_refline_red 同值；
-// Canvas 每帧取资源色会有查表与解码开销，这里直接用令牌常量（03 文档 §4 颜色规范）
-private val RefLineColor = WotaColor.refLine
-private val RefLineRedColor = WotaColor.refLineRed
+// 专业电影机参考线透明度：柔和半透明，构图清晰可见且绝不刺眼盖住取景主体
+private val RefLineColor = Color.White.copy(alpha = 0.32f)
+private val RefLineRedColor = Color(0xFFEF4444).copy(alpha = 0.42f)
 
 /**
  * 取景参考线覆盖层（03 文档第 4 节的 11 档，纯 View 层绘制，不进录像画面）。
