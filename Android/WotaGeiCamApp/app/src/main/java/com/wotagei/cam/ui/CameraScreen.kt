@@ -2276,7 +2276,7 @@ fun CameraScreen(
                     WotaIconButton(
                         image = Icons.Outlined.ViewWeek,
                         description = stringResource(R.string.cam_marker),
-                        selected = markerControlsOpen,
+                        selected = markerControlsOpen || markerColorPop,
                         onClick = {
                             // 两个浮层互斥：点圆钮只翻控件层，顺手收掉选色窗与 AI 站位窗；记录开窗时刻防同一点击误关
                             val next = !markerControlsOpen
@@ -2752,28 +2752,58 @@ fun CameraScreen(
                                     ),
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
+                                    // 封顶紧凑宽度（与主弹窗 ~248dp 同宽齐整，避免 fillMaxWidth 被 markerPopupMaxWidth 撑成横贯大半屏的歪长条）
+                                    val colorContentW = minOf(216.dp, (markerPopupMaxWidth - 28.dp).coerceAtLeast(132.dp))
                                     Column(
-                                        Modifier.padding(horizontal = 2.dp, vertical = 1.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        Modifier
+                                            .width(colorContentW)
+                                            .padding(horizontal = 2.dp, vertical = 1.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Row(
                                             Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             Text(
                                                 text = stringResource(R.string.marker_color_panel_title),
                                                 style = TextStyle(
-                                                    fontSize = 12.sp,
+                                                    fontSize = 12.5.sp,
                                                     lineHeight = 16.sp,
-                                                    fontWeight = FontWeight.SemiBold
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    letterSpacing = 0.3.sp
                                                 ),
                                                 color = Color(0xFFF8FAFC),
                                                 maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f)
                                             )
+                                            Row(
+                                                Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(Color(0xFF0A0E17).copy(alpha = 0.52f))
+                                                    .border(0.5.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(6.dp))
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Box(
+                                                    Modifier
+                                                        .size(7.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(markerColor.argb.toULong() shl 32))
+                                                )
+                                                Text(
+                                                    text = stringResource(markerColor.labelRes),
+                                                    style = WotaType.mono.copy(fontSize = 9.5.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium),
+                                                    color = Color(0xFFE2E8F0),
+                                                    maxLines = 1
+                                                )
+                                            }
                                             Box(
                                                 Modifier
-                                                    .size(22.dp)
+                                                    .size(24.dp)
                                                     .clip(CircleShape)
                                                     .background(Color.White.copy(alpha = 0.08f))
                                                     .border(0.5.dp, Color.White.copy(alpha = 0.18f), CircleShape)
@@ -2784,42 +2814,70 @@ fun CameraScreen(
                                                     Icons.Filled.Close,
                                                     contentDescription = stringResource(R.string.close),
                                                     tint = Color.White.copy(alpha = 0.80f),
-                                                    modifier = Modifier.size(11.dp)
+                                                    modifier = Modifier.size(12.dp)
                                                 )
                                             }
                                         }
+                                        Box(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .height(0.5.dp)
+                                                .background(
+                                                    androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                                        0.0f to Color.Transparent,
+                                                        0.12f to Color.White.copy(alpha = 0.16f),
+                                                        0.88f to Color.White.copy(alpha = 0.16f),
+                                                        1.0f to Color.Transparent
+                                                    )
+                                                )
+                                        )
+                                        // 3 列 × 2 行居中对称色块矩阵（窄窗自动折为 2×3 且保持居中不偏歪）
                                         FlowRow(
                                             Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                                             verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             MarkerLineColor.ALL.forEach { c ->
                                                 val selected = c == markerColor
+                                                val cellShape = RoundedCornerShape(10.dp)
                                                 Column(
                                                     Modifier
                                                         .width(64.dp)
+                                                        .clip(cellShape)
+                                                        .background(
+                                                            if (selected) Color.White.copy(alpha = 0.10f)
+                                                            else Color.Transparent
+                                                        )
+                                                        .border(
+                                                            0.6.dp,
+                                                            if (selected) Color.White.copy(alpha = 0.36f)
+                                                            else Color.Transparent,
+                                                            cellShape
+                                                        )
                                                         .clickable {
                                                             pickMarkerColor(c)
                                                             markerColorPop = false
                                                         }
+                                                        .padding(vertical = 5.dp)
                                                         .semantics {
                                                             contentDescription = context.getString(c.labelRes)
                                                         },
-                                                    horizontalAlignment = Alignment.CenterHorizontally
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(3.dp)
                                                 ) {
                                                     Box(
                                                         Modifier
-                                                            .size(32.dp)
+                                                            .size(28.dp)
                                                             .then(
                                                                 if (selected) Modifier.border(
-                                                                    1.8.dp, Color.White, CircleShape
+                                                                    1.6.dp, Color.White, CircleShape
                                                                 ) else Modifier
                                                             ),
                                                         contentAlignment = Alignment.Center
                                                     ) {
                                                         Box(
                                                             Modifier
-                                                                .size(22.dp)
+                                                                .size(20.dp)
                                                                 .clip(CircleShape)
                                                                 .background(Color(c.argb.toULong() shl 32))
                                                         )
@@ -2827,10 +2885,11 @@ fun CameraScreen(
                                                     Text(
                                                         text = stringResource(c.labelRes),
                                                         style = TextStyle(
-                                                            fontSize = 9.5.sp,
-                                                            lineHeight = 13.sp
+                                                            fontSize = 10.sp,
+                                                            lineHeight = 13.sp,
+                                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                                                         ),
-                                                        color = if (selected) Color(0xFFF8FAFC) else Color(0xFF94A3B8),
+                                                        color = if (selected) Color(0xFFF8FAFC) else Color(0xFFCBD5E1),
                                                         maxLines = 1
                                                     )
                                                 }
