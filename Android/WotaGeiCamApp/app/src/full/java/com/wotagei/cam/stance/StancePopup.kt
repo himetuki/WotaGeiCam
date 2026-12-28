@@ -96,8 +96,8 @@ fun StancePopupContent(
     onDismiss: (() -> Unit)? = null,
 ) {
     val bright = LocalHudBright.current
-    val maxContentHeight = (LocalConfiguration.current.screenHeightDp * 0.72f)
-        .coerceAtLeast(160f).dp
+    val maxContentHeight = (LocalConfiguration.current.screenHeightDp * 0.64f)
+        .coerceAtLeast(150f).dp
     GlassSurface(
         modifier = modifier.widthIn(min = 248.dp, max = 304.dp),
         tier = WotaGlass.regular,
@@ -468,7 +468,7 @@ private fun StanceSlider(
     Slider(
         value = value.coerceIn(valueRange.start, valueRange.endInclusive),
         onValueChange = onValueChange,
-        modifier = modifier,
+        modifier = modifier.height(28.dp),
         enabled = enabled,
         valueRange = valueRange,
         colors = colors,
