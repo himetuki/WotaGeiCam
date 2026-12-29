@@ -3,6 +3,7 @@ package com.wotagei.cam.ui.design
 import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -450,6 +452,7 @@ private fun PillSegment(
  * 参数总线，松手这一刻才让调用方做落盘等重动作。可选（null = 松手时不通知），
  * 录制页的全部滑杆调用点都补传了 flush——拖着滑杆没关弹窗就被 `am force-stop` 也不丢值。
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PillSlider(
     value: Float,
@@ -479,6 +482,7 @@ fun PillSlider(
     // 原先数值颜色只读外层 enabled：梯不足两点（空梯）时滑杆已经禁拖，读数却还是亮色，
     // 看着像"能调却没反应"。判据抽成纯函数（JVM 用例见 PillSliderDisabledGuardTest）。
     val interactive = pillSliderInteractive(enabled, usable, ticks?.size, ladderOnly)
+    val (emberState, emberInteraction) = rememberEmberSliderInteraction(enabled = interactive)
     val tickRange = if (ticks != null) 0f..(ticks.size - 1).toFloat() else if (usable) lo..hi else 0f..1f
     // 当前值不在梯上（旧版本持久化恢复）时滑杆停在最近刻度，读数仍显示真实值；首次拖动后落梯
     val sliderValue = if (ticks != null) nearestLadderIndex(shown, ticks).toFloat() else shown
@@ -516,72 +520,46 @@ fun PillSlider(
                 Canvas(
                     Modifier
                         .fillMaxWidth()
-                        .height(16.dp)
+                        .height(34.dp)
                 ) {
                     val inset = 9.dp.toPx()
                     val trackLen = (size.width - inset * 2f).coerceAtLeast(1f)
                     val cy = size.height / 2f
-                    val trackH = 3.dp.toPx()
-                    val thumbR = 6.dp.toPx()
                     val x0 = inset
                     val thumbX = x0 + trackLen * fraction
-                    // 未激活光学槽轨
                     val trackIdle = if (adaptive) {
                         if (bright) Color(0xFF1A1D20).copy(alpha = 0.78f) else Color.White.copy(alpha = 0.34f)
                     } else Color.White.copy(alpha = 0.16f)
-                    drawRoundRect(
-                        color = if (interactive) trackIdle else trackIdle.copy(alpha = 0.50f),
-                        topLeft = Offset(x0, cy - trackH / 2f),
-                        size = Size(trackLen, trackH),
-                        cornerRadius = CornerRadius(trackH / 2f)
-                    )
-                    // 激活段：电影蓝→冰蓝渐亮光学条
-                    val activeLen = (thumbX - x0).coerceAtLeast(0f)
-                    if (activeLen > 0.5f) {
-                        drawRoundRect(
-                            brush = Brush.horizontalGradient(
-                                colors = if (interactive) {
-                                    listOf(Color(0xFF2563EB), Color(0xFF60A5FA))
-                                } else {
-                                    listOf(WotaColor.textLo.copy(alpha = 0.38f), WotaColor.textLo.copy(alpha = 0.38f))
-                                },
-                                startX = x0,
-                                endX = (x0 + activeLen).coerceAtLeast(x0 + 1f),
-                            ),
-                            topLeft = Offset(x0, cy - trackH / 2f),
-                            size = Size(activeLen, trackH),
-                            cornerRadius = CornerRadius(trackH / 2f)
-                        )
-                    }
-                    // 精密刻度光点
-                    if (ticks != null && ticks.size >= 2) {
-                        val dotR = 1.1.dp.toPx()
-                        for (i in ticks.indices) {
-                            val tx = x0 + trackLen * (i.toFloat() / (ticks.size - 1))
-                            drawCircle(
-                                color = if (interactive) {
-                                    Color.White.copy(alpha = if (tx <= thumbX) 0.58f else 0.30f)
-                                } else WotaColor.textLo.copy(alpha = 0.28f),
-                                radius = dotR,
-                                center = Offset(tx, cy)
-                            )
-                        }
-                    }
-                    // 双环光学金属推子：亮白外环 + 电影蓝微光内芯
-                    drawCircle(
-                        color = if (interactive) Color(0xFFF8FAFC) else WotaColor.textLo.copy(alpha = 0.65f),
-                        radius = thumbR,
-                        center = Offset(thumbX, cy)
-                    )
-                    drawCircle(
-                        color = if (interactive) Color(0xFF2563EB) else Color(0xFF475569),
-                        radius = 2.2.dp.toPx(),
-                        center = Offset(thumbX, cy)
+                    val tickFractions = if (ticks != null && ticks.size >= 2) {
+                        List(ticks.size) { i -> i.toFloat() / (ticks.size - 1).toFloat() }
+                    } else null
+                    // 燃薪拖动视觉：暗红→暖橙炭火激活轨 + 暖橙微芯推子 + 拖动期微弱炭烬火星
+                    drawEmberTrackAndThumb(
+                        startX = x0,
+                        endX = x0 + trackLen,
+                        thumbX = thumbX,
+                        cy = cy,
+                        trackHeightPx = 3.dp.toPx(),
+                        thumbRadiusPx = 6.dp.toPx(),
+                        idleTrackColor = trackIdle,
+                        activeEnabled = interactive,
+                        heat = emberState.heat,
+                        phase = emberState.phase,
+                        dragDir = emberState.dragDir,
+                        thumbStyle = EmberThumbStyle.DUAL_RING,
+                        tickFractions = tickFractions,
+                        idleTickColor = Color.White.copy(alpha = 0.30f),
+                        activeTickColor = Color.White.copy(alpha = 0.62f)
                     )
                 }
                 Slider(
                     value = sliderValue,
                     onValueChange = { raw ->
+                        if (span > 0f) {
+                            val rawFrac = ((raw.coerceIn(tickRange.start, tickRange.endInclusive) - tickRange.start) / span)
+                                .coerceIn(0f, 1f)
+                            emberState.onValueChanged(rawFrac)
+                        }
                         if (ticks != null) {
                             val i = raw.roundToInt().coerceIn(0, ticks.lastIndex)
                             // 梯值也必须落在参数域内：梯构造一般已按 range 过滤，这里是最后一道闸
@@ -595,7 +573,11 @@ fun PillSlider(
                     valueRange = tickRange,
                     steps = if (ticks != null) ticks.size - 2 else 0,
                     enabled = interactive,
-                    onValueChangeFinished = onValueChangeFinished,
+                    interactionSource = emberInteraction,
+                    onValueChangeFinished = {
+                        emberState.onDragEnd()
+                        onValueChangeFinished?.invoke()
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(34.dp),
@@ -611,7 +593,10 @@ fun PillSlider(
                         disabledInactiveTrackColor = Color.Transparent,
                         disabledActiveTickColor = Color.Transparent,
                         disabledInactiveTickColor = Color.Transparent
-                    )
+                    ),
+                    // 清空 M3 默认 thumb/track 图形，仅保留空白测量占位撑开满宽触控区（避免按下态 StateLayer 灰盘/阴影并防止触控区缩窄）
+                    thumb = { Box(Modifier.size(12.dp)) },
+                    track = { Box(Modifier.fillMaxWidth().height(34.dp)) }
                 )
             }
             Text(

@@ -1,5 +1,6 @@
 package com.wotagei.cam
 
+import com.wotagei.cam.player.ccwDisplayDegrees
 import com.wotagei.cam.player.nextCcwQuarter
 import com.wotagei.cam.source.KotlinSourceScan
 import org.junit.Assert.assertEquals
@@ -93,32 +94,41 @@ class RotateQuarterTest {
         )
     }
 
-    /** 对比页右窗段（player/CompareScreen.kt）：右窗旋转钮接线在位，左窗不得被波及 */
     @Test
-    fun `对比页右窗的旋转钮接线在位_左窗不带旋转`() {
+    fun `逆时针累积显示度数按点按次数0_90_180_270循环`() {
+        var q = 0
+        assertEquals(0, ccwDisplayDegrees(q))
+        q = nextCcwQuarter(q) // 点按 1 次 → 逆时针 90°
+        assertEquals(90, ccwDisplayDegrees(q))
+        q = nextCcwQuarter(q) // 点按 2 次 → 逆时针 180°
+        assertEquals(180, ccwDisplayDegrees(q))
+        q = nextCcwQuarter(q) // 点按 3 次 → 逆时针 270°
+        assertEquals(270, ccwDisplayDegrees(q))
+        q = nextCcwQuarter(q) // 点按 4 次 → 回 0°
+        assertEquals(0, ccwDisplayDegrees(q))
+    }
+
+    /** 对比页左右窗旋转均迁入右 Dock 旋转弹窗（左旋转/右旋转），彻底消除与右 Dock 把手重叠 */
+    @Test
+    fun `对比页左右窗旋转接线均在位且无全旋转项`() {
         val masked = KotlinSourceScan.codeOnly(
             KotlinSourceScan.mainSourceText("player/CompareScreen.kt")
         )
-        // 双窗视频层在 CompareContent（CompareScreen 只是路由壳），锁它才是锁挂载点
         val body = KotlinSourceScan.bodyOf(masked, "CompareContent")
-        // 右窗段 = 从右窗 surface 挂载点起到函数体尾（左窗段在它之前，天然不进切片）
-        val atRight = body.indexOf("engine = rightEngine")
-        assertTrue("对比页右窗 surface 挂载点不见了，守卫失去输入", atRight >= 0)
-        val rightSlice = body.substring(atRight)
-        assertTrue(
-            "对比页右窗缺旋转态到度数的换算（rotation = rotateR * 90）",
-            rightSlice.contains("rotation = rotateR * 90")
-        )
-        assertTrue(
-            "对比页右窗的旋转钮 onClick 没接 nextCcwQuarter：点按不转（删调用必红的突变点）",
-            rightSlice.contains("nextCcwQuarter(rotateR)")
-        )
-        // 左窗不加旋转：左窗那行 surface 调用（单行）不得出现 rotation 实参
         val leftLine = body.lineSequence().firstOrNull { "engine = leftEngine" in it }
         assertTrue("对比页左窗 surface 挂载点不见了，守卫失去输入", leftLine != null)
-        assertFalse(
-            "左窗不该带旋转（需求明说左窗不加）：${leftLine!!.trim()}",
-            leftLine.contains("rotation")
+        assertTrue(
+            "对比页左窗缺旋转态到度数的换算（rotation = rotateL * 90）",
+            leftLine!!.contains("rotation = rotateL * 90")
         )
+        val rightLine = body.lineSequence().firstOrNull { "engine = rightEngine" in it }
+        assertTrue("对比页右窗 surface 挂载点不见了，守卫失去输入", rightLine != null)
+        assertTrue(
+            "对比页右窗缺旋转态到度数的换算（rotation = rotateR * 90）",
+            rightLine!!.contains("rotation = rotateR * 90")
+        )
+        assertTrue("对比页缺左旋转步进（nextCcwQuarter(rotateL)）", body.contains("nextCcwQuarter(rotateL)"))
+        assertTrue("对比页缺右旋转步进（nextCcwQuarter(rotateR)）", body.contains("nextCcwQuarter(rotateR)"))
+        assertTrue("对比页缺右 Dock 旋转弹窗接入（RotatePopup）", body.contains("RotatePopup("))
     }
 }

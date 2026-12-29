@@ -109,6 +109,9 @@
     <string name="compare_mirror_left">左镜像</string>
     <string name="compare_mirror_right">右镜像</string>
     <string name="compare_mirror_all">全镜像</string>
+    <string name="compare_rotate">旋转</string>
+    <string name="compare_rotate_left">左旋转</string>
+    <string name="compare_rotate_right">右旋转</string>
     <string name="compare_practice">对着左片练</string>
     <string name="compare_loop_full">全程循环</string>
 

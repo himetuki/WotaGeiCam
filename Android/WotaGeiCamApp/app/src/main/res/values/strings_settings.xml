@@ -62,8 +62,10 @@
     <string name="set_level_buzz">水平仪、俯仰仪0°时震动</string>
     <string name="set_level_buzz_note">回正瞬间轻震一次提示；关闭后两者都不震动</string>
 
-    <!-- 对比播放（r02：编排节拍） -->
-    <string name="set_group_compare">对比播放</string>
+    <!-- 播放与对比（预览小窗 + 对比编排节拍） -->
+    <string name="set_group_compare">播放与对比</string>
+    <string name="set_player_scrub_preview_popup">预览小窗</string>
+    <string name="set_player_scrub_preview_popup_note">进度条上滑逐帧精调时，开启以跟随小窗预览；关闭则直接在视频画面实时预览</string>
     <string name="set_compare_tick">同步检查节拍</string>
     <string name="set_compare_tick_note">双视频对比时两轨对齐、跨段交接与循环回绕的检查间隔；越小跟得越紧，越大越省电。改完立即生效</string>
 

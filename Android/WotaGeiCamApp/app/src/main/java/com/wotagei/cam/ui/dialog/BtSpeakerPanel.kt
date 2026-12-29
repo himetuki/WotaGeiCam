@@ -36,8 +36,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import com.wotagei.cam.R
 import com.wotagei.cam.bt.BtDevice
 import com.wotagei.cam.bt.BtSpeakerController
+import com.wotagei.cam.ui.design.EmberSlider
 import com.wotagei.cam.ui.design.WotaColor
 import com.wotagei.cam.ui.design.WotaGlass
 import com.wotagei.cam.ui.design.WotaShape
@@ -249,17 +248,14 @@ fun BtSpeakerPanel(controller: BtSpeakerController, editable: Boolean) {
                 tint = WotaColor.textMid
             )
             val fraction = if (maxVolume <= 0) 0f else (volume.toFloat() / maxVolume).coerceIn(0f, 1f)
-            Slider(
+            EmberSlider(
                 value = fraction,
                 onValueChange = { controller.setVolume((it * maxVolume).roundToInt()) },
+                valueRange = 0f..1f,
                 enabled = maxVolume > 0 && editable,
                 modifier = Modifier.weight(1f),
-                colors = SliderDefaults.colors(
-                    // 画布 63 滑杆：track #262626 / 激活 brand / 旋钮白
-                    thumbColor = WotaColor.textHi,
-                    activeTrackColor = WotaColor.accent,
-                    inactiveTrackColor = WotaColor.surfaceHigh
-                )
+                thumbRadiusDp = 7.dp,
+                idleTrackColor = WotaColor.surfaceHigh
             )
             Text(
                 stringResource(R.string.bt_volume_value, (fraction * 100f).roundToInt()),

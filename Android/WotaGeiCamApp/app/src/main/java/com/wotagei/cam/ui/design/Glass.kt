@@ -75,42 +75,42 @@ private fun glassAlphaFor(tier: GlassTier, layer: Int, supportsBlur: Boolean): F
 }
 
 /**
- * 贴合圆角/圆弧轮廓的液态玻璃渐变描边：上缘微亮柔和过渡至两侧与底缘，
- * 避免用水平直线模拟高光在圆钮/胶囊顶部切出突兀白线。
+ * 贴合圆角/圆弧轮廓的液态玻璃 45° 双向折射描边（Apple Liquid Glass 光学边缘）：
+ * 左上主入射微光柔和衰减至中段通透，右下承接二次折射回光，
+ * 在纯黑背景与视频背景上皆能勾勒出晶莹液态轮廓。
  */
 private fun glassEdgeBrush(borderColor: Color, borderAlpha: Float): Brush {
-    val topAlpha = (borderAlpha * 1.28f).coerceAtMost(0.44f)
-    val midAlpha = (borderAlpha * 0.68f).coerceAtLeast(0.06f)
-    val botAlpha = (borderAlpha * 0.38f).coerceAtLeast(0.04f)
-    return Brush.verticalGradient(
-        0.0f to borderColor.copy(alpha = topAlpha),
-        0.32f to borderColor.copy(alpha = midAlpha),
-        1.0f to borderColor.copy(alpha = botAlpha),
+    val primaryRim = (borderAlpha * 1.45f).coerceAtMost(0.56f)
+    val midFaint = (borderAlpha * 0.34f).coerceAtLeast(0.06f)
+    val bounceRim = (borderAlpha * 0.85f).coerceAtMost(0.32f)
+    return Brush.linearGradient(
+        0.0f to borderColor.copy(alpha = primaryRim),
+        0.38f to borderColor.copy(alpha = midFaint),
+        0.72f to borderColor.copy(alpha = midFaint * 0.90f),
+        1.0f to borderColor.copy(alpha = bounceRim),
+        start = androidx.compose.ui.geometry.Offset.Zero,
+        end = androidx.compose.ui.geometry.Offset.Infinite,
     )
 }
 
 /**
- * 光学玻璃纵深微渐变底色：顶部略带极淡通透亮膜，中下沉静深邃，
- * 替代单色平涂，呈现专业摄影硬件/光学镜片级层次感。
+ * 中性光学液态玻璃底色：无任何蓝偏，顶部附带细腻 45° 霜白入射光泽过渡至沉静中性本体，
+ * 既避免旧式偏蓝与上白下黑垂直渐变，又防止在纯黑暗场上“黑化隐身”。
  */
 private fun glassBodyBrush(tint: Color, alpha: Float): Brush {
-    val topLift = Color(
-        red = (tint.red + 0.06f).coerceAtMost(1f),
-        green = (tint.green + 0.07f).coerceAtMost(1f),
-        blue = (tint.blue + 0.09f).coerceAtMost(1f),
-        alpha = (alpha * 0.94f).coerceIn(0f, 1f),
+    val topSheen = Color(
+        red = (tint.red + 0.055f).coerceAtMost(1f),
+        green = (tint.green + 0.055f).coerceAtMost(1f),
+        blue = (tint.blue + 0.055f).coerceAtMost(1f),
+        alpha = (alpha * 0.96f).coerceIn(0f, 1f),
     )
-    val mid = tint.copy(alpha = alpha)
-    val bottom = Color(
-        red = (tint.red * 0.72f).coerceIn(0f, 1f),
-        green = (tint.green * 0.75f).coerceIn(0f, 1f),
-        blue = (tint.blue * 0.80f).coerceIn(0f, 1f),
-        alpha = (alpha * 1.06f).coerceIn(0f, 0.96f),
-    )
-    return Brush.verticalGradient(
-        0.0f to topLift,
-        0.38f to mid,
-        1.0f to bottom,
+    val body = tint.copy(alpha = alpha.coerceIn(0f, 0.96f))
+    return Brush.linearGradient(
+        0.0f to topSheen,
+        0.48f to body,
+        1.0f to body,
+        start = androidx.compose.ui.geometry.Offset.Zero,
+        end = androidx.compose.ui.geometry.Offset.Infinite,
     )
 }
 
@@ -129,6 +129,7 @@ fun GlassSurface(
     layer: Int = LocalGlassLayer.current,
     alphaOverride: Float? = null,
     borderAlphaOverride: Float? = null,
+    borderColor: Color = Color.White,
     cornerOverride: Dp? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -150,7 +151,7 @@ fun GlassSurface(
         Box(
             Modifier
                 .matchParentSize()
-                .border(0.75.dp, glassEdgeBrush(Color.White, edgeAlpha), shape)
+                .border(0.75.dp, glassEdgeBrush(borderColor, edgeAlpha), shape)
         )
         CompositionLocalProvider(LocalGlassLayer provides layer + 1) {
             content()

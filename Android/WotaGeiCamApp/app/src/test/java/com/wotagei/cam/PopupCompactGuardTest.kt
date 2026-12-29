@@ -69,7 +69,7 @@ class PopupCompactGuardTest {
         // 2026-10-28 起 18 颗（+TONE，29 §4.4）；2026-11-05 起 19 颗（+残影，R2）
         "ui/CameraPills.kt" to 19,
         "player/PlayerScreen.kt" to 5,  // 倍速 / 剪辑导出 / 光弧修复 / 音轨选择 / 选轨导出（内录批 4）
-        "player/CompareScreen.kt" to 1, // 镜像三选
+        "player/CompareScreen.kt" to 2, // 镜像三选 / 旋转二选
         "ui/dialog/AudioSourcePanel.kt" to 1 // 音源管理（内录 + 蓝牙页签）
     )
 

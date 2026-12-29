@@ -44,9 +44,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -796,11 +798,13 @@ fun WotaToolCapsule(
 }
 
 /**
- * 电影机级主角录制键（开源 Material Icons 录制语义控件，取代旧星环自绘）：
- * - 精密双层机械感快门结构：外环 2.5dp 金属柔白精密圆环（录制中平滑切换为录制红环），
- *   中间留出清晰深黑机械槽缝，内嵌开源 `material-icons-extended` 标准语义图标：
- *   待机 [Icons.Rounded.FiberManualRecord]、录制中 [Icons.Rounded.Stop]；
- * - 默认 70dp 基准外径，在 88dp Dock 内稳居视觉绝对主角，不越界、无穿模。
+ * 完全体液态玻璃主角录制键（Liquid Glass Shutter）：
+ * - 逐控件独立适配浅/深背景（[bright]）：
+ *   - 暗背景（浅色模式）：高通透清亮液态玻璃外舱 + 45° 双向折射白亮玻璃环；
+ *   - 浅色背景（深色模式）：**半透明深墨烟熏液态玻璃外舱**（保持真实透光，不再发黑不透）+
+ *     45° 深墨/微银双折射玻璃环与内缘高光；
+ * - 内红芯（待机圆珠 ↔ 录制中圆角停止块）：半透明宝石红液态玻璃体 + 上半区弧形液态镜面高光膜 +
+ *   45° 折射白亮细边，录制中附柔和呼吸光环。
  */
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
@@ -814,6 +818,7 @@ fun WotaRecordIconButton(
     hitSize: Dp = WotaHit.recordTouch,
     outerSize: Dp = 70.dp,
     description: String? = null,
+    bright: Boolean = false,
 ) {
     val motion = LocalMotion.current
     val interaction = remember { MutableInteractionSource() }
@@ -845,8 +850,7 @@ fun WotaRecordIconButton(
     } else {
         Modifier
     }
-    val ringColor = if (recording) WotaColor.rec.copy(alpha = 0.95f) else Color(0xFFF0F3F8).copy(alpha = 0.92f)
-    val innerAlpha = if (busy) 0.40f else 1f
+    val innerAlpha = if (busy) 0.42f else 1f
     Box(
         modifier = modifier
             .size(maxOf(hitSize, outerSize))
@@ -855,24 +859,152 @@ fun WotaRecordIconButton(
             .alpha(if (enabled) 1f else 0.38f),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
+        Canvas(
             modifier = Modifier
                 .size(outerSize)
                 .graphicsLayer {
                     scaleX = pressScale
                     scaleY = pressScale
                 }
-                .clip(CircleShape)
-                .background(Color(0xFF0A0C10).copy(alpha = 0.65f), CircleShape)
-                .border(2.5.dp, ringColor, CircleShape),
-            contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = if (recording) Icons.Rounded.Stop else Icons.Rounded.FiberManualRecord,
-                contentDescription = null,
-                tint = WotaColor.rec.copy(alpha = innerAlpha),
-                modifier = Modifier.size(if (recording) 32.dp else 56.dp),
+            val r = size.minDimension / 2f
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val ringW = 2.4.dp.toPx()
+            val hairW = 0.8.dp.toPx()
+
+            // 1) 液态玻璃通透外舱底（浅色背景深色模式下保持 24%~32% 高清透深墨玻璃，真正透出背后亮画面）
+            val shellBrush = if (bright) {
+                Brush.linearGradient(
+                    0.0f to Color(0xFF1A1A22).copy(alpha = 0.24f),
+                    0.5f to Color(0xFF0A0A0E).copy(alpha = 0.32f),
+                    1.0f to Color(0xFF16161E).copy(alpha = 0.26f),
+                    start = Offset.Zero,
+                    end = Offset(size.width, size.height),
+                )
+            } else {
+                Brush.linearGradient(
+                    0.0f to Color.White.copy(alpha = 0.18f),
+                    0.5f to Color(0xFF16161C).copy(alpha = 0.26f),
+                    1.0f to Color.White.copy(alpha = 0.12f),
+                    start = Offset.Zero,
+                    end = Offset(size.width, size.height),
+                )
+            }
+            drawCircle(brush = shellBrush, radius = r - ringW * 0.5f, center = center)
+
+            // 2) 外环：锐利 45° 双向液态折射玻璃圈（录制态转晶莹宝石红光环）
+            val ringBrush = when {
+                recording -> Brush.linearGradient(
+                    0.0f to Color(0xFFFF7A85).copy(alpha = 0.96f),
+                    0.45f to Color(0xFFE11D2E).copy(alpha = 0.72f),
+                    1.0f to Color(0xFFFF6470).copy(alpha = 0.90f),
+                    start = Offset.Zero,
+                    end = Offset(size.width, size.height),
+                )
+                bright -> Brush.linearGradient(
+                    0.0f to Color(0xFF202028).copy(alpha = 0.76f),
+                    0.42f to Color(0xFF08080C).copy(alpha = 0.42f),
+                    1.0f to Color(0xFF1A1A22).copy(alpha = 0.68f),
+                    start = Offset.Zero,
+                    end = Offset(size.width, size.height),
+                )
+                else -> Brush.linearGradient(
+                    0.0f to Color.White.copy(alpha = 0.96f),
+                    0.42f to Color.White.copy(alpha = 0.34f),
+                    1.0f to Color.White.copy(alpha = 0.80f),
+                    start = Offset.Zero,
+                    end = Offset(size.width, size.height),
+                )
+            }
+            drawCircle(
+                brush = ringBrush,
+                radius = r - ringW * 0.5f,
+                center = center,
+                style = Stroke(width = ringW),
             )
+            // 外环内侧 0.9dp 液态折射亮边（强化玻璃壁光学折射锐度）
+            drawCircle(
+                brush = Brush.linearGradient(
+                    0.0f to Color.White.copy(alpha = if (bright) 0.58f else 0.50f),
+                    0.42f to Color.Transparent,
+                    1.0f to Color.White.copy(alpha = if (bright) 0.30f else 0.24f),
+                    start = Offset.Zero,
+                    end = Offset(size.width, size.height),
+                ),
+                radius = r - ringW - hairW * 0.5f,
+                center = center,
+                style = Stroke(width = 0.9.dp.toPx()),
+            )
+
+            // 3) 完全体宝石红液态玻璃核心（深邃通透 Ruby Glass + 无硬边柔和偏心径向羽化高光 + 锐利 45° 双折射边）
+            val coreRimW = 1.05.dp.toPx()
+            val rubyBrush = Brush.radialGradient(
+                0.0f to Color(0xFFFF4D5A).copy(alpha = 0.84f * innerAlpha),
+                0.48f to Color(0xFFE11D2E).copy(alpha = 0.74f * innerAlpha),
+                1.0f to Color(0xFF9F1239).copy(alpha = 0.84f * innerAlpha),
+                center = Offset(center.x - r * 0.20f, center.y - r * 0.24f),
+                radius = r * 1.15f,
+            )
+            val coreRimBrush = Brush.linearGradient(
+                0.0f to Color.White.copy(alpha = 0.80f * innerAlpha),
+                0.38f to Color.White.copy(alpha = 0.10f * innerAlpha),
+                0.72f to Color.White.copy(alpha = 0.14f * innerAlpha),
+                1.0f to Color.White.copy(alpha = 0.44f * innerAlpha),
+                start = Offset(center.x - r * 0.65f, center.y - r * 0.65f),
+                end = Offset(center.x + r * 0.65f, center.y + r * 0.65f),
+            )
+            if (recording) {
+                val side = size.minDimension * 0.42f
+                val corner = side * 0.30f
+                val tl = Offset(center.x - side / 2f, center.y - side / 2f)
+                drawRoundRect(
+                    brush = rubyBrush,
+                    topLeft = tl,
+                    size = Size(side, side),
+                    cornerRadius = CornerRadius(corner, corner),
+                )
+                // 柔和羽化偏心径向镜面高光（零硬轮廓线）
+                drawRoundRect(
+                    brush = Brush.radialGradient(
+                        0.0f to Color.White.copy(alpha = 0.44f * innerAlpha),
+                        0.55f to Color.White.copy(alpha = 0.08f * innerAlpha),
+                        1.0f to Color.Transparent,
+                        center = Offset(tl.x + side * 0.34f, tl.y + side * 0.24f),
+                        radius = side * 0.68f,
+                    ),
+                    topLeft = tl,
+                    size = Size(side, side),
+                    cornerRadius = CornerRadius(corner, corner),
+                )
+                drawRoundRect(
+                    brush = coreRimBrush,
+                    topLeft = tl,
+                    size = Size(side, side),
+                    cornerRadius = CornerRadius(corner, corner),
+                    style = Stroke(width = coreRimW),
+                )
+            } else {
+                val dotR = r - ringW - 4.2.dp.toPx()
+                drawCircle(brush = rubyBrush, radius = dotR, center = center)
+                // 柔和羽化偏心径向镜面折射高光（消除硬月牙片，呈现自然晶莹液态玻璃珠光泽）
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0.0f to Color.White.copy(alpha = 0.48f * innerAlpha),
+                        0.45f to Color.White.copy(alpha = 0.12f * innerAlpha),
+                        0.82f to Color.Transparent,
+                        center = Offset(center.x - dotR * 0.26f, center.y - dotR * 0.34f),
+                        radius = dotR * 0.82f,
+                    ),
+                    radius = dotR,
+                    center = center,
+                )
+                drawCircle(
+                    brush = coreRimBrush,
+                    radius = dotR - coreRimW * 0.5f,
+                    center = center,
+                    style = Stroke(width = coreRimW),
+                )
+            }
         }
     }
 }

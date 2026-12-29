@@ -2,18 +2,21 @@ package com.wotagei.cam.ui.widget
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -143,17 +146,17 @@ fun AttitudeCard(roll: Float, pitch: Float, enabled: Boolean, card: Boolean = tr
         Modifier.wotaGlass(
             tier = WotaGlass.regular,
             shape = shape,
-            tint = HudAdaptive.darkGlassFillColor(bright, Color(0xFF14171D)),
-            tintAlpha = HudAdaptive.darkGlassFillAlpha(bright, 0.56f),
+            tint = HudAdaptive.darkGlassFillColor(bright, Color(0xFF1A1A20)),
+            tintAlpha = if (bright) 0.56f else 0.54f,
             borderColor = HudAdaptive.borderColor(bright),
-            borderAlpha = HudAdaptive.borderAlpha(bright, 0.16f),
+            borderAlpha = HudAdaptive.borderAlpha(bright, 0.24f),
         )
     } else {
         Modifier
     }
     val sizeModifier = if (numeric) {
-        // 数值态禁止写死固定高度：改用最小宽高 + 自适应包裹高度，防止 HarmonyOS / 厂商大行高字体下截断俯仰文本下半部分
-        Modifier.widthIn(min = 64.dp).heightIn(min = 76.dp).wrapContentHeight()
+        // 数值态改为水平单行双列摆放：高度锁定 42dp 与图示态完全齐平，向左自然伸展，彻底杜绝向下侵入右轨顶部
+        Modifier.heightIn(min = 42.dp).wrapContentWidth()
     } else {
         // 42×42dp 与右轨圆钮严格垂直同轴居中，紧凑贴边不歪斜
         Modifier.size(42.dp)
@@ -174,55 +177,71 @@ fun AttitudeCard(roll: Float, pitch: Float, enabled: Boolean, card: Boolean = tr
         contentAlignment = Alignment.Center
     ) {
         if (numeric) {
-            Column(
-                Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+            Row(
+                Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.level_tag_roll),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 8.5.sp,
-                        lineHeight = 11.sp,
-                        platformStyle = noFontPad
-                    ),
-                    color = WotaColor.textMid,
-                    maxLines = 1,
-                    softWrap = false
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.level_tag_roll),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 8.sp,
+                            lineHeight = 10.sp,
+                            platformStyle = noFontPad
+                        ),
+                        color = WotaColor.textMid,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = stringResource(R.string.level_angle_value, roll),
+                        style = MonoStyle.copy(
+                            fontSize = 11.5.sp,
+                            lineHeight = 14.sp,
+                            platformStyle = noFontPad
+                        ),
+                        color = if (kotlin.math.abs(roll) > 15f) WotaColor.warn else WotaColor.textHi,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                Box(
+                    Modifier
+                        .width(0.75.dp)
+                        .height(22.dp)
+                        .background(Color.White.copy(alpha = 0.18f))
                 )
-                Text(
-                    text = stringResource(R.string.level_angle_value, roll),
-                    style = MonoStyle.copy(
-                        fontSize = 11.5.sp,
-                        lineHeight = 14.5.sp,
-                        platformStyle = noFontPad
-                    ),
-                    color = if (kotlin.math.abs(roll) > 15f) WotaColor.warn else WotaColor.textHi,
-                    maxLines = 1,
-                    softWrap = false
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = stringResource(R.string.level_tag_pitch),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 8.5.sp,
-                        lineHeight = 11.sp,
-                        platformStyle = noFontPad
-                    ),
-                    color = WotaColor.textMid,
-                    maxLines = 1,
-                    softWrap = false
-                )
-                Text(
-                    text = stringResource(R.string.level_angle_value, pitch),
-                    style = MonoStyle.copy(
-                        fontSize = 11.5.sp,
-                        lineHeight = 14.5.sp,
-                        platformStyle = noFontPad
-                    ),
-                    color = if (kotlin.math.abs(pitch) > 15f) WotaColor.warn else WotaColor.textHi,
-                    maxLines = 1,
-                    softWrap = false
-                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.level_tag_pitch),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 8.sp,
+                            lineHeight = 10.sp,
+                            platformStyle = noFontPad
+                        ),
+                        color = WotaColor.textMid,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = stringResource(R.string.level_angle_value, pitch),
+                        style = MonoStyle.copy(
+                            fontSize = 11.5.sp,
+                            lineHeight = 14.sp,
+                            platformStyle = noFontPad
+                        ),
+                        color = if (kotlin.math.abs(pitch) > 15f) WotaColor.warn else WotaColor.textHi,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         } else {
             HorizonBadge(roll, pitch, level)

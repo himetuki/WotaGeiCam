@@ -4,10 +4,13 @@
 
 package com.wotagei.cam.player
 
+import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.Color
-import android.media.MediaMetadataRetriever
+import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Build
+import android.view.Surface
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -45,6 +48,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -80,6 +84,8 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.RepeatOne
 import androidx.compose.material.icons.outlined.Restore
@@ -114,18 +120,25 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -133,9 +146,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -194,6 +209,7 @@ import com.wotagei.cam.core.decodeEcho
 import com.wotagei.cam.core.decodeGlow
 import com.wotagei.cam.ui.widget.percentLadder
 import com.wotagei.cam.ui.WotaColorWheel
+import com.wotagei.cam.ui.design.EmberPalette
 import com.wotagei.cam.ui.design.GlassSurface
 import com.wotagei.cam.ui.design.GlassTier
 import com.wotagei.cam.ui.design.LikeHeart
@@ -213,7 +229,9 @@ import com.wotagei.cam.ui.design.WotaInlineNote
 import com.wotagei.cam.ui.design.WotaPillPopup
 import com.wotagei.cam.ui.design.WotaShape
 import com.wotagei.cam.ui.design.WotaStroke
+import com.wotagei.cam.ui.design.drawEmberSparkles
 import com.wotagei.cam.ui.design.pillAnchor
+import com.wotagei.cam.ui.design.rememberEmberSliderState
 import com.wotagei.cam.ui.design.wotaGlass
 import com.wotagei.cam.ui.theme.MonoStyle
 import com.wotagei.cam.ui.theme.WotaAccent
@@ -229,9 +247,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
 /** 双击判定窗口：单击要等满这么久才落地显隐，否则「双击启停」会顺带闪一下控件栏。
@@ -278,16 +298,17 @@ private val DockItemSize: Dp = 32.dp
 private val DockItemGlyph: Dp = 15.dp
 private val DockItemGap: Dp = 6.dp
 private val DockLabelGap: Dp = 3.dp
-private val DockHandleWidth: Dp = 22.dp
-private val DockHandleHeight: Dp = 48.dp
-private val DockHandleHitWidth: Dp = 44.dp
-private val DockHandleGlyph: Dp = 14.dp
-private val DockHandleAlpha: Float = 0.72f
+private val DockHandleWidth: Dp = 20.dp
+private val DockHandleCollapsedWidth: Dp = 14.dp
+private val DockHandleHeight: Dp = 42.dp
+private val DockHandleHitWidth: Dp = 40.dp
+private val DockHandleGlyph: Dp = 13.dp
+private val DockHandleAlpha: Float = 0.54f
 
 private val ProgressCardHeight: Dp = 46.dp
 private val TransportGroupWidth: Dp = 152.dp
 private val PlayButtonSize: Dp = 46.dp
-private val PlayGlyphSize: Dp = 20.dp
+private val PlayGlyphSize: Dp = 23.dp
 private val TransportGlyphSize: Dp = 18.dp
 private val TransportHitSize: Dp = 40.dp
 
@@ -302,7 +323,7 @@ private val PullOutHeight: Dp = 24.dp
 private val PullOutGlyphSize: Dp = 14.dp
 
 private val PullOutGlyphColor = ComposeColor(0xFF86EFAC)
-private val PlayGlyphColor = ComposeColor(0xFFFFFFFF)
+private val PlayGlyphColor = ComposeColor(0xFF0A0A0D)
 
 private val TopBarDividerColor = ComposeColor.White.copy(alpha = 0.10f)
 
@@ -625,39 +646,74 @@ fun PlayerScreen(
     val pan = remember { mutableStateOf(Offset.Zero) }
     var dragFrac by remember { mutableStateOf<Float?>(null) }
     // 进度条按住上滑→逐帧精调 + 实时帧预览状态
+    var scrubPreviewPopup by remember { mutableStateOf(WotaSettings.playerScrubPreviewPopup(prefs)) }
+    DisposableEffect(prefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
+            if (key == WotaSettings.KEY_PLAYER_SCRUB_PREVIEW_POPUP || key == null) {
+                scrubPreviewPopup = WotaSettings.playerScrubPreviewPopup(sp)
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        scrubPreviewPopup = WotaSettings.playerScrubPreviewPopup(prefs)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     var frameScrubActive by remember { mutableStateOf(false) }
     var frameScrubMs by remember { mutableLongStateOf(0L) }
-    var frameScrubXFrac by remember { mutableFloatStateOf(0.5f) }
+    var frameScrubWinX by remember { mutableFloatStateOf(0f) }
+    var frameScrubWinY by remember { mutableFloatStateOf(0f) }
     var framePreviewBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
-    val frameRetriever = remember(clip.uri) {
-        runCatching {
-            MediaMetadataRetriever().apply { setDataSource(app, clip.uri) }
-        }.getOrNull()
+    var resumeAfterFrameScrub by remember { mutableStateOf(false) }
+    val liveVideoSeekTarget = remember { AtomicLong(Long.MIN_VALUE) }
+    val scrubDecoder = remember(clip.uri) { ScrubFrameDecoder(app, clip.uri) }
+    val scrubScheduler = remember(scrubDecoder) {
+        LatestFrameScheduler<ImageBitmap>(
+            decode = { ms ->
+                withContext(scrubDecoder.dispatcher) {
+                    scrubDecoder.decodeAtMs(ms)?.asImageBitmap()
+                }
+            },
+            onResult = { _, bmp -> framePreviewBitmap = bmp }
+        )
     }
-    DisposableEffect(frameRetriever) {
-        onDispose { runCatching { frameRetriever?.release() } }
+    DisposableEffect(scrubDecoder) {
+        onDispose {
+            scrubScheduler.stop()
+            scrubDecoder.closeAsync()
+        }
     }
-    LaunchedEffect(frameScrubActive, frameScrubMs, frameRetriever) {
-        if (!frameScrubActive || frameRetriever == null) {
-            if (!frameScrubActive) framePreviewBitmap = null
+    // 开启「预览小窗」时：独立单线程串行解码最新缩略帧；关闭时停用小窗解码器
+    LaunchedEffect(frameScrubActive, scrubPreviewPopup, scrubScheduler) {
+        if (!shouldShowFramePreviewPopup(frameScrubActive, scrubPreviewPopup)) {
+            scrubScheduler.stop()
+            framePreviewBitmap = null
             return@LaunchedEffect
         }
-        val targetUs = (frameScrubMs.coerceAtLeast(0L)) * 1000L
-        val bmp = withContext(Dispatchers.IO) {
-            runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                    frameRetriever.getScaledFrameAtTime(
-                        targetUs, MediaMetadataRetriever.OPTION_CLOSEST, 320, 180
-                    ) ?: frameRetriever.getScaledFrameAtTime(
-                        targetUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 320, 180
-                    )
-                } else {
-                    frameRetriever.getFrameAtTime(targetUs, MediaMetadataRetriever.OPTION_CLOSEST)
-                        ?: frameRetriever.getFrameAtTime(targetUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                }
-            }.getOrNull()
+        val job = scrubScheduler.start(this)
+        scrubScheduler.request(frameScrubMs)
+        try {
+            job.join()
+        } finally {
+            scrubScheduler.stop()
         }
-        if (bmp != null) framePreviewBitmap = bmp.asImageBitmap()
+    }
+    // 关闭「预览小窗」时：以主视频画面实时逐帧寻帧预览（45ms 最新值合并节流，末帧必达且零转圈闪烁）
+    LaunchedEffect(frameScrubActive, scrubPreviewPopup, engine) {
+        if (!shouldLiveSeekMainVideo(frameScrubActive, scrubPreviewPopup)) {
+            liveVideoSeekTarget.set(Long.MIN_VALUE)
+            return@LaunchedEffect
+        }
+        var lastSought = Long.MIN_VALUE
+        liveVideoSeekTarget.set(frameScrubMs)
+        while (isActive) {
+            val target = liveVideoSeekTarget.get()
+            if (target != Long.MIN_VALUE && target != lastSought) {
+                engine.seekTo(target)
+                lastSought = target
+                delay(45L)
+            } else {
+                delay(16L)
+            }
+        }
     }
     var tagDialog by remember { mutableStateOf(false) }
     var purgeDialog by remember { mutableStateOf(false) }
@@ -841,7 +897,7 @@ fun PlayerScreen(
                 // STATE_ENDED 是播完停在末帧，不是加载——判据漏了它就会在播完那一刻
                 // 凭空转圈且不消失（用户 2026-10-01 反馈的"播完后出现加载动画"即此）；
                 // 重播由 [PlayerEngine.softPause] 的 seek(0) 处理，与这枚圈无关
-                if (!chrome.immersive && state != Player.STATE_READY && state != Player.STATE_ENDED) {
+                if (!chrome.immersive && !shouldLiveSeekMainVideo(frameScrubActive, scrubPreviewPopup) && state != Player.STATE_READY && state != Player.STATE_ENDED) {
                     CircularProgressIndicator(
                         Modifier.align(Alignment.Center).size(34.dp),
                         color = WotaAccent,
@@ -862,7 +918,7 @@ fun PlayerScreen(
             // 播放时进一步降低全屏控件不透明度，减少观影遮挡；暂停/拖动/弹窗时恢复清晰
             val dimForPlayback = playing && !anyPopupOpen && dragFrac == null && !frameScrubActive
             val chromeAlpha by animateFloatAsState(
-                targetValue = if (dimForPlayback) 0.42f else 1f,
+                targetValue = if (dimForPlayback) 0.56f else 1f,
                 animationSpec = cm.float,
                 label = "playerChromeAlpha"
             )
@@ -872,34 +928,29 @@ fun PlayerScreen(
                 label = "playerDockHandleAlpha"
             )
             val floatingBackAlpha by animateFloatAsState(
-                targetValue = if (playing) 0.38f else 0.90f,
+                targetValue = if (playing) 0.52f else 0.94f,
                 animationSpec = cm.float,
                 label = "playerBackAlpha"
             )
 
-            // 计算对称水平安全边距：同时覆盖横屏单侧刘海/水滴/挖孔（displayCutout）与系统边缘侧滑返回死区，
-            // 保证左右 Dock 及收起展开把手在任何全面屏/曲面屏上都左右对称、远离边缘且触摸灵敏。
-            val dockInsetsDensity = LocalDensity.current
-            val dockSafeHorizontal = run {
-                val navCutout = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
-                val leftDp = with(dockInsetsDensity) { navCutout.getLeft(dockInsetsDensity, androidx.compose.ui.unit.LayoutDirection.Ltr).toDp() }
-                val rightDp = with(dockInsetsDensity) { navCutout.getRight(dockInsetsDensity, androidx.compose.ui.unit.LayoutDirection.Ltr).toDp() }
-                maxOf(leftDp, rightDp, DockEdgeMargin) + 10.dp
-            }
+            // 依据手机横屏摆放方向动态决定哪一侧远离边缘（避刘海/挖孔），另一侧直接贴边；无竖屏状态
+            val dockMargins = rememberDockSideMargins()
             AnimatedVisibility(
                 visible = chrome.dock,
                 enter = fadeIn(cm.float),
                 exit = fadeOut(cm.float),
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .padding(start = dockSafeHorizontal, top = dockTopReserve, bottom = dockBottomReserve)
+                    .padding(start = dockMargins.leftMargin, top = dockTopReserve, bottom = dockBottomReserve)
             ) {
                 SideDock(
                     side = DockSide.Left,
                     collapsed = leftDockCollapsed,
                     onToggleCollapsed = { leftDockCollapsed = !leftDockCollapsed },
                     panelAlpha = chromeAlpha,
-                    handleAlpha = dockHandleAlpha
+                    handleAlpha = dockHandleAlpha,
+                    flushEdge = dockMargins.leftFlush,
+                    dimCollapsed = dimForPlayback
                 ) {
                     PlayerDockLetterItem(
                         letter = "A",
@@ -960,21 +1011,23 @@ fun PlayerScreen(
                 }
             }
 
-            // 右纵向 Dock：与左 Dock 使用完全一致的对称水平安全边距，避让刘海/水滴与边缘手势区。
+            // 右纵向 Dock：与左 Dock 按横屏方向互补（左上右下→右贴边；左下右上→右远离边缘）
             AnimatedVisibility(
                 visible = chrome.dock,
                 enter = fadeIn(cm.float),
                 exit = fadeOut(cm.float),
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .padding(end = dockSafeHorizontal, top = dockTopReserve, bottom = dockBottomReserve)
+                    .padding(end = dockMargins.rightMargin, top = dockTopReserve, bottom = dockBottomReserve)
             ) {
                 SideDock(
                     side = DockSide.Right,
                     collapsed = rightDockCollapsed,
                     onToggleCollapsed = { rightDockCollapsed = !rightDockCollapsed },
                     panelAlpha = chromeAlpha,
-                    handleAlpha = dockHandleAlpha
+                    handleAlpha = dockHandleAlpha,
+                    flushEdge = dockMargins.rightFlush,
+                    dimCollapsed = dimForPlayback
                 ) {
                     // 倍速：标签动态「倍速 1x」，选中 speed != DEFAULT；弹层锚在这颗上
                     PlayerDockIconItem(
@@ -1096,26 +1149,49 @@ fun PlayerScreen(
                 ) {
                     val narrow = isNarrowPlayerWidth(maxWidth.value)
                     val availableW = maxWidth
+                    val displayPos = dragFrac?.let { (it * duration).toLong().coerceIn(0L, duration) } ?: pos
                     val progressCardContent: @Composable (Modifier) -> Unit = { m ->
                         ProgressCard(
                             modifier = m,
-                            pos = pos,
+                            pos = displayPos,
                             duration = duration,
                             fps = fps,
                             fraction = fraction,
                             aFrac = aFrac,
                             bFrac = bFrac,
                             frameScrubActive = frameScrubActive,
+                            showFrameTimecode = shouldLiveSeekMainVideo(frameScrubActive, scrubPreviewPopup),
                             onDrag = { dragFrac = it },
                             onDragEnd = { frac ->
                                 engine.seekTo((frac * duration).toLong())
                                 dragFrac = null
                                 frameScrubActive = false
+                                liveVideoSeekTarget.set(Long.MIN_VALUE)
+                                if (resumeAfterFrameScrub) {
+                                    resumeAfterFrameScrub = false
+                                    engine.softPause(false)
+                                }
                             },
-                            onFrameScrubChange = { active, frac, pointerX ->
+                            onFrameScrubChange = { active, frac, pointerWinX, pointerWinY ->
+                                val wasActive = frameScrubActive
                                 frameScrubActive = active
-                                frameScrubMs = (frac * duration).toLong().coerceIn(0L, duration)
-                                frameScrubXFrac = pointerX
+                                val targetMs = (frac * duration).toLong().coerceIn(0L, duration)
+                                frameScrubMs = targetMs
+                                frameScrubWinX = pointerWinX
+                                frameScrubWinY = pointerWinY
+                                if (active) {
+                                    if (!wasActive && playing) {
+                                        resumeAfterFrameScrub = true
+                                        engine.softPause(true)
+                                    }
+                                    if (scrubPreviewPopup) {
+                                        scrubScheduler.request(targetMs)
+                                    } else {
+                                        liveVideoSeekTarget.set(targetMs)
+                                    }
+                                } else {
+                                    liveVideoSeekTarget.set(Long.MIN_VALUE)
+                                }
                             }
                         )
                     }
@@ -1219,13 +1295,14 @@ fun PlayerScreen(
                 )
             }
 
-            // 进度条按住上滑逐帧精调时的实时帧画面预览浮窗（紧贴底栏上方、横向跟随手指）
-            if (frameScrubActive && chrome.dock) {
+            // 进度条按住上滑逐帧精调时的实时帧画面预览浮窗（开启「预览小窗」时 1:1 跟随手指；关闭则由主画面实时预览）
+            if (shouldShowFramePreviewPopup(frameScrubActive, scrubPreviewPopup) && chrome.dock) {
                 FramePreviewOverlay(
                     bitmap = framePreviewBitmap,
                     timeMs = frameScrubMs,
                     fps = fps,
-                    pointerXFrac = frameScrubXFrac,
+                    pointerWindowX = frameScrubWinX,
+                    pointerWindowY = frameScrubWinY,
                     bottomOffsetDp = dockBottomReserve + 8.dp,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -1587,6 +1664,78 @@ internal enum class DockSide { Left, Right }
  *   FLUENT 415ms WotaEasing、PLAIN 120ms Linear、reduced 0），不写死旧 0.42/0.88/0.52s；
  * - 折叠态只存页面会话（remember），不落盘。
  */
+/** 左右 Dock 边距与贴边语义（无竖屏状态）：远离边缘侧避刘海/挖孔，另一侧直接贴边。 */
+internal data class DockSideMargins(
+    val leftMargin: Dp,
+    val rightMargin: Dp,
+    val leftFlush: Boolean,
+    val rightFlush: Boolean,
+)
+
+/**
+ * 依据横屏摆放朝向与实测刘海深度计算左右 Dock 边距（纯函数，JVM 单测直验）：
+ * - [Surface.ROTATION_90]（左上右下：机身顶部/刘海在左）→ 左 Dock 远离边缘、右 Dock 贴边；
+ * - [Surface.ROTATION_270]（左下右上：机身顶部/刘海在右）→ 右 Dock 远离边缘、左 Dock 贴边；
+ * - 远离侧边距收紧为 `maxOf(cutoutSideDp, 14.dp) + 4.dp`（约 18~24dp，不再夸张占画面）。
+ */
+internal fun dockSideMarginsFor(
+    surfaceRotation: Int,
+    cutoutLeftDp: Dp,
+    cutoutRightDp: Dp,
+): DockSideMargins {
+    val awayLeft = when (surfaceRotation) {
+        Surface.ROTATION_270 -> false
+        Surface.ROTATION_90 -> true
+        else -> cutoutLeftDp >= cutoutRightDp
+    }
+    return if (awayLeft) {
+        DockSideMargins(
+            leftMargin = maxOf(cutoutLeftDp, 14.dp) + 4.dp,
+            rightMargin = 0.dp,
+            leftFlush = false,
+            rightFlush = true,
+        )
+    } else {
+        DockSideMargins(
+            leftMargin = 0.dp,
+            rightMargin = maxOf(cutoutRightDp, 14.dp) + 4.dp,
+            leftFlush = true,
+            rightFlush = false,
+        )
+    }
+}
+
+@Suppress("DEPRECATION")
+private fun readPlayerSurfaceRotation(context: Context): Int = try {
+    context.findActivity()?.windowManager?.defaultDisplay?.rotation ?: Surface.ROTATION_90
+} catch (_: Throwable) {
+    Surface.ROTATION_90
+}
+
+/** 监听正反横屏旋转（ROTATION_90 ↔ ROTATION_270）并实时返回左右 Dock 贴边配置（播放器与对比页共享）。 */
+@Composable
+internal fun rememberDockSideMargins(): DockSideMargins {
+    val context = LocalContext.current
+    var surfaceRotation by remember(context) { mutableIntStateOf(readPlayerSurfaceRotation(context)) }
+    DisposableEffect(context) {
+        val manager = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+            override fun onDisplayRemoved(displayId: Int) = Unit
+            override fun onDisplayChanged(displayId: Int) {
+                surfaceRotation = readPlayerSurfaceRotation(context)
+            }
+        }
+        manager?.registerDisplayListener(listener, null)
+        onDispose { manager?.unregisterDisplayListener(listener) }
+    }
+    val density = LocalDensity.current
+    val cutout = WindowInsets.displayCutout
+    val cutoutLeftDp = with(density) { cutout.getLeft(density, androidx.compose.ui.unit.LayoutDirection.Ltr).toDp() }
+    val cutoutRightDp = with(density) { cutout.getRight(density, androidx.compose.ui.unit.LayoutDirection.Ltr).toDp() }
+    return dockSideMarginsFor(surfaceRotation, cutoutLeftDp, cutoutRightDp)
+}
+
 @Composable
 internal fun SideDock(
     side: DockSide,
@@ -1595,12 +1744,20 @@ internal fun SideDock(
     panelAlpha: Float = 1f,
     handleAlpha: Float = 1f,
     compact: Boolean = false,
+    flushEdge: Boolean = false,
+    dimCollapsed: Boolean = false,
     panelContent: @Composable ColumnScope.() -> Unit
 ) {
     val motion = LocalMotion.current
-    val panelWidth = if (compact) 46.dp else DockPanelWidth
+    val panelWidth = if (compact) 50.dp else DockPanelWidth
+    val expandedEdgePad = if (flushEdge && !collapsed) 4.dp else 0.dp
     BoxWithConstraints(
-        modifier = Modifier.fillMaxHeight(),
+        modifier = Modifier
+            .fillMaxHeight()
+            .padding(
+                start = if (side == DockSide.Left) expandedEdgePad else 0.dp,
+                end = if (side == DockSide.Right) expandedEdgePad else 0.dp
+            ),
         contentAlignment = Alignment.Center
     ) {
         val panelMaxHeight = maxHeight
@@ -1609,7 +1766,14 @@ internal fun SideDock(
             horizontalArrangement = Arrangement.spacedBy(if (collapsed) 0.dp else DockHandleGap)
         ) {
             if (side == DockSide.Right) {
-                DockHandle(side = side, collapsed = collapsed, handleAlpha = handleAlpha, onToggle = onToggleCollapsed)
+                DockHandle(
+                    side = side,
+                    collapsed = collapsed,
+                    handleAlpha = handleAlpha,
+                    flushEdge = flushEdge,
+                    dimCollapsed = dimCollapsed,
+                    onToggle = onToggleCollapsed
+                )
             }
             AnimatedVisibility(
                 visible = !collapsed,
@@ -1631,13 +1795,20 @@ internal fun SideDock(
                 )
             }
             if (side == DockSide.Left) {
-                DockHandle(side = side, collapsed = collapsed, handleAlpha = handleAlpha, onToggle = onToggleCollapsed)
+                DockHandle(
+                    side = side,
+                    collapsed = collapsed,
+                    handleAlpha = handleAlpha,
+                    flushEdge = flushEdge,
+                    dimCollapsed = dimCollapsed,
+                    onToggle = onToggleCollapsed
+                )
             }
         }
     }
 }
 
-/** Dock 面板：安全区悬浮四周圆角玻璃抽屉（避让刘海/水滴/曲面边缘，左右完全对称）。 */
+/** Dock 面板：现代液态玻璃悬浮舱（中性烟熏光学材质 + 45° 镜面折射边，纯黑与亮画面下皆对称清晰）。 */
 @Composable
 private fun DockPanel(
     maxPanelHeight: Dp,
@@ -1647,44 +1818,65 @@ private fun DockPanel(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val minPanelHeight = minOf(if (compact) 160.dp else DockPanelMinHeight, maxPanelHeight)
-    val panelShape = RoundedCornerShape(14.dp)
-    Box(
+    val panelCorner = if (compact) 22.dp else 24.dp
+    GlassSurface(
         modifier = Modifier
             .width(panelWidth)
             .heightIn(min = minPanelHeight, max = maxPanelHeight)
             .graphicsLayer { alpha = panelAlpha }
-            .wotaGlass(
-                tier = WotaGlass.regular,
-                shape = panelShape,
-                tint = ComposeColor(0xFF10141D),
-                tintAlpha = 0.62f,
-                borderColor = ComposeColor.White,
-                borderAlpha = 0.16f
-            )
-            .pointerInput(Unit) {}
+            .pointerInput(Unit) {},
+        tier = WotaGlass.regular,
+        corner = panelCorner,
+        tint = ComposeColor(0xFF1F1F26),
+        alphaOverride = 0.64f,
+        borderAlphaOverride = 0.32f
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .heightIn(min = minPanelHeight)
-                .padding(vertical = if (compact) 3.dp else 6.dp),
+                .padding(vertical = if (compact) 6.dp else 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(if (compact) 2.5.dp else DockItemGap, Alignment.CenterVertically)
+            verticalArrangement = Arrangement.spacedBy(if (compact) 1.5.dp else DockItemGap, Alignment.CenterVertically)
         ) {
             content()
         }
     }
 }
 
-/** 折叠把手：独立悬浮全圆角胶囊（收起与展开均留在安全边距内侧，远离边缘防误触与遮挡）。 */
+/**
+ * 折叠把手（优化版，消除浮在视频画面中央的观感干扰）：
+ * - 收起态：瘦身为超纤薄 `14dp` 轻透边缘微光拉耳（仍保留 `40dp` 透明点击热区保证灵敏）；
+ *   贴边侧采用单侧平切贴缘半圆弧耳标紧贴屏幕物理边缘，远离侧亦以极低存在感微光条呈现，播放态进一步淡至近隐形；
+ * - 展开态：恢复 `20dp` 全圆角轻巧折叠钮贴靠 Dock 面板内缘。
+ */
 @Composable
-private fun DockHandle(side: DockSide, collapsed: Boolean, handleAlpha: Float, onToggle: () -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
+private fun DockHandle(
+    side: DockSide,
+    collapsed: Boolean,
+    handleAlpha: Float,
+    flushEdge: Boolean,
+    dimCollapsed: Boolean,
+    onToggle: () -> Unit
+) {
+    val shape = when {
+        collapsed && flushEdge && side == DockSide.Left ->
+            RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 12.dp, bottomEnd = 12.dp)
+        collapsed && flushEdge && side == DockSide.Right ->
+            RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp, topEnd = 0.dp, bottomEnd = 0.dp)
+        else -> RoundedCornerShape(percent = 50)
+    }
+    val visualWidth = if (collapsed) DockHandleCollapsedWidth else DockHandleWidth
+    val effectiveAlpha = when {
+        !collapsed -> handleAlpha
+        dimCollapsed -> (handleAlpha * 0.62f).coerceAtMost(0.38f)
+        else -> (handleAlpha * 0.90f)
+    }
     Box(
         modifier = Modifier
             .size(width = DockHandleHitWidth, height = DockHandleHeight)
-            .graphicsLayer { alpha = handleAlpha }
+            .graphicsLayer { alpha = effectiveAlpha }
             .clickable(
                 enabled = handleAlpha > 0.05f,
                 interactionSource = remember { MutableInteractionSource() },
@@ -1695,14 +1887,14 @@ private fun DockHandle(side: DockSide, collapsed: Boolean, handleAlpha: Float, o
     ) {
         Box(
             Modifier
-                .size(width = DockHandleWidth, height = DockHandleHeight)
+                .size(width = visualWidth, height = DockHandleHeight)
                 .wotaGlass(
                     tier = WotaGlass.thin,
                     shape = shape,
-                    tint = ComposeColor(0xFF172554),
-                    tintAlpha = DockHandleAlpha,
-                    borderColor = ComposeColor(0xFF93C5FD),
-                    borderAlpha = 0.85f
+                    tint = ComposeColor(0xFF14141A),
+                    tintAlpha = if (collapsed) 0.58f else DockHandleAlpha,
+                    borderColor = ComposeColor.White,
+                    borderAlpha = if (collapsed) 0.42f else 0.40f
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -1716,27 +1908,31 @@ private fun DockHandle(side: DockSide, collapsed: Boolean, handleAlpha: Float, o
                 contentDescription = stringResource(
                     if (collapsed) R.string.player_dock_expand else R.string.player_dock_collapse
                 ),
-                tint = ComposeColor.White,
-                modifier = Modifier.size(DockHandleGlyph)
+                tint = ComposeColor.White.copy(alpha = 0.94f),
+                modifier = Modifier.size(if (collapsed) 12.dp else DockHandleGlyph)
             )
         }
     }
 }
 
-/** Dock 项：支持标准档与对比页紧凑档（避免多条目时出现纵向滚动）。 */
+/**
+ * Dock 项：现代极简无冗余叠框设计。
+ * 外舱已承载液态玻璃材质，未选中项直接通透呈现纯白线性图标；
+ * 仅选中态在图标槽浮现精致清透霜白玻璃圆斑，且严格与文字保持间距不压线。
+ */
 @Composable
 private fun PlayerDockItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     label: String? = null,
     selected: Boolean = false,
-    borderAlpha: Float = WotaGlass.BORDER_ALPHA,
+    borderAlpha: Float = 0.36f,
     compact: Boolean = false,
     glyph: @Composable () -> Unit
 ) {
-    val itemSize = if (compact) 24.dp else DockItemSize
-    val maxLabelW = if (compact) 44.dp else DockPanelWidth
-    val minHitW = if (compact) 40.dp else WotaHit.min
+    val itemSize = if (compact) 19.dp else DockItemSize
+    val maxLabelW = if (compact) 46.dp else DockPanelWidth
+    val minHitW = if (compact) 44.dp else WotaHit.min
     Column(
         modifier = modifier
             .widthIn(min = minHitW)
@@ -1751,13 +1947,19 @@ private fun PlayerDockItem(
         Box(
             modifier = Modifier
                 .size(itemSize)
-                .wotaGlass(
-                    tier = WotaGlass.thin,
-                    shape = CircleShape,
-                    tint = if (selected) ComposeColor(0xFF2563EB) else ComposeColor(0xFF161B26),
-                    tintAlpha = if (selected) 0.28f else 0.72f,
-                    borderColor = if (selected) ComposeColor(0xFF60A5FA) else ComposeColor.White,
-                    borderAlpha = if (selected) 0.88f else 0.15f
+                .then(
+                    if (selected) {
+                        Modifier.wotaGlass(
+                            tier = WotaGlass.thin,
+                            shape = CircleShape,
+                            tint = ComposeColor.White,
+                            tintAlpha = 0.20f,
+                            borderColor = ComposeColor.White,
+                            borderAlpha = borderAlpha
+                        )
+                    } else {
+                        Modifier
+                    }
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -1767,9 +1969,9 @@ private fun PlayerDockItem(
             Text(
                 text = label,
                 style = if (compact) {
-                    PlayerDockLabelStyle.copy(fontSize = 7.5.sp, lineHeight = 9.sp)
+                    PlayerDockLabelStyle.copy(fontSize = 6.8.sp, lineHeight = 8.sp)
                 } else PlayerDockLabelStyle,
-                color = if (selected) ComposeColor(0xFF93C5FD) else ComposeColor(0xFF94A3B8),
+                color = if (selected) ComposeColor.White else ComposeColor(0xFFC8C8D0),
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
@@ -1787,7 +1989,7 @@ internal fun PlayerDockIconItem(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    borderAlpha: Float = WotaGlass.BORDER_ALPHA,
+    borderAlpha: Float = 0.36f,
     compact: Boolean = false
 ) {
     PlayerDockItem(
@@ -1801,8 +2003,8 @@ internal fun PlayerDockIconItem(
         Icon(
             imageVector = image,
             contentDescription = description,
-            tint = if (selected) ComposeColor(0xFF93C5FD) else ComposeColor.White.copy(alpha = 0.90f),
-            modifier = Modifier.size(if (compact) 12.5.dp else DockItemGlyph)
+            tint = if (selected) ComposeColor.White else ComposeColor.White.copy(alpha = 0.88f),
+            modifier = Modifier.size(if (compact) 11.5.dp else DockItemGlyph)
         )
     }
 }
@@ -1832,7 +2034,7 @@ internal fun PlayerDockLetterItem(
                 lineHeight = if (compact) 11.5.sp else letterSize,
                 fontWeight = FontWeight.SemiBold
             ),
-            color = if (selected) ComposeColor(0xFF93C5FD) else ComposeColor(0xFFF1F5F9),
+            color = if (selected) ComposeColor.White else ComposeColor(0xFFE5E5EA),
             modifier = Modifier.semantics { contentDescription = description }
         )
     }
@@ -1878,23 +2080,26 @@ private fun ProgressCard(
     aFrac: Float?,
     bFrac: Float?,
     frameScrubActive: Boolean,
+    showFrameTimecode: Boolean = false,
     onDrag: (Float) -> Unit,
     onDragEnd: (Float) -> Unit,
-    onFrameScrubChange: (active: Boolean, frac: Float, pointerXFrac: Float) -> Unit
+    onFrameScrubChange: (active: Boolean, frac: Float, pointerWindowX: Float, pointerWindowY: Float) -> Unit
 ) {
     GlassSurface(
         modifier = modifier,
         tier = PlayerBarGlass,
-        corner = 18.dp,
-        tint = ComposeColor(0xFF11151E),
-        borderAlphaOverride = if (frameScrubActive) 0.42f else null
+        corner = 24.dp,
+        tint = ComposeColor(0xFF26262E),
+        alphaOverride = 0.56f,
+        borderAlphaOverride = if (frameScrubActive) 0.58f else 0.30f,
+        borderColor = if (frameScrubActive) ComposeColor(0xFF60A5FA) else ComposeColor.White
     ) {
         Row(
             modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp).pointerInput(Unit) {},
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                formatDuration(pos),
+                text = if (showFrameTimecode) formatScrubTimecode(pos, fps) else formatDuration(pos),
                 style = PlayerTimeStyle,
                 color = if (frameScrubActive) ComposeColor(0xFF93C5FD) else ComposeColor(0xFFF3F5F9),
                 maxLines = 1
@@ -1949,30 +2154,78 @@ private fun PullOutButton(
     }
 }
 
-/** 进度条按住上滑逐帧精调的实时帧预览浮窗（16:9 实时解码缩略帧 + 时间码/帧序号）。 */
+/** 进度条按住上滑逐帧精调的实时帧预览浮窗（16:9 实时解码缩略帧 + 时间码/帧序号，1:1 窗口像素跟手）。 */
 @Composable
 private fun FramePreviewOverlay(
     bitmap: ImageBitmap?,
     timeMs: Long,
     fps: Float,
-    pointerXFrac: Float,
+    pointerWindowX: Float,
+    pointerWindowY: Float,
     bottomOffsetDp: Dp,
     modifier: Modifier = Modifier
 ) {
     val safeFps = fps.coerceIn(12f, 120f)
     val frameIndex = ((timeMs / 1000.0) * safeFps).roundToInt().coerceAtLeast(0)
     val frameInSec = frameIndex % safeFps.roundToInt().coerceAtLeast(1)
-    BoxWithConstraints(modifier) {
-        val cardWidth = 172.dp
-        val margin = 12.dp
-        val maxLeft = (maxWidth - cardWidth - margin).coerceAtLeast(margin)
-        val rawLeft = maxWidth * pointerXFrac.coerceIn(0f, 1f) - cardWidth / 2
-        val clampedLeft = rawLeft.coerceIn(margin, maxLeft)
+    val density = LocalDensity.current
+    val layoutDir = LocalLayoutDirection.current
+    val cutoutInsets = WindowInsets.displayCutout
+    val statusInsets = WindowInsets.statusBars
+    var overlayWinLeft by remember { mutableFloatStateOf(0f) }
+    var overlayWinTop by remember { mutableFloatStateOf(0f) }
+    var overlayWidthPx by remember { mutableIntStateOf(0) }
+    var overlayHeightPx by remember { mutableIntStateOf(0) }
+    val cardWidth = 172.dp
+    val cardWidthPx = with(density) { cardWidth.roundToPx() }
+    var cardHeightPx by remember { mutableIntStateOf(with(density) { 120.dp.roundToPx() }) }
+    val edgeMarginPx = with(density) { 12.dp.roundToPx() }
+    val leftSafeMarginPx = maxOf(
+        edgeMarginPx,
+        cutoutInsets.getLeft(density, layoutDir) + with(density) { 8.dp.roundToPx() }
+    )
+    val rightSafeMarginPx = maxOf(
+        edgeMarginPx,
+        cutoutInsets.getRight(density, layoutDir) + with(density) { 8.dp.roundToPx() }
+    )
+    val topSafeMarginPx = maxOf(
+        with(density) { 12.dp.roundToPx() },
+        maxOf(statusInsets.getTop(density), cutoutInsets.getTop(density)) + with(density) { 8.dp.roundToPx() }
+    )
+    val baseBottomPx = with(density) { bottomOffsetDp.roundToPx() }
+    val fingerClearancePx = with(density) { 26.dp.roundToPx() }
+    BoxWithConstraints(
+        modifier = modifier.onGloballyPositioned { coords ->
+            val p = coords.positionInWindow()
+            overlayWinLeft = p.x
+            overlayWinTop = p.y
+            overlayWidthPx = coords.size.width
+            overlayHeightPx = coords.size.height
+        }
+    ) {
+        val effW = if (overlayWidthPx > 0) overlayWidthPx else constraints.maxWidth
+        val effH = if (overlayHeightPx > 0) overlayHeightPx else constraints.maxHeight
+        val cardOffset = computeFramePreviewOffset(
+            pointerWindowX = pointerWindowX,
+            pointerWindowY = pointerWindowY,
+            overlayWindowLeftX = overlayWinLeft,
+            overlayWindowTopY = overlayWinTop,
+            overlayWidthPx = effW,
+            overlayHeightPx = effH,
+            cardWidthPx = cardWidthPx,
+            cardHeightPx = cardHeightPx,
+            baseBottomPx = baseBottomPx,
+            fingerClearancePx = fingerClearancePx,
+            leftSafeMarginPx = leftSafeMarginPx,
+            rightSafeMarginPx = rightSafeMarginPx,
+            topSafeMarginPx = topSafeMarginPx
+        )
         val cardShape = RoundedCornerShape(14.dp)
         Column(
             modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(start = clampedLeft, bottom = bottomOffsetDp)
+                .align(Alignment.TopStart)
+                .offset { cardOffset }
+                .onSizeChanged { if (it.height > 0) cardHeightPx = it.height }
                 .width(cardWidth)
                 .wotaGlass(
                     tier = WotaGlass.regular,
@@ -2075,10 +2328,10 @@ private fun TransportButton(
             .wotaGlass(
                 tier = WotaGlass.thin,
                 shape = CircleShape,
-                tint = ComposeColor(0xFF141822),
-                tintAlpha = 0.72f,
+                tint = ComposeColor(0xFF282832),
+                tintAlpha = 0.58f,
                 borderColor = ComposeColor.White,
-                borderAlpha = 0.16f
+                borderAlpha = 0.34f
             )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -2090,7 +2343,7 @@ private fun TransportButton(
         Icon(
             imageVector = image,
             contentDescription = description,
-            tint = ComposeColor(0xFFE2E8F0),
+            tint = ComposeColor(0xFFFAFAFC),
             modifier = Modifier.size(TransportGlyphSize)
         )
     }
@@ -2102,8 +2355,15 @@ private fun PlayPauseButton(playing: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .size(PlayButtonSize)
             .clip(CircleShape)
-            .background(ComposeColor(0xFF2563EB).copy(alpha = 0.90f))
-            .border(1.dp, ComposeColor(0xFF60A5FA), CircleShape)
+            .background(
+                androidx.compose.ui.graphics.Brush.linearGradient(
+                    0.0f to ComposeColor.White.copy(alpha = 0.96f),
+                    1.0f to ComposeColor(0xFFE4E4EC).copy(alpha = 0.90f),
+                    start = Offset.Zero,
+                    end = Offset.Infinite
+                )
+            )
+            .border(0.75.dp, ComposeColor.White.copy(alpha = 0.65f), CircleShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -2112,7 +2372,7 @@ private fun PlayPauseButton(playing: Boolean, onClick: () -> Unit) {
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            imageVector = if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+            imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
             contentDescription = stringResource(R.string.player_play_pause),
             tint = PlayGlyphColor,
             modifier = Modifier.size(PlayGlyphSize)
@@ -3784,19 +4044,46 @@ fun WotaSeekBar(
     fps: Float = 25f,
     onDrag: (Float) -> Unit = {},
     onDragEnd: (Float) -> Unit = {},
-    onFrameScrubChange: ((active: Boolean, frac: Float, pointerXFrac: Float) -> Unit)? = null
+    onFrameScrubChange: ((active: Boolean, frac: Float, pointerWindowX: Float, pointerWindowY: Float) -> Unit)? = null
 ) {
     var dragging by remember { mutableStateOf(false) }
     var frameScrubbing by remember { mutableStateOf(false) }
+    var liftProgress by remember { mutableFloatStateOf(0f) }
+    var visualPhase by remember { mutableFloatStateOf(0f) }
+    val emberState = rememberEmberSliderState()
+    var seekBarWinLeft by remember { mutableFloatStateOf(0f) }
+    var seekBarWinTop by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
+    val onDragLatest by rememberUpdatedState(onDrag)
+    val onDragEndLatest by rememberUpdatedState(onDragEnd)
+    val onFrameScrubLatest by rememberUpdatedState(onFrameScrubChange)
     val frameEnterPx = with(density) { 28.dp.toPx() }
     val frameExitPx = with(density) { 10.dp.toPx() }
     val pxPerFrame = with(density) { 10.dp.toPx() }
+    val supportsFrameScrub = durationMs > 0L && onFrameScrubChange != null
+    val animateVisual = frameScrubbing || (dragging && supportsFrameScrub)
+    LaunchedEffect(animateVisual, frameScrubbing) {
+        if (!animateVisual) {
+            visualPhase = 0f
+            return@LaunchedEffect
+        }
+        val periodMs = if (frameScrubbing) 2200L else 1400L
+        val start = withFrameMillis { it }
+        while (true) {
+            val now = withFrameMillis { it }
+            visualPhase = (((now - start) % periodMs).toFloat() / periodMs.toFloat()).coerceIn(0f, 1f)
+        }
+    }
     Box(
         modifier
             .fillMaxWidth()
             .height(SeekBarHeight)
+            .onGloballyPositioned { coords ->
+                val p = coords.positionInWindow()
+                seekBarWinLeft = p.x
+                seekBarWinTop = p.y
+            }
             .pointerInput(enabled, durationMs, fps) {
                 awaitEachGesture {
                     if (!enabled) return@awaitEachGesture
@@ -3809,23 +4096,36 @@ fun WotaSeekBar(
                     down.consume()
                     dragging = true
                     frameScrubbing = false
-                    onDrag(last)
+                    liftProgress = 0f
+                    emberState.onDragStart()
+                    onDragLatest(last)
+                    emberState.onValueChanged(last)
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.pressed } ?: break
                         val liftPx = downY - change.position.y
                         val ptrFrac = fracOf(change.position.x, size.width)
-                        if (durationMs > 0L && onFrameScrubChange != null) {
+                        val ptrWinX = seekBarWinLeft + change.position.x
+                        val ptrWinY = seekBarWinTop + change.position.y
+                        val scrubCb = onFrameScrubLatest
+                        if (durationMs > 0L && scrubCb != null) {
                             if (!inFrameMode && liftPx >= frameEnterPx) {
                                 inFrameMode = true
                                 frameScrubbing = true
                                 frameAnchorX = change.position.x
                                 frameAnchorFrac = last
+                                emberState.onDragEnd()
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             } else if (inFrameMode && liftPx <= frameExitPx) {
                                 inFrameMode = false
                                 frameScrubbing = false
+                                emberState.onDragStart()
                             }
+                        }
+                        liftProgress = if (durationMs > 0L && scrubCb != null && !inFrameMode) {
+                            (liftPx / frameEnterPx).coerceIn(0f, 1f)
+                        } else {
+                            0f
                         }
                         last = if (inFrameMode && durationMs > 0L) {
                             val frameMs = (1000.0 / fps.coerceIn(12f, 120f)).coerceAtLeast(8.0)
@@ -3837,14 +4137,19 @@ fun WotaSeekBar(
                         } else {
                             ptrFrac
                         }
+                        if (!inFrameMode) {
+                            emberState.onValueChanged(last)
+                        }
                         change.consume()
-                        onDrag(last)
-                        onFrameScrubChange?.invoke(inFrameMode, last, ptrFrac)
+                        onDragLatest(last)
+                        scrubCb?.invoke(inFrameMode, last, ptrWinX, ptrWinY)
                     }
                     dragging = false
                     frameScrubbing = false
-                    onFrameScrubChange?.invoke(false, last, last)
-                    onDragEnd(last)
+                    liftProgress = 0f
+                    emberState.onDragEnd()
+                    onFrameScrubLatest?.invoke(false, last, seekBarWinLeft + size.width * last, seekBarWinTop)
+                    onDragEndLatest(last)
                 }
             },
         contentAlignment = Alignment.Center
@@ -3857,7 +4162,12 @@ fun WotaSeekBar(
             val capInset = (trackW / 2f).coerceAtMost(w / 2f)
             val startX = capInset
             val endX = (w - capInset).coerceAtLeast(startX)
-            drawLine(ComposeColor.White.copy(alpha = 0.18f), Offset(startX, cy), Offset(endX, cy), strokeWidth = trackW, cap = StrokeCap.Round)
+            val baseTrackColor = if (frameScrubbing) {
+                ComposeColor(0xFF38BDF8).copy(alpha = 0.22f)
+            } else {
+                ComposeColor.White.copy(alpha = 0.18f)
+            }
+            drawLine(baseTrackColor, Offset(startX, cy), Offset(endX, cy), strokeWidth = trackW, cap = StrokeCap.Round)
             // A/B 区间高亮带（两者都打点时清晰标示循环片段）
             if (aFraction != null && bFraction != null) {
                 val ax = (w * aFraction.coerceIn(0f, 1f)).coerceIn(startX, endX)
@@ -3868,22 +4178,236 @@ fun WotaSeekBar(
             }
             if (f > 0f) {
                 val fillX = (w * f).coerceIn(startX, endX)
-                val activeColor = if (frameScrubbing) ComposeColor(0xFF60A5FA) else ComposeColor(0xFFE2E8F0)
-                drawLine(activeColor, Offset(startX, cy), Offset(fillX, cy), strokeWidth = trackW, cap = StrokeCap.Round)
+                val scrubBlend = if (!frameScrubbing && supportsFrameScrub) liftProgress.coerceIn(0f, 1f) else 0f
+                val emberFade = if (supportsFrameScrub) (1f - (scrubBlend / 0.72f).coerceIn(0f, 1f)) else 1f
+                val emberWarmth = if (frameScrubbing || !enabled) 0f else emberState.heat * emberFade
+                if (frameScrubbing) {
+                    // 帧步进模式：进度条由白变亮蓝渐变并带轻柔外晕
+                    drawLine(
+                        color = ComposeColor(0xFF38BDF8).copy(alpha = 0.24f),
+                        start = Offset(startX, cy),
+                        end = Offset(fillX, cy),
+                        strokeWidth = trackW + 3.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(ComposeColor(0xFF2563EB), ComposeColor(0xFF38BDF8), ComposeColor(0xFF7DD3FC)),
+                            startX = startX,
+                            endX = fillX.coerceAtLeast(startX + 1f)
+                        ),
+                        start = Offset(startX, cy),
+                        end = Offset(fillX, cy),
+                        strokeWidth = trackW,
+                        cap = StrokeCap.Round
+                    )
+                } else {
+                    // 普通播控/普通拖动：激活段暗红→暖橙炭火渐变；上滑趋向帧步进时平滑过渡为冰蓝，避免撞色
+                    val baseEmberColors = EmberPalette.trackColors(emberWarmth)
+                    val trackColors = if (scrubBlend > 0.01f) {
+                        val iceColors = listOf(ComposeColor(0xFF2563EB), ComposeColor(0xFF38BDF8), ComposeColor(0xFF7DD3FC))
+                        listOf(
+                            lerp(baseEmberColors[0], iceColors[0], scrubBlend),
+                            lerp(baseEmberColors[1], iceColors[1], scrubBlend),
+                            lerp(baseEmberColors[2], iceColors[2], scrubBlend)
+                        )
+                    } else {
+                        baseEmberColors
+                    }
+                    if (emberWarmth > 0.02f || scrubBlend > 0.08f) {
+                        val glowColor = if (scrubBlend > 0.05f) {
+                            lerp(EmberPalette.glowColor(0.24f * emberWarmth), ComposeColor(0xFF38BDF8).copy(alpha = 0.24f * scrubBlend), scrubBlend)
+                        } else {
+                            EmberPalette.glowColor(alpha = 0.24f * emberWarmth)
+                        }
+                        drawLine(
+                            color = glowColor,
+                            start = Offset(startX, cy),
+                            end = Offset(fillX, cy),
+                            strokeWidth = trackW + 3.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    }
+                    drawLine(
+                        brush = Brush.horizontalGradient(
+                            colors = trackColors,
+                            startX = startX,
+                            endX = fillX.coerceAtLeast(startX + 1f)
+                        ),
+                        start = Offset(startX, cy),
+                        end = Offset(fillX, cy),
+                        strokeWidth = trackW,
+                        cap = StrokeCap.Round
+                    )
+                }
             }
             val tickHalf = SeekAbTickHeight.toPx() / 2f
             val tickW = SeekAbTickWidth.toPx()
             aFraction?.let {
                 val x = (w * it.coerceIn(0f, 1f)).coerceIn(0f, w)
-                drawLine(ComposeColor(0xFF60A5FA), Offset(x, cy - tickHalf), Offset(x, cy + tickHalf), strokeWidth = tickW, cap = StrokeCap.Round)
+                drawLine(ComposeColor.White.copy(alpha = 0.85f), Offset(x, cy - tickHalf), Offset(x, cy + tickHalf), strokeWidth = tickW, cap = StrokeCap.Round)
             }
             bFraction?.let {
                 val x = (w * it.coerceIn(0f, 1f)).coerceIn(0f, w)
-                drawLine(ComposeColor(0xFF60A5FA), Offset(x, cy - tickHalf), Offset(x, cy + tickHalf), strokeWidth = tickW, cap = StrokeCap.Round)
+                drawLine(ComposeColor.White.copy(alpha = 0.85f), Offset(x, cy - tickHalf), Offset(x, cy + tickHalf), strokeWidth = tickW, cap = StrokeCap.Round)
             }
             val thumbR = ((SeekThumbSize / 2) + if (frameScrubbing) 2.5.dp else if (dragging) 1.5.dp else 0.dp).toPx()
-            drawCircle(if (frameScrubbing) ComposeColor(0xFF60A5FA) else ComposeColor(0xFF3B82F6), radius = thumbR, center = Offset(w * f, cy))
-            drawCircle(ComposeColor.White, radius = thumbR * 0.45f, center = Offset(w * f, cy))
+            val thumbCenter = Offset(w * f, cy)
+            if (frameScrubbing) {
+                val pulse01 = 0.5f + 0.5f * kotlin.math.sin(visualPhase * 2f * kotlin.math.PI.toFloat())
+                // 帧步进态：冰白蓝边晶珠 + 极微小蓝色星闪与荧光微尘
+                drawCircle(ComposeColor(0xFF38BDF8).copy(alpha = 0.22f + 0.12f * pulse01), radius = thumbR * 1.75f, center = thumbCenter)
+                drawCircle(ComposeColor(0xFF60A5FA).copy(alpha = 0.45f + 0.15f * pulse01), radius = thumbR * 1.32f, center = thumbCenter)
+                drawCircle(ComposeColor(0xFFF0F9FF), radius = thumbR * 0.92f, center = thumbCenter)
+                drawCircle(
+                    color = ComposeColor(0xFF60A5FA),
+                    radius = thumbR * 0.92f,
+                    center = thumbCenter,
+                    style = Stroke(width = 1.25.dp.toPx())
+                )
+                val dpScale = this.density
+                val glowColors = listOf(
+                    ComposeColor(0xFFE0F2FE),
+                    ComposeColor(0xFF7DD3FC),
+                    ComposeColor(0xFF38BDF8)
+                )
+                val minBound = 2.dp.toPx()
+                val maxBoundX = (w - minBound).coerceAtLeast(minBound)
+                val minBoundY = cy - 17.dp.toPx()
+                val maxBoundY = cy + 17.dp.toPx()
+                for (sp in computeFrameScrubSparkles(visualPhase)) {
+                    val sx = (thumbCenter.x + sp.dxDp * dpScale).coerceIn(minBound, maxBoundX)
+                    val sy = (thumbCenter.y + sp.dyDp * dpScale).coerceIn(minBoundY, maxBoundY)
+                    val spCenter = Offset(sx, sy)
+                    val rPx = sp.radiusDp * dpScale
+                    val spColor = glowColors[sp.tintTier.coerceIn(0, glowColors.lastIndex)]
+                    if (sp.isStar) {
+                        drawCircle(ComposeColor(0xFF38BDF8).copy(alpha = sp.alpha * 0.26f), radius = rPx * 1.35f, center = spCenter)
+                        val inner = rPx * 0.26f
+                        val starPath = Path().apply {
+                            moveTo(sx, sy - rPx)
+                            lineTo(sx + inner, sy - inner)
+                            lineTo(sx + rPx, sy)
+                            lineTo(sx + inner, sy + inner)
+                            lineTo(sx, sy + rPx)
+                            lineTo(sx - inner, sy + inner)
+                            lineTo(sx - rPx, sy)
+                            lineTo(sx - inner, sy - inner)
+                            close()
+                        }
+                        drawPath(starPath, spColor.copy(alpha = sp.alpha))
+                        drawCircle(ComposeColor.White.copy(alpha = sp.alpha * 0.85f), radius = (rPx * 0.30f).coerceAtLeast(0.8f), center = spCenter)
+                    } else {
+                        drawCircle(ComposeColor(0xFF38BDF8).copy(alpha = sp.alpha * 0.24f), radius = rPx * 1.9f, center = spCenter)
+                        drawCircle(spColor.copy(alpha = sp.alpha * 0.90f), radius = rPx, center = spCenter)
+                    }
+                }
+            } else {
+                // 现代液态银白滑块珠：静止通透克制，拖动时泛暖橙余热晕与微弱火星；上滑趋向帧步进时同步淡出暖晕避免撞色
+                val scrubBlend = if (supportsFrameScrub) liftProgress.coerceIn(0f, 1f) else 0f
+                val emberFade = 1f - (scrubBlend / 0.72f).coerceIn(0f, 1f)
+                val emberWarmth = if (enabled) emberState.heat * emberFade else 0f
+                if (emberWarmth > 0.015f) {
+                    drawCircle(
+                        color = EmberPalette.glowColor(alpha = 0.30f * emberWarmth),
+                        radius = thumbR * (1.50f + 0.16f * emberWarmth),
+                        center = thumbCenter
+                    )
+                }
+                if (scrubBlend > 0.08f && enabled) {
+                    drawCircle(
+                        color = ComposeColor(0xFF38BDF8).copy(alpha = 0.24f * scrubBlend),
+                        radius = thumbR * 1.58f,
+                        center = thumbCenter
+                    )
+                }
+                val idleHaloAlpha = (if (dragging) 0.28f else 0.22f) * (1f - emberWarmth) * (1f - scrubBlend)
+                if (idleHaloAlpha > 0.01f) {
+                    drawCircle(
+                        color = ComposeColor.White.copy(alpha = idleHaloAlpha),
+                        radius = thumbR * 1.48f,
+                        center = thumbCenter
+                    )
+                }
+                val warmPearl = lerp(ComposeColor(0xFFFAFAFC), ComposeColor(0xFFFFF2E2), emberWarmth * 0.52f)
+                val pearlColor = lerp(warmPearl, ComposeColor(0xFFE0F2FE), scrubBlend * 0.85f)
+                drawCircle(pearlColor, radius = thumbR * 0.92f, center = thumbCenter)
+                // 推子中心极微小炭芯：静止低透明暗示余烬，拖动时升温暖亮，上滑过渡为冰蓝
+                val coreColor = lerp(
+                    EmberPalette.thumbCoreColor(emberWarmth),
+                    ComposeColor(0xFF38BDF8),
+                    scrubBlend
+                )
+                drawCircle(
+                    color = coreColor.copy(alpha = 0.34f + 0.48f * emberWarmth + 0.30f * scrubBlend),
+                    radius = thumbR * (0.27f + 0.07f * emberWarmth),
+                    center = thumbCenter
+                )
+                if (emberWarmth > 0.06f) {
+                    drawCircle(
+                        color = ComposeColor(EmberPalette.CORE_HIGHLIGHT).copy(alpha = 0.72f * emberWarmth),
+                        radius = thumbR * 0.14f,
+                        center = thumbCenter
+                    )
+                }
+                // 微弱燃薪炭烬火星（全程收在 24dp 进度条画布与 46dp 胶囊安全边界内）
+                if (emberWarmth > 0.02f) {
+                    drawEmberSparkles(
+                        thumbCenter = thumbCenter,
+                        startX = startX,
+                        endX = endX,
+                        heat = emberWarmth,
+                        phase = emberState.phase,
+                        dragDir = emberState.dragDir,
+                        wideSpread = true
+                    )
+                }
+            }
+            // 普通播放/普通拖动时的微型上移提示（零遮挡、不影响操作，不干扰进度点与时间码）
+            val hint = computeUpwardScrubHint(
+                supportsFrameScrub = supportsFrameScrub,
+                dragging = dragging,
+                frameScrubbing = frameScrubbing,
+                liftProgress = liftProgress,
+                phase = visualPhase
+            )
+            if (hint.visible) {
+                val dpScale = this.density
+                val hintX = thumbCenter.x.coerceIn(startX + 4.dp.toPx(), endX - 4.dp.toPx())
+                val hintColor = lerp(ComposeColor(0xFFDCEAFE), ComposeColor(0xFF7DD3FC), hint.blueBlend)
+                val baseGap = thumbR * 0.92f + 1.2.dp.toPx()
+                val topLimit = cy - 18.dp.toPx()
+                if (hint.tetherHeightDp > 0.2f) {
+                    val tTop = (cy - baseGap - hint.tetherHeightDp * dpScale - 1.2.dp.toPx()).coerceAtLeast(topLimit)
+                    drawLine(
+                        color = hintColor.copy(alpha = 0.42f * hint.blueBlend),
+                        start = Offset(hintX, cy - baseGap),
+                        end = Offset(hintX, tTop),
+                        strokeWidth = 1.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+                fun drawChevron(offsetDp: Float, alpha: Float, halfWDp: Float, peakHDp: Float, strokeDp: Float) {
+                    if (alpha <= 0.02f) return
+                    val peakY = (cy - baseGap - offsetDp * dpScale).coerceAtLeast(topLimit)
+                    val halfW = halfWDp * dpScale
+                    val peakH = peakHDp * dpScale
+                    val p = Path().apply {
+                        moveTo(hintX - halfW, peakY + peakH)
+                        lineTo(hintX, peakY)
+                        lineTo(hintX + halfW, peakY + peakH)
+                    }
+                    drawPath(
+                        path = p,
+                        color = hintColor.copy(alpha = alpha),
+                        style = Stroke(width = strokeDp * dpScale, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                }
+                drawChevron(hint.primaryOffsetDp, hint.primaryAlpha, 3.2f, 2.0f, 1.2f)
+                if (hint.secondaryVisible && hint.secondaryAlpha > 0.02f) {
+                    drawChevron(hint.secondaryOffsetDp, hint.secondaryAlpha, 2.8f, 1.8f, 1.05f)
+                }
+            }
         }
     }
 }

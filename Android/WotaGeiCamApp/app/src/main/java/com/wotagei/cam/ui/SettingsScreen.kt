@@ -53,7 +53,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -104,6 +103,7 @@ import com.wotagei.cam.core.mediaReadPermissionFor
 import com.wotagei.cam.ui.anim.MotionMode
 import com.wotagei.cam.ui.dialog.bitrateText
 import com.wotagei.cam.ui.dialog.sampleRateText
+import com.wotagei.cam.ui.design.EmberSlider
 import com.wotagei.cam.ui.design.GlassSurface
 import com.wotagei.cam.ui.design.NoticeTone
 import com.wotagei.cam.ui.design.PillSlider
@@ -386,6 +386,19 @@ object WotaSettings {
     const val COMPARE_TICK_MIN_MS = 100
     const val COMPARE_TICK_MAX_MS = 1000
     val COMPARE_TICK_TIERS = listOf(100, 200, 500, 1000)
+
+    /**
+     * 内置播放器进度条上滑逐帧精调的「预览小窗」开关：默认开启（true）。
+     * 开启 = 1:1 跟手预览小窗展示缩略帧；关闭 = 不显示小窗，直接以主视频画面实时展示预览。
+     */
+    const val KEY_PLAYER_SCRUB_PREVIEW_POPUP = "player_scrub_preview_popup"
+
+    fun playerScrubPreviewPopup(prefs: SharedPreferences): Boolean =
+        prefs.getBoolean(KEY_PLAYER_SCRUB_PREVIEW_POPUP, true)
+
+    fun setPlayerScrubPreviewPopup(prefs: SharedPreferences, enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_PLAYER_SCRUB_PREVIEW_POPUP, enabled).apply()
+    }
 
     /** 编排节拍：缺键 200，越界钳回 [COMPARE_TICK_MIN_MS]..[COMPARE_TICK_MAX_MS] */
     fun compareTickMs(prefs: SharedPreferences): Int =
@@ -706,8 +719,13 @@ fun SettingsScreen(
     }
     // 全沉浸无状态栏黑边：仅横向避让挖孔，顶部紧贴屏顶
     val cutoutPad = WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal).asPaddingValues()
+    // 仅在点击设置项右侧矢量 Info 图标时按需打开；绝不在切换开关或配置参数时自动弹出
+    var activeGuide by remember { mutableStateOf<SettingVisualGuide?>(null) }
 
-    CompositionLocalProvider(LocalDensity provides settingsDensity) {
+    CompositionLocalProvider(
+        LocalDensity provides settingsDensity,
+        LocalSettingGuideOpener provides { guide -> activeGuide = guide }
+    ) {
         BoxWithConstraints(
             modifier
                 .fillMaxSize()
@@ -807,6 +825,13 @@ fun SettingsScreen(
                     Spacer(Modifier.height(28.dp))
                 }
             }
+            activeGuide?.let { guide ->
+                SettingVisualGuideDialog(
+                    guide = guide,
+                    currentRefLinesMask = WotaSettings.defaultRefLines(prefs),
+                    onDismiss = { activeGuide = null }
+                )
+            }
         }
     }
 }
@@ -898,6 +923,7 @@ private fun BlockHost(block: SettingsBlock, prefs: SharedPreferences, onOpenHudE
  * 是为了让 11 个 Block 里的 `Card { ... }` 调用点**逐字保持搬动前的样子**（本刀只做搬动）。
  */
 private val LocalSettingsCardPad = compositionLocalOf { WotaSpace.l }
+private val LocalSettingGuideOpener = compositionLocalOf<(SettingVisualGuide) -> Unit> { {} }
 
 @Composable
 private fun BlockDefault(prefs: SharedPreferences) {
@@ -947,9 +973,16 @@ private fun BlockDefault(prefs: SharedPreferences) {
         val gpuLabel = stringResource(R.string.cam_render_gpu)
         val directLabel = stringResource(R.string.cam_render_direct)
         val renderNames = listOf(gpuLabel, directLabel)
+        val openGuide = LocalSettingGuideOpener.current
         TierPicker(
             collapsedRow = true,
             label = stringResource(R.string.set_default_render),
+            labelTrailing = {
+                SettingInfoIconButton(
+                    guide = SettingVisualGuide.RENDER_MODE,
+                    onClick = { openGuide(SettingVisualGuide.RENDER_MODE) }
+                )
+            },
             selected = defaultRender.ordinal,
             items = RenderMode.values().map { TierItem(it.ordinal, renderNames.getOrElse(it.ordinal) { "" }) },
             format = { idx -> if (idx == RenderMode.DIRECT.ordinal) "DIRECT" else "GPU" },
@@ -970,16 +1003,26 @@ private fun BlockDefault(prefs: SharedPreferences) {
                 .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = stringResource(R.string.set_default_deadband),
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = 12.5.sp,
-                    lineHeight = 17.sp,
-                    fontWeight = FontWeight.Medium
-                ),
-                color = Color(0xFFF1F5F9),
-                modifier = Modifier.weight(1f)
-            )
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.set_default_deadband),
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = Color(0xFFF1F5F9),
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Spacer(Modifier.width(2.dp))
+                SettingInfoIconButton(
+                    guide = SettingVisualGuide.ARC_MERGE_DEADBAND,
+                    onClick = { openGuide(SettingVisualGuide.ARC_MERGE_DEADBAND) }
+                )
+            }
             Spacer(Modifier.width(10.dp))
             val badgeShape = RoundedCornerShape(7.dp)
             Box(
@@ -1122,7 +1165,7 @@ private fun BlockOrientation(prefs: SharedPreferences) {
 private fun BlockMotion(prefs: SharedPreferences) {
     var motionMode by remember { mutableStateOf(WotaSettings.motionMode(prefs)) }
 
-    SettingGroup(stringResource(R.string.set_group_motion))
+    SettingGroup(stringResource(R.string.set_group_motion), infoGuide = SettingVisualGuide.MOTION_STYLE)
     // 画布 03：动画风格为常显分段（300×52 外卡，三等分 r8 分段；液态 Q 弹→流畅→无动画），
     // 不再折叠成一行；点击即调既有 setMotionMode，键/枚举/默认值不变。
     val modes = listOf(MotionMode.LIQUID, MotionMode.FLUENT, MotionMode.PLAIN)
@@ -1244,6 +1287,7 @@ private fun BlockBrightness(prefs: SharedPreferences) {
     // 带参格式化走 context.getString——stringResource 只能出现在组合里
     val context = LocalContext.current
     val offLabel = stringResource(R.string.set_value_off)
+    val openGuide = LocalSettingGuideOpener.current
 
     SettingGroup(stringResource(R.string.set_group_brightness))
     Card {
@@ -1251,6 +1295,12 @@ private fun BlockBrightness(prefs: SharedPreferences) {
         TierPicker(
             collapsedRow = true,
             label = stringResource(R.string.set_brighten_camera),
+            labelTrailing = {
+                SettingInfoIconButton(
+                    guide = SettingVisualGuide.BRIGHTEN_CAMERA,
+                    onClick = { openGuide(SettingVisualGuide.BRIGHTEN_CAMERA) }
+                )
+            },
             selected = brightenDelay,
             items = (0..10).map { TierItem(it, if (it == 0) offLabel else "$it") },
             format = { sec ->
@@ -1268,6 +1318,12 @@ private fun BlockBrightness(prefs: SharedPreferences) {
         TierPicker(
             collapsedRow = true,
             label = stringResource(R.string.set_brighten_player),
+            labelTrailing = {
+                SettingInfoIconButton(
+                    guide = SettingVisualGuide.BRIGHTEN_PLAYER,
+                    onClick = { openGuide(SettingVisualGuide.BRIGHTEN_PLAYER) }
+                )
+            },
             selected = playerRamp,
             items = (0..30 step 5).map { TierItem(it, if (it == 0) offLabel else "$it") },
             format = { tenths ->
@@ -1398,7 +1454,8 @@ private fun BlockHud(prefs: SharedPreferences, onOpenHudEditor: () -> Unit) {
                 // GL 在下一帧把它搬进引擎那枚门（UI 拿不到引擎实例，这是唯一一条生产路）
                 FrostCardTable.setUiEnabled(it)
             },
-            sub = stringResource(R.string.set_frost_blur_note)
+            sub = stringResource(R.string.set_frost_blur_note),
+            infoGuide = SettingVisualGuide.HUD_FROST_BLUR
         )
     }
 }
@@ -1413,7 +1470,7 @@ private fun BlockHud(prefs: SharedPreferences, onOpenHudEditor: () -> Unit) {
 @Composable
 private fun BlockSlider(prefs: SharedPreferences) {
     var continuous by remember { mutableStateOf(WotaSettings.continuousSliders(prefs)) }
-    SettingGroup(stringResource(R.string.set_group_slider))
+    SettingGroup(stringResource(R.string.set_group_slider), infoGuide = SettingVisualGuide.SLIDER_CONTINUOUS)
     Card {
         NoteText(
             text = stringResource(R.string.set_slider_note),
@@ -1504,7 +1561,7 @@ private fun BlockStorage() {
 private fun BlockRefline(prefs: SharedPreferences) {
     var defaultRefLines by remember { mutableIntStateOf(WotaSettings.defaultRefLines(prefs)) }
 
-    SettingGroup(stringResource(R.string.set_group_refline))
+    SettingGroup(stringResource(R.string.set_group_refline), infoGuide = SettingVisualGuide.DEFAULT_REFLINES)
     Card {
         NoteText(
             text = stringResource(R.string.set_refline_note),
@@ -1546,7 +1603,8 @@ private fun BlockLevel(prefs: SharedPreferences) {
             onCheckedChange = {
                 levelEnabled = it
                 prefs.edit().putBoolean(WotaSettings.KEY_LEVEL_ENABLED, it).apply()
-            }
+            },
+            infoGuide = SettingVisualGuide.LEVEL_ATTITUDE
         )
         Line()
         SwitchRow(
@@ -1563,16 +1621,36 @@ private fun BlockLevel(prefs: SharedPreferences) {
 
 @Composable
 private fun BlockCompare(prefs: SharedPreferences) {
+    // 预览小窗开关（默认开启）：开启 = 进度条上滑以跟随小窗预览；关闭 = 直接以主视频画面实时预览
+    var scrubPreviewPopup by remember { mutableStateOf(WotaSettings.playerScrubPreviewPopup(prefs)) }
     // 对比播放编排节拍（r02）：越界脏值读侧已钳，这里只管展示选中档
     var compareTick by remember { mutableIntStateOf(WotaSettings.compareTickMs(prefs)) }
+    val openGuide = LocalSettingGuideOpener.current
 
     SettingGroup(stringResource(R.string.set_group_compare))
     Card {
+        SwitchRow(
+            label = stringResource(R.string.set_player_scrub_preview_popup),
+            checked = scrubPreviewPopup,
+            onCheckedChange = {
+                scrubPreviewPopup = it
+                WotaSettings.setPlayerScrubPreviewPopup(prefs, it)
+            },
+            sub = stringResource(R.string.set_player_scrub_preview_popup_note),
+            infoGuide = SettingVisualGuide.PREVIEW_POPUP
+        )
+        Line()
         // 对比播放编排节拍（键 compare_tick_ms）：两轨同步/交接/回绕的检查间隔。
         // 消费方每拍重读 prefs，改完下一次检查即生效
         TierPicker(
             collapsedRow = true,
             label = stringResource(R.string.set_compare_tick),
+            labelTrailing = {
+                SettingInfoIconButton(
+                    guide = SettingVisualGuide.COMPARE_TICK,
+                    onClick = { openGuide(SettingVisualGuide.COMPARE_TICK) }
+                )
+            },
             selected = compareTick,
             items = WotaSettings.COMPARE_TICK_TIERS.map { TierItem(it, "$it") },
             format = { "$it ms" },
@@ -1936,7 +2014,8 @@ private fun BlockDiag(prefs: SharedPreferences) {
                     onCheckedChange = {
                         arcWeldOn = it
                         WotaSettings.setArcWeld(prefs, it)
-                    }
+                    },
+                    infoGuide = SettingVisualGuide.ARC_WELD
                 )
                 NoteText(text = stringResource(R.string.set_arc_weld_note))
                 if (arcWeldOn) {
@@ -1946,7 +2025,7 @@ private fun BlockDiag(prefs: SharedPreferences) {
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 14.sp),
                         color = WotaColor.textHi
                     )
-                    Slider(
+                    EmberSlider(
                         value = arcWeldG,
                         onValueChange = {
                             arcWeldG = it
@@ -1960,7 +2039,7 @@ private fun BlockDiag(prefs: SharedPreferences) {
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 14.sp),
                         color = WotaColor.textHi
                     )
-                    Slider(
+                    EmberSlider(
                         value = arcWeldThreshold,
                         onValueChange = {
                             arcWeldThreshold = it
@@ -1976,7 +2055,7 @@ private fun BlockDiag(prefs: SharedPreferences) {
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 14.sp),
                         color = WotaColor.textHi
                     )
-                    Slider(
+                    EmberSlider(
                         value = arcWeldMotion,
                         onValueChange = {
                             arcWeldMotion = it
@@ -2237,8 +2316,9 @@ private fun Modifier.magneticPress(motion: com.wotagei.cam.ui.anim.MotionSpec): 
 }
 
 @Composable
-private fun SettingGroup(text: String) {
-    // 专业电影机分组标题：电影蓝微竖标 + 11sp SemiBold 冰灰标题
+private fun SettingGroup(text: String, infoGuide: SettingVisualGuide? = null) {
+    val openGuide = LocalSettingGuideOpener.current
+    // 专业电影机分组标题：电影蓝微竖标 + 11sp SemiBold 冰灰标题（可选配矢量 Info 效果预览入口）
     Row(
         modifier = Modifier.padding(
             start = LocalSettingsCardPad.current + 2.dp,
@@ -2266,6 +2346,13 @@ private fun SettingGroup(text: String) {
             ),
             color = Color(0xFF94A3B8)
         )
+        if (infoGuide != null) {
+            Spacer(Modifier.width(2.dp))
+            SettingInfoIconButton(
+                guide = infoGuide,
+                onClick = { openGuide(infoGuide) }
+            )
+        }
     }
 }
 
@@ -2417,7 +2504,7 @@ private fun RowLabel(text: String, sub: String? = null, modifier: Modifier = Mod
     }
 }
 
-/** 行内开关：左侧 12.5sp 白标签（可带 9.5sp 冰灰次级说明），右侧 WotaSwitch（不改开关几何）。 */
+/** 行内开关：左侧 12.5sp 白标签（可带 9.5sp 冰灰次级说明与矢量 Info 效果预览图标），右侧 WotaSwitch。 */
 @Composable
 private fun SwitchRow(
     label: String,
@@ -2425,8 +2512,10 @@ private fun SwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     sub: String? = null,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    infoGuide: SettingVisualGuide? = null
 ) {
+    val openGuide = LocalSettingGuideOpener.current
     Row(
         modifier
             .fillMaxWidth()
@@ -2439,7 +2528,35 @@ private fun SwitchRow(
             .padding(vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        RowLabel(text = label, sub = sub, modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = Color(0xFFF1F5F9),
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (infoGuide != null) {
+                    Spacer(Modifier.width(2.dp))
+                    SettingInfoIconButton(
+                        guide = infoGuide,
+                        onClick = { openGuide(infoGuide) }
+                    )
+                }
+            }
+            if (sub != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = sub,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, lineHeight = 13.5.sp),
+                    color = Color(0xFF8B95A5)
+                )
+            }
+        }
         Spacer(Modifier.width(WotaSpace.s))
         WotaSwitch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }

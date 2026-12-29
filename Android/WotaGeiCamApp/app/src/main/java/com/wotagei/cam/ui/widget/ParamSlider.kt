@@ -36,7 +36,6 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wotagei.cam.R
 import com.wotagei.cam.ui.anim.LocalMotion
+import com.wotagei.cam.ui.design.EmberSlider
 import com.wotagei.cam.ui.design.WotaColor
 import com.wotagei.cam.ui.design.WotaGlass
 import com.wotagei.cam.ui.design.WotaHit
@@ -106,7 +106,9 @@ fun TierPicker(
     onUnsupported: () -> Unit = {},
     note: String? = null,
     /** 设置页模式：收成「label | 值胶囊 | ›」单行，点击锚定弹出光学玻璃小弹窗（跟随动画风格）；弹窗内保持 inline。 */
-    collapsedRow: Boolean = false
+    collapsedRow: Boolean = false,
+    /** 标题右侧可选附加控件（如设置页矢量 Info 预览图标），点击独立不触发档位弹窗。 */
+    labelTrailing: (@Composable () -> Unit)? = null
 ) {
     val continuousDomain = slider?.takeIf { it.usable }
     var continuous by remember(label) { mutableStateOf(false) }
@@ -156,18 +158,27 @@ fun TierPicker(
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 12.5.sp,
-                            lineHeight = 17.sp,
-                            fontWeight = FontWeight.Medium
-                        ),
-                        color = if (enabled) Color(0xFFF1F5F9) else WotaColor.textMid,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 12.5.sp,
+                                lineHeight = 17.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = if (enabled) Color(0xFFF1F5F9) else WotaColor.textMid,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (labelTrailing != null) {
+                            Spacer(Modifier.width(2.dp))
+                            labelTrailing()
+                        }
+                    }
                     Spacer(Modifier.width(10.dp))
                     val badgeShape = RoundedCornerShape(7.dp)
                     Box(
@@ -404,16 +415,16 @@ fun ContinuousSlider(
                     .padding(horizontal = 6.dp, vertical = 2.dp)
             )
         }
-        Slider(
+        EmberSlider(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
             onValueChange = { latest(snap(it, quantize, valueRange.start, valueRange.endInclusive)) },
             valueRange = valueRange,
             enabled = enabled && usable,
-            colors = SliderDefaults.colors(
-                thumbColor = WotaColor.accent,
-                activeTrackColor = WotaColor.accent,
-                inactiveTrackColor = WotaColor.divider
-            )
+            modifier = Modifier.padding(top = 4.dp),
+            boxHeightDp = 36.dp,
+            trackHeightDp = 4.dp,
+            thumbRadiusDp = 7.dp,
+            idleTrackColor = WotaColor.divider
         )
     }
 }

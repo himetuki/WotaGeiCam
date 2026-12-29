@@ -66,10 +66,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.CompareArrows
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.ui.zIndex
 import androidx.compose.material.icons.outlined.Accessibility
+import androidx.compose.material.icons.outlined.Cameraswitch
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Flip
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Add
@@ -77,6 +82,8 @@ import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.automirrored.outlined.RotateLeft
 import androidx.compose.material.icons.outlined.ViewWeek
 import androidx.compose.material.icons.outlined.Splitscreen
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -108,6 +115,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clipToBounds
@@ -213,6 +221,11 @@ import com.wotagei.cam.player.TrackSync
 import com.wotagei.cam.player.WotaPlayerSurface
 import com.wotagei.cam.player.WotaSeekBar
 import com.wotagei.cam.player.rememberPlayerEngine
+import com.wotagei.cam.ui.design.EmberThumbStyle
+import com.wotagei.cam.ui.design.GlassSurface
+import com.wotagei.cam.ui.design.drawEmberTrackAndThumb
+import com.wotagei.cam.ui.design.rememberEmberSliderInteraction
+import com.wotagei.cam.ui.theme.MonoStyle
 import com.wotagei.cam.core.ArcConvertMode
 import com.wotagei.cam.record.AudioProbe
 import com.wotagei.cam.record.AudioTrack
@@ -2589,12 +2602,46 @@ fun CameraScreen(
                                                     (markerSpread - MarkerLines.MIN_SPREAD) /
                                                         (MarkerLines.MAX_SPREAD - MarkerLines.MIN_SPREAD)
                                                     ).coerceIn(0f, 1f)
+                                                val (emberState, emberInteraction) = rememberEmberSliderInteraction(enabled = true)
+                                                Canvas(
+                                                    Modifier
+                                                        .fillMaxWidth()
+                                                        .height(34.dp)
+                                                ) {
+                                                    val inset = 7.dp.toPx()
+                                                    val startX = inset
+                                                    val endX = (size.width - inset).coerceAtLeast(startX)
+                                                    val thumbX = startX + (endX - startX) * fraction
+                                                    drawEmberTrackAndThumb(
+                                                        startX = startX,
+                                                        endX = endX,
+                                                        thumbX = thumbX,
+                                                        cy = size.height / 2f,
+                                                        trackHeightPx = 3.5.dp.toPx(),
+                                                        thumbRadiusPx = 6.dp.toPx(),
+                                                        idleTrackColor = Color.White.copy(alpha = 0.24f),
+                                                        activeEnabled = true,
+                                                        heat = emberState.heat,
+                                                        phase = emberState.phase,
+                                                        dragDir = emberState.dragDir,
+                                                        thumbStyle = EmberThumbStyle.LIQUID_PEARL
+                                                    )
+                                                }
                                                 Slider(
                                                     value = markerSpread,
                                                     onValueChange = {
-                                                        params.markerSpread.value = MarkerLines.clampSpread(it)
+                                                        val clamped = MarkerLines.clampSpread(it)
+                                                        val span = MarkerLines.MAX_SPREAD - MarkerLines.MIN_SPREAD
+                                                        if (span > 0f) {
+                                                            emberState.onValueChanged((clamped - MarkerLines.MIN_SPREAD) / span)
+                                                        }
+                                                        params.markerSpread.value = clamped
                                                     },
-                                                    onValueChangeFinished = { persist.flush() },
+                                                    onValueChangeFinished = {
+                                                        emberState.onDragEnd()
+                                                        persist.flush()
+                                                    },
+                                                    interactionSource = emberInteraction,
                                                     valueRange = MarkerLines.MIN_SPREAD..MarkerLines.MAX_SPREAD,
                                                     modifier = Modifier
                                                         .fillMaxWidth()
@@ -2612,38 +2659,6 @@ fun CameraScreen(
                                                         disabledInactiveTickColor = Color.Transparent
                                                     )
                                                 )
-                                                BoxWithConstraints(
-                                                    Modifier
-                                                        .fillMaxWidth()
-                                                        .height(20.dp)
-                                                ) {
-                                                    val inset = 7.dp
-                                                    val trackW = (maxWidth - inset * 2f).coerceAtLeast(0.dp)
-                                                    val activeW = trackW * fraction
-                                                    Box(
-                                                        Modifier
-                                                            .align(Alignment.CenterStart)
-                                                            .padding(start = inset)
-                                                            .width(trackW)
-                                                            .height(3.5.dp)
-                                                            .background(Color.White.copy(alpha = 0.24f), RoundedCornerShape(2.dp))
-                                                    )
-                                                    Box(
-                                                        Modifier
-                                                            .align(Alignment.CenterStart)
-                                                            .padding(start = inset)
-                                                            .width(activeW)
-                                                            .height(3.5.dp)
-                                                            .background(Color(0xFF3B82F6), RoundedCornerShape(2.dp))
-                                                    )
-                                                    Box(
-                                                        Modifier
-                                                            .align(Alignment.CenterStart)
-                                                            .offset(x = inset + activeW - 6.dp)
-                                                            .size(12.dp)
-                                                            .background(Color(0xFFF8FAFC), CircleShape)
-                                                    )
-                                                }
                                             }
                                             Text(
                                                 text = stringResource(R.string.marker_spread),
@@ -3012,62 +3027,76 @@ fun CameraScreen(
                     val unifiedRailSpec = if (p1TallScreen) {
                         com.wotagei.cam.ui.design.HudRailSpec.Standard
                     } else {
-                        // 手机横屏精密对称档：34dp 光学圆钮 + 16dp 匀称图标 + 8.5sp 阻尼仪表小字，
-                        // 5~6 项对称居中舒展，彻底摆脱 30dp 小扣子 vs 40dp 大饼的不协调感。
+                        // 手机横屏精密对称档：32dp 光学圆钮 + 15dp 匀称图标 + 8.5sp 阻尼仪表小字，
+                        // 6 颗完整落入 720p 安全区，彻底消除右轨最底「音频」按钮被底边裁切问题。
                         com.wotagei.cam.ui.design.HudRailSpec(
-                            button = 34.dp,
-                            icon = 16.dp,
+                            button = 32.dp,
+                            icon = 15.dp,
                             label = 8.5.sp,
-                            dotGap = 3.dp,
-                            itemGap = 6.dp,
+                            dotGap = 2.5.dp,
+                            itemGap = 4.dp,
                             edgeInset = 14.dp,
-                            pitch = 50.dp,
-                            labelLineHeight = 11.sp,
+                            pitch = 46.dp,
+                            labelLineHeight = 10.5.sp,
                         )
                     }
-                    // ---- 左右竖 Dock：有浮层打开时向各自外侧滑出、关闭滑回（与上方共享 dockSlide）----
-                    HudZoneBox(
-                        zone = HudZone.LEFT,
-                        placement = placementOf(HudZone.LEFT),
-                        // 10-01 第 5 项：左 Dock 也读自己的 area（只避真横向重叠的邻居，见 leftArea）
-                        area = leftRailArea,
-                        modifier = if (p1TallScreen) Modifier.padding(start = 12.dp) else Modifier,
-                        shiftXPx = { -dockSlide.value * ((zoneRects[HudZone.LEFT] ?: IntRect.Zero).right.coerceAtLeast(0) + hudEdgePadPx) },
-                        nativeTopMinDp = 0,   // 只有 TOP 的原生对齐读它（#69：无默认值必传）
-                        onCardRect = { putCardRect(HudZone.LEFT, it) }
-                    ) {
-                        HudDockZone(
-                            HudZone.LEFT,
-                            leftItemsResolved,
-                            hudCtx,
-                            leftBandH,
-                            hudLayout.defaultGridOf(HudZone.LEFT, gridPlan),
-                            frostVisible = !docksOut,
-                            overrideRailSpec = unifiedRailSpec
-                        )
-                    }
-                    HudZoneBox(
-                        zone = HudZone.RIGHT,
-                        placement = placementOf(HudZone.RIGHT),
-                        area = rightRailArea,
-                        shiftXPx = { dockSlide.value * ((hudRootView.width - (zoneRects[HudZone.RIGHT] ?: IntRect.Zero).left.coerceAtLeast(0)) + hudEdgePadPx) },
-                        nativeTopMinDp = 0,
-                        modifier = (if (p1TallScreen) Modifier.padding(end = 12.dp) else Modifier)
-                            .onGloballyPositioned {
-                                val r = it.boundsInWindow()
-                                if (rightDockSlotRect != r) rightDockSlotRect = r
-                            },
-                        onCardRect = { putCardRect(HudZone.RIGHT, it) }
-                    ) {
-                        HudDockZone(
-                            HudZone.RIGHT,
-                            rightItemsResolved,
-                            hudCtx,
-                            rightBandH,
-                            hudLayout.defaultGridOf(HudZone.RIGHT, containerGridPlan),
-                            frostVisible = !docksOut,
-                            overrideRailSpec = unifiedRailSpec
-                        )
+                    // ---- 左右竖 Dock：分屏开启时同步顺时针旋转 90° 淡出，无缝交棒给左半屏上下横轨 ----
+                    val railSpinOutP = (splitP * 1.8f).coerceIn(0f, 1f)
+                    val railSpinShiftPx = with(hudDensity) { 64.dp.toPx() }
+                    if (splitP < 0.99f) {
+                        HudZoneBox(
+                            zone = HudZone.LEFT,
+                            placement = placementOf(HudZone.LEFT),
+                            // 10-01 第 5 项：左 Dock 也读自己的 area（只避真横向重叠的邻居，见 leftArea）
+                            area = leftRailArea,
+                            modifier = (if (p1TallScreen) Modifier.padding(start = 12.dp) else Modifier)
+                                .graphicsLayer {
+                                    rotationZ = 90f * railSpinOutP
+                                    translationY = -railSpinShiftPx * railSpinOutP
+                                    alpha = (1f - railSpinOutP).coerceIn(0f, 1f)
+                                },
+                            shiftXPx = { -dockSlide.value * ((zoneRects[HudZone.LEFT] ?: IntRect.Zero).right.coerceAtLeast(0) + hudEdgePadPx) },
+                            nativeTopMinDp = 0,   // 只有 TOP 的原生对齐读它（#69：无默认值必传）
+                            onCardRect = { putCardRect(HudZone.LEFT, it) }
+                        ) {
+                            HudDockZone(
+                                HudZone.LEFT,
+                                leftItemsResolved,
+                                hudCtx,
+                                leftBandH,
+                                hudLayout.defaultGridOf(HudZone.LEFT, gridPlan),
+                                frostVisible = !docksOut,
+                                overrideRailSpec = unifiedRailSpec
+                            )
+                        }
+                        HudZoneBox(
+                            zone = HudZone.RIGHT,
+                            placement = placementOf(HudZone.RIGHT),
+                            area = rightRailArea,
+                            shiftXPx = { dockSlide.value * ((hudRootView.width - (zoneRects[HudZone.RIGHT] ?: IntRect.Zero).left.coerceAtLeast(0)) + hudEdgePadPx) },
+                            nativeTopMinDp = 0,
+                            modifier = (if (p1TallScreen) Modifier.padding(end = 12.dp) else Modifier)
+                                .graphicsLayer {
+                                    rotationZ = 90f * railSpinOutP
+                                    translationY = railSpinShiftPx * railSpinOutP
+                                    alpha = (1f - railSpinOutP).coerceIn(0f, 1f)
+                                }
+                                .onGloballyPositioned {
+                                    val r = it.boundsInWindow()
+                                    if (rightDockSlotRect != r) rightDockSlotRect = r
+                                },
+                            onCardRect = { putCardRect(HudZone.RIGHT, it) }
+                        ) {
+                            HudDockZone(
+                                HudZone.RIGHT,
+                                rightItemsResolved,
+                                hudCtx,
+                                rightBandH,
+                                hudLayout.defaultGridOf(HudZone.RIGHT, containerGridPlan),
+                                frostVisible = !docksOut,
+                                overrideRailSpec = unifiedRailSpec
+                            )
+                        }
                     }
                     // READOUT/底栏/码率 chip 维持与面板互斥的硬卸载：读数与快门在录制语义里本就不该
                     // 和面板同屏，这轮只有两枚竖 Dock 换装成滑出动画
@@ -3217,6 +3246,73 @@ fun CameraScreen(
                         if (missing.isNotEmpty()) permissionLauncher.launch(missing) else ctrl.restartPreview()
                     },
                     onOpenSettings = { context.openAppSettings() }
+                )
+            }
+        }
+
+        // 分屏模式专属：左半屏上下黑区横向控件条（压图层之外 1:1 清晰尺寸，由左右竖轨顺时针旋转 90° 展开承接）
+        if (splitP > 0.02f) {
+            val splitLeftItems = if (p1LeftRailEntries != null) {
+                p1LeftRailEntries.filter { it in visibleEntries }.map { HudGridItem(it, GridCell.DEFAULT) }
+            } else {
+                hudLayout.visibleOrderOf(HudZone.LEFT, visibleEntries).map { HudGridItem(it, GridCell.DEFAULT) }
+            }
+            val splitRightItems = rightRailItems.filterNot { it.entry in hudLayout.pageCells }
+            val splitRailSpec = com.wotagei.cam.ui.design.HudRailSpec(
+                button = 32.dp,
+                icon = 15.dp,
+                label = 8.5.sp,
+                dotGap = 2.5.dp,
+                itemGap = 8.dp,
+                edgeInset = 10.dp,
+                pitch = 46.dp,
+                labelLineHeight = 10.5.sp,
+            )
+            val spinInP = ((splitP - 0.22f) / 0.78f).coerceIn(0f, 1f)
+            val splitRailHideAlpha = if (sheet != Sheet.NONE || pop != null || stanceControlsOpen) 0f else 1f
+            val spinSlideX = with(LocalDensity.current) { 52.dp.toPx() }
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.5f)
+                    .padding(horizontal = 8.dp, vertical = 10.dp)
+            ) {
+                // 上方横轨：承接原左竖轨（从 -90° 顺时针旋正至 0° 落入顶部黑区）
+                HudSplitHorizontalRail(
+                    zone = HudZone.LEFT,
+                    items = splitLeftItems,
+                    ctx = hudCtx,
+                    railSpec = splitRailSpec,
+                    clicksAccepted = splitP >= 0.5f && splitRailHideAlpha > 0.5f,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .graphicsLayer {
+                            rotationZ = -90f * (1f - spinInP)
+                            translationX = -spinSlideX * (1f - spinInP)
+                            val sc = 0.86f + 0.14f * spinInP
+                            scaleX = sc
+                            scaleY = sc
+                            alpha = spinInP * splitRailHideAlpha
+                        }
+                )
+                // 下方横轨：承接原右竖轨（从 -90° 顺时针旋正至 0° 落入底部黑区）
+                HudSplitHorizontalRail(
+                    zone = HudZone.RIGHT,
+                    items = splitRightItems,
+                    ctx = hudCtx,
+                    railSpec = splitRailSpec,
+                    clicksAccepted = splitP >= 0.5f && splitRailHideAlpha > 0.5f,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .graphicsLayer {
+                            rotationZ = -90f * (1f - spinInP)
+                            translationX = spinSlideX * (1f - spinInP)
+                            val sc = 0.86f + 0.14f * spinInP
+                            scaleX = sc
+                            scaleY = sc
+                            alpha = spinInP * splitRailHideAlpha
+                        }
                 )
             }
         }
@@ -3479,125 +3575,196 @@ private fun SplitPanel(
     /** 「对着左片练」带进来的参考片：非空时对比播放器直接挂它循环播（不再让用户去相册选） */
     autoAttachId: Long?
 ) {
-    Column(
+    // 分屏右侧视觉（与对比播放页同源）：纯粹暗场黑底（无色阶断层）+ 上下渐隐中线 + 现代烟熏液态玻璃主舱
+    Box(
         Modifier
             .fillMaxHeight()
             .fillMaxWidth(0.5f)
-            // 画布 26：右侧面板按 380 宽设计（窄窗仍可降到半屏以下；fill 外再钳上限）
-            .widthIn(max = 380.dp)
-            .padding(WotaSpace.s)
-            .wotaGlass(
-                tier = WotaGlass.thick,
-                shape = RoundedCornerShape(18.dp),
-                tint = Color(0xFF131720),
-                tintAlpha = 0.94f,
-                borderColor = Color.White,
-                borderAlpha = 0.16f,
-            )
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .background(Color(0xFF050507))
+            .pointerInput(Unit) {}
     ) {
-        if (compareOn) {
-            // 返回是这一态的顶栏项：回模式列表不退出分屏（退出分屏另有一颗）。复用编辑页那枚「返回」串
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(WotaSpace.s)
-            ) {
-                WotaChip(
-                    label = stringResource(R.string.hud_edit_back),
-                    selected = false,
-                    onClick = { onToggleCompare(false) }
-                )
-                Text(
-                    text = stringResource(R.string.cam_split_compare),
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = WotaColor.textHi,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1
-                )
-                SplitPanelClose(onExit)
-            }
-            SplitComparePlayer(autoAttachId, Modifier.weight(1f))
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(R.string.cam_split),
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = WotaColor.textHi,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1
-                )
-                SplitPanelClose(onExit)
-            }
-            // 画布 26：三行 88 高 r16（可用 56+ 自适应），另镜头录制不可用时置灰并保留说明；
-            // 实时对比播放为当前模式项（选中 brand 18% + 55% 边）。
-            SplitPanelRow(
-                label = stringResource(R.string.cam_split_lens),
-                selected = false,
-                enabled = lensSupported,
-                detail = if (!lensSupported) {
-                    stringResource(R.string.cam_split_lens_unsupported)
-                } else {
-                    null
-                },
-                onClick = if (lensSupported) onLensClick else null
-            )
-            SplitPanelRow(
-                label = stringResource(R.string.cam_split_compare),
-                selected = false,
-                enabled = true,
-                onClick = { onToggleCompare(true) }
-            )
-            // 退出按钮顶到底部，与上面几个"选功能"的模式项在视觉上分开（画布 44 高 r22）
-            Spacer(Modifier.weight(1f))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(42.dp)
-                    .wotaGlass(
-                        tier = WotaGlass.thin,
-                        shape = RoundedCornerShape(12.dp),
-                        tint = Color(0xFF1A202D),
-                        tintAlpha = 0.85f,
-                        borderColor = Color.White,
-                        borderAlpha = 0.14f,
+        // 左缘上下渐隐中性细分割线，干净切分左侧实时取景与右侧分屏舱
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .width(0.75.dp)
+                .fillMaxHeight()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.12f to Color.White.copy(alpha = 0.14f),
+                        0.88f to Color.White.copy(alpha = 0.14f),
+                        1.0f to Color.Transparent
                     )
-                    .clickable(onClick = onExit),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = stringResource(R.string.cam_split_exit),
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium
-                    ),
-                    color = Color(0xFFE2E8F0)
                 )
+        )
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            GlassSurface(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth()
+                    .widthIn(max = 380.dp),
+                tier = WotaGlass.regular,
+                corner = 26.dp,
+                tint = Color(0xFF202028),
+                alphaOverride = 0.50f,
+                borderAlphaOverride = 0.30f
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (compareOn) {
+                        // 对比模式顶栏：左「← 返回」液态胶囊 / 正中「实时对比播放」标题 / 右关闭圆钮，三段对称
+                        Box(Modifier.fillMaxWidth()) {
+                            Row(
+                                Modifier
+                                    .align(Alignment.CenterStart)
+                                    .wotaGlass(
+                                        tier = WotaGlass.thin,
+                                        shape = RoundedCornerShape(percent = 50),
+                                        tint = Color.White,
+                                        tintAlpha = 0.10f,
+                                        borderColor = Color.White,
+                                        borderAlpha = 0.28f
+                                    )
+                                    .clickable { onToggleCompare(false) }
+                                    .padding(horizontal = 12.dp, vertical = 5.5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                    contentDescription = stringResource(R.string.hud_edit_back),
+                                    tint = Color(0xFFF2F2F7),
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.hud_edit_back),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = Color(0xFFF2F2F7),
+                                    maxLines = 1
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.cam_split_compare),
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    letterSpacing = 0.2.sp
+                                ),
+                                color = Color(0xFFF5F5F7),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .padding(horizontal = 68.dp)
+                            )
+                            Box(Modifier.align(Alignment.CenterEnd)) {
+                                SplitPanelClose(onExit)
+                            }
+                        }
+                        SplitComparePlayer(autoAttachId, Modifier.weight(1f).fillMaxWidth())
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = stringResource(R.string.cam_split),
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.2.sp
+                                ),
+                                color = Color(0xFFF5F5F7),
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1
+                            )
+                            SplitPanelClose(onExit)
+                        }
+                        // 弹性上下留白让功能卡落在黄金视觉重心，消除头重脚轻与下半屏空洞
+                        Spacer(Modifier.weight(0.45f))
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SplitPanelRow(
+                                icon = Icons.Outlined.Cameraswitch,
+                                label = stringResource(R.string.cam_split_lens),
+                                selected = false,
+                                enabled = lensSupported,
+                                detail = if (!lensSupported) {
+                                    stringResource(R.string.cam_split_lens_unsupported)
+                                } else {
+                                    null
+                                },
+                                onClick = if (lensSupported) onLensClick else null
+                            )
+                            SplitPanelRow(
+                                icon = Icons.AutoMirrored.Outlined.CompareArrows,
+                                label = stringResource(R.string.cam_split_compare),
+                                selected = false,
+                                enabled = true,
+                                onClick = { onToggleCompare(true) }
+                            )
+                        }
+                        Spacer(Modifier.weight(0.75f))
+                        // 退出分屏：克制居中的轻量次级幽灵胶囊，不抢主功能卡风头
+                        Box(
+                            Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                Modifier
+                                    .height(34.dp)
+                                    .wotaGlass(
+                                        tier = WotaGlass.thin,
+                                        shape = RoundedCornerShape(percent = 50),
+                                        tint = Color.White,
+                                        tintAlpha = 0.045f,
+                                        borderColor = Color.White,
+                                        borderAlpha = 0.16f,
+                                    )
+                                    .clickable(onClick = onExit)
+                                    .padding(horizontal = 24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.cam_split_exit),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        letterSpacing = 0.3.sp
+                                    ),
+                                    color = Color.White.copy(alpha = 0.68f)
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
-/** 分屏面板右上角关闭（与退出分屏同一动作，保持既有入口语义）。 */
+/** 分屏面板右上角关闭（与退出分屏同一动作，液态玻璃微光圆钮）。 */
 @Composable
 private fun SplitPanelClose(onExit: () -> Unit) {
     Box(
         Modifier
-            .size(28.dp)
-            .clip(CircleShape)
+            .size(30.dp)
             .wotaGlass(
                 tier = WotaGlass.thin,
                 shape = CircleShape,
                 tint = Color.White,
-                tintAlpha = 0.08f,
+                tintAlpha = 0.10f,
                 borderColor = Color.White,
-                borderAlpha = 0.14f,
+                borderAlpha = 0.28f,
             )
             .clickable(
                 onClickLabel = stringResource(R.string.cam_split_exit),
@@ -3605,61 +3772,96 @@ private fun SplitPanelClose(onExit: () -> Unit) {
             ),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = "×",
-            style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-            color = Color(0xFF94A3B8)
+        Icon(
+            imageVector = Icons.Filled.Close,
+            contentDescription = stringResource(R.string.cam_split_exit),
+            tint = Color(0xFFE5E5EA),
+            modifier = Modifier.size(15.dp)
         )
     }
 }
 
-/** 分屏选项行（画布 26）：光学黑玻璃卡片，选中电影蓝微光，禁用退 textLo。 */
+/** 分屏选项行：清透霜白液态玻璃交互卡 + 左侧圆形线性图标徽 + 矢量右箭头，无蓝灰砖感。 */
 @Composable
 private fun SplitPanelRow(
+    icon: ImageVector,
     label: String,
     selected: Boolean,
     enabled: Boolean,
     detail: String? = null,
     onClick: (() -> Unit)?,
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(18.dp)
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 54.dp)
+            .heightIn(min = 60.dp)
             .wotaGlass(
                 tier = WotaGlass.thin,
                 shape = shape,
-                tint = if (selected) Color(0xFF2563EB) else Color(0xFF1A202D),
-                tintAlpha = if (selected) 0.26f else 0.72f,
-                borderColor = if (selected) Color(0xFF60A5FA) else Color.White,
-                borderAlpha = if (selected) 0.85f else 0.11f,
+                tint = Color.White,
+                tintAlpha = when {
+                    selected -> 0.18f
+                    enabled -> 0.11f
+                    else -> 0.025f
+                },
+                borderColor = Color.White,
+                borderAlpha = when {
+                    selected -> 0.44f
+                    enabled -> 0.32f
+                    else -> 0.09f
+                },
             )
             .clickable(enabled = enabled && onClick != null) { onClick?.invoke() }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(Modifier.weight(1f)) {
+        Box(
+            Modifier
+                .size(34.dp)
+                .wotaGlass(
+                    tier = WotaGlass.thin,
+                    shape = CircleShape,
+                    tint = Color.White,
+                    tintAlpha = if (enabled) 0.14f else 0.03f,
+                    borderColor = Color.White,
+                    borderAlpha = if (enabled) 0.34f else 0.08f,
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (enabled) Color.White else Color.White.copy(alpha = 0.28f),
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                color = if (enabled) WotaColor.textHi else WotaColor.textLo,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 13.sp,
+                    fontWeight = if (enabled) FontWeight.SemiBold else FontWeight.Medium
+                ),
+                color = if (enabled) Color(0xFFFAFAFC) else Color.White.copy(alpha = 0.36f),
                 maxLines = 1
             )
             if (detail != null) {
                 Text(
                     text = detail,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                    color = WotaColor.textMid,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, lineHeight = 12.sp),
+                    color = Color.White.copy(alpha = 0.42f),
                     maxLines = 2
                 )
             }
         }
         if (onClick != null) {
-            Text(
-                text = "›",
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
-                color = WotaColor.textMid
+            Icon(
+                imageVector = Icons.Outlined.ChevronRight,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.72f),
+                modifier = Modifier.size(18.dp)
             )
         }
     }
@@ -3712,6 +3914,7 @@ private fun SplitComparePlayer(autoAttachId: Long?, modifier: Modifier = Modifie
     val zoom = remember { mutableFloatStateOf(1f) }
     val pan = remember { mutableStateOf(Offset.Zero) }
     var rotationQuarter by remember { mutableIntStateOf(0) }
+    var mirror by remember { mutableStateOf(false) }
 
     // 内录选轨（本轮）：双音轨片才亮音轨 chip。audioPick 是会话态，remember(clipUri) 让换片复位 ENV
     // （引擎侧 override 由 attach 内置的 clearAudioOverride 兜底）；dualAudio 由挂片时 MediaExtractor 探测。
@@ -3831,41 +4034,84 @@ private fun SplitComparePlayer(autoAttachId: Long?, modifier: Modifier = Modifie
         Box(modifier, contentAlignment = Alignment.Center) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(WotaSpace.s)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                WotaChip(
-                    label = stringResource(R.string.cam_split_pick),
-                    selected = false,
-                    onClick = {
-                        // 不加 FLAG_GRANT_READ_URI_PERMISSION：结果 uri 的读授权由相册在 result 里自行授予
-                        banner = null
-                        // 没有 handler（个别 ROM 不注册 ACTION_PICK）时 launch 会抛
-                        // ActivityNotFoundException，不接住就是主线程崩溃；按普通失败提示处理
-                        runCatching {
-                            picker.launch(Intent(Intent.ACTION_PICK, MediaStore.Video.Media.EXTERNAL_CONTENT_URI))
-                        }.onFailure { banner = R.string.compare_pick_failed }
+                // 轻盈通透液态玻璃「选择视频」居中浮岛（光学垂直居中，避免厚重下坠）
+                Column(
+                    Modifier
+                        .wotaGlass(
+                            tier = WotaGlass.thin,
+                            shape = RoundedCornerShape(22.dp),
+                            tint = Color.White,
+                            tintAlpha = 0.055f,
+                            borderColor = Color.White,
+                            borderAlpha = 0.30f
+                        )
+                        .clickable {
+                            // 不加 FLAG_GRANT_READ_URI_PERMISSION：结果 uri 的读授权由相册在 result 里自行授予
+                            banner = null
+                            // 没有 handler（个别 ROM 不注册 ACTION_PICK）时 launch 会抛
+                            // ActivityNotFoundException，不接住就是主线程崩溃；按普通失败提示处理
+                            runCatching {
+                                picker.launch(Intent(Intent.ACTION_PICK, MediaStore.Video.Media.EXTERNAL_CONTENT_URI))
+                            }.onFailure { banner = R.string.compare_pick_failed }
+                        }
+                        .padding(start = 30.dp, end = 30.dp, top = 18.dp, bottom = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    Box(
+                        Modifier
+                            .size(38.dp)
+                            .wotaGlass(
+                                tier = WotaGlass.thin,
+                                shape = CircleShape,
+                                tint = Color.White,
+                                tintAlpha = 0.12f,
+                                borderColor = Color.White,
+                                borderAlpha = 0.36f
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = null,
+                            tint = Color(0xFFFAFAFC),
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
-                )
-                // 失败提示就地挂在选择按钮下方（本页主职是录制，不另起横幅浮层）。
-                // 字阶/颜色按正文告警档取：textLo 只准用于非正文（Tokens 的对比度红线）
+                    Text(
+                        text = stringResource(R.string.cam_split_pick),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.3.sp
+                        ),
+                        color = Color(0xFFF5F5F7)
+                    )
+                }
+                // 失败提示就地挂在选择卡片下方（本页主职是录制，不另起横幅浮层）。
                 banner?.let {
                     Text(
                         text = stringResource(it),
                         style = MaterialTheme.typography.labelMedium,
-                        color = WotaColor.textMid
+                        color = Color(0xFFD4D4D8)
                     )
                 }
             }
         }
     } else {
-        Column(modifier, verticalArrangement = Arrangement.spacedBy(WotaSpace.s)) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // clipToBounds：缩放/旋转是绘制期变换（graphicsLayer 默认不裁剪），不裁会越过
-            // 分栏边界压到左侧取景画面（与对比页同一手法）；pinchZoom 默认档 0.1..4x，
-            // 单指行为零变化（本播放面没有单击/双击手势，更不受影响）
+            // 分栏边界压到左侧取景画面（与对比页同一手法）；pinchZoom 默认档 0.1..4x
+            val videoShape = RoundedCornerShape(16.dp)
             Box(
                 Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .clip(videoShape)
+                    .background(Color.Black)
+                    .border(0.75.dp, Color.White.copy(alpha = 0.14f), videoShape)
                     .clipToBounds()
                     .pinchZoom(zoom, pan)
             ) {
@@ -3874,66 +4120,160 @@ private fun SplitComparePlayer(autoAttachId: Long?, modifier: Modifier = Modifie
                     modifier = Modifier.fillMaxSize(),
                     scale = zoom.floatValue,
                     pan = pan.value,
-                    rotation = rotationQuarter * 90
+                    rotation = rotationQuarter * 90,
+                    mirror = mirror
                 )
-                // 逆时针旋转钮：右缘竖直居中（不遮画面主体、不与下方控制行/进度条重叠），
-                // 点按转 90°，四分之一圈循环
-                DesignIconButton(
-                    image = Icons.AutoMirrored.Outlined.RotateLeft,
-                    description = stringResource(R.string.player_rotate_ccw),
-                    onClick = { rotationQuarter = nextCcwQuarter(rotationQuarter) },
-                    modifier = Modifier.align(Alignment.CenterEnd).padding(8.dp)
-                )
-            }
-            // 极简控制行：一枚播放/暂停 + 一条时间读数 +（双音轨片才有的）音轨选择 chip；
-            // 进度条是唯一可拖 seek 的入口。用 FlowRow 而非 Row：分屏右窗只有半屏宽，窄机窄分屏下
-            // 播放键+读数+chip 允许拥挤换行（沿用设置页 FlowRow 先例，不写死宽度）。
-            FlowRow(
-                verticalArrangement = Arrangement.spacedBy(WotaSpace.xs),
-                horizontalArrangement = Arrangement.spacedBy(WotaSpace.s)
-            ) {
-                DesignIconButton(
-                    image = if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                    description = stringResource(R.string.player_play_pause),
-                    onClick = { engine.softPause(playing) }
-                )
-                Text(
-                    text = "${formatDuration(pos)} / ${formatDuration(dur)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = WotaColor.textLo
-                )
-                // 音轨选择 chip（本轮）：**只在双音轨片渲染**（单音轨片/cap-only 单轨段静默不显，
-                // 与单播放页同一条回归红线）。只做「选择音频轨」——分屏没有导出动线，需求也只要求选轨，
-                // 别顺手补齐「同步/导出」控件（它们要的正规时间轴在对比页 PlayerScreen/CompareScreen 那边）。
-                // 选中态 = 当前 pick；点击在环境/内录间切换，override 由上面 LaunchedEffect 统一下发。
-                if (dualAudio) {
-                    WotaChip(
-                        label = stringResource(
-                            if (audioPick == AudioTrackKind.ENV) R.string.player_track_env else R.string.player_track_cap
-                        ),
-                        selected = audioPick == AudioTrackKind.CAP,
-                        onClick = {
-                            audioPick = if (audioPick == AudioTrackKind.ENV) AudioTrackKind.CAP else AudioTrackKind.ENV
-                        }
+                // 水平翻转钮：稳固深烟熏液态玻璃圆钮（亮/暗背景均保持一致高可读对比度）
+                Box(
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(8.dp)
+                        .size(34.dp)
+                        .wotaGlass(
+                            tier = WotaGlass.thin,
+                            shape = CircleShape,
+                            tint = if (mirror) Color.White else Color(0xFF141418),
+                            tintAlpha = if (mirror) 0.24f else 0.68f,
+                            borderColor = Color.White,
+                            borderAlpha = if (mirror) 0.50f else 0.40f
+                        )
+                        .clickable { mirror = !mirror },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Flip,
+                        contentDescription = stringResource(R.string.player_mirror),
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                // 逆时针旋转钮：与左侧水平翻转钮完全对称的稳固深烟熏液态玻璃圆钮
+                Box(
+                    Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(8.dp)
+                        .size(34.dp)
+                        .wotaGlass(
+                            tier = WotaGlass.thin,
+                            shape = CircleShape,
+                            tint = Color(0xFF141418),
+                            tintAlpha = 0.68f,
+                            borderColor = Color.White,
+                            borderAlpha = 0.40f
+                        )
+                        .clickable { rotationQuarter = nextCcwQuarter(rotationQuarter) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.RotateLeft,
+                        contentDescription = stringResource(R.string.player_rotate_ccw),
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
-            WotaSeekBar(
-                fraction = dragFrac ?: if (dur > 0) (pos.toFloat() / dur.toFloat()) else 0f,
-                onDrag = { dragFrac = it },
-                onDragEnd = { frac ->
-                    engine.seekTo((frac * dur).toLong())
-                    dragFrac = null
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
+            // 单行紧凑一体式液态玻璃控制胶囊：亮白播放主钮 + 银白珠进度条 + 等宽时间读数 +（双音轨才显的）选轨胶囊
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .wotaGlass(
+                        tier = WotaGlass.thin,
+                        shape = RoundedCornerShape(percent = 50),
+                        tint = Color(0xFF262630),
+                        tintAlpha = 0.56f,
+                        borderColor = Color.White,
+                        borderAlpha = 0.30f
+                    )
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                0.0f to Color.White.copy(alpha = 0.96f),
+                                1.0f to Color(0xFFE4E4EC).copy(alpha = 0.90f),
+                                start = Offset.Zero,
+                                end = Offset.Infinite
+                            )
+                        )
+                        .border(0.75.dp, Color.White.copy(alpha = 0.65f), CircleShape)
+                        .clickable { engine.softPause(playing) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(R.string.player_play_pause),
+                        tint = Color(0xFF0A0A0D),
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+                WotaSeekBar(
+                    fraction = dragFrac ?: if (dur > 0) (pos.toFloat() / dur.toFloat()) else 0f,
+                    onDrag = { dragFrac = it },
+                    onDragEnd = { frac ->
+                        engine.seekTo((frac * dur).toLong())
+                        dragFrac = null
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "${formatDuration(pos)}/${formatDuration(dur)}",
+                    style = MonoStyle.copy(fontSize = 10.sp, lineHeight = 13.sp),
+                    color = Color(0xFFE5E5EA),
+                    maxLines = 1
+                )
+                // 音轨选择胶囊：**只在双音轨片渲染**（单音轨片/cap-only 单轨段静默不显）
+                if (dualAudio) {
+                    val capSelected = audioPick == AudioTrackKind.CAP
+                    Row(
+                        Modifier
+                            .wotaGlass(
+                                tier = WotaGlass.thin,
+                                shape = RoundedCornerShape(percent = 50),
+                                tint = Color.White,
+                                tintAlpha = if (capSelected) 0.20f else 0.09f,
+                                borderColor = Color.White,
+                                borderAlpha = if (capSelected) 0.44f else 0.26f
+                            )
+                            .clickable {
+                                audioPick = if (audioPick == AudioTrackKind.ENV) AudioTrackKind.CAP else AudioTrackKind.ENV
+                            }
+                            .padding(horizontal = 7.dp, vertical = 3.5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.5.dp)
+                    ) {
+                        Box(
+                            Modifier
+                                .size(4.dp)
+                                .clip(CircleShape)
+                                .background(if (capSelected) Color.White else Color.White.copy(alpha = 0.52f))
+                        )
+                        Text(
+                            text = stringResource(
+                                if (audioPick == AudioTrackKind.ENV) R.string.player_track_env else R.string.player_track_cap
+                            ),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = if (capSelected) Color.White else Color(0xFFE5E5EA),
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
             // 播放错误也要能看见：挂片后解码失败/授权中途失效只会「黑屏不动」，
             // 而上面空态的横幅渲染点已经不再可达——同一枚 banner 在已挂片分支也要画一次
             banner?.let {
                 Text(
                     text = stringResource(it),
                     style = MaterialTheme.typography.labelMedium,
-                    color = WotaColor.textMid
+                    color = Color(0xFFD4D4D8)
                 )
             }
         }

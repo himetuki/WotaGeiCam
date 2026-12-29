@@ -21,6 +21,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -91,6 +92,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -144,6 +146,7 @@ import com.wotagei.cam.ui.anim.wotaDockShell
 import com.wotagei.cam.ui.anim.wotaPillHost
 import com.wotagei.cam.ui.design.HudDockSlotSpec
 import com.wotagei.cam.ui.design.HudFrostCard
+import com.wotagei.cam.ui.design.GlassSurface
 import com.wotagei.cam.ui.design.HudAdaptive
 import com.wotagei.cam.ui.design.rememberLocalHudBright
 import com.wotagei.cam.ui.design.trackHudBounds
@@ -1836,6 +1839,55 @@ fun HudDockZone(
 }
 
 /**
+ * 分屏模式下左半屏上下黑区专属横向控件条：
+ * 承接原左/右竖轨经 90° 旋转展开后的全部工具圆钮（1:1 真实清晰尺寸、现代液态烟熏玻璃底托、
+ * 横向滚动兜底，彻底告别分屏压缩导致的蚂蚁字与底部截断）。
+ */
+@Composable
+fun HudSplitHorizontalRail(
+    zone: HudZone,
+    items: List<HudGridItem>,
+    ctx: HudCtx,
+    railSpec: HudRailSpec,
+    clicksAccepted: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    if (items.isEmpty()) return
+    val tier = chipTierFor(zone)
+    CompositionLocalProvider(
+        LocalHudRailSpec provides railSpec,
+        LocalHudFrostParent provides hudFrostInherit
+    ) {
+        GlassSurface(
+            modifier = modifier,
+            tier = WotaGlass.regular,
+            corner = 24.dp,
+            tint = Color(0xFF282832),
+            alphaOverride = 0.56f,
+            borderAlphaOverride = 0.34f
+        ) {
+            Row(
+                modifier = Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items.forEach { item ->
+                    HudEntryItem(
+                        entry = item.entry,
+                        ctx = ctx,
+                        modifier = Modifier.ghostWhileDragged(ctx.hiddenEntry == item.entry),
+                        tier = tier,
+                        clicksAccepted = clicksAccepted
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
  * 右下常驻读数块（[HudZone.READOUT]，六项第 4 条搬到录制键右侧）。
  *
  * **10-01 布局批：码率已挪 Dock 外同带**（录制键控件组左侧，录制页在 CameraScreen 单独渲染那颗
@@ -2313,12 +2365,14 @@ fun HudBottomZone(
     val sideSlotH = 60.dp
     val slotShape = RoundedCornerShape(24.dp)
     val collapsedShellDp = 70.dp
-    // 底 Dock 底壳、左镜头槽、右相册槽各自按自身真实窗口矩形独立采样背景亮度
+    // 底 Dock 底壳、左镜头槽、录制键、右相册槽各自按自身真实窗口矩形独立采样背景亮度
     var shellBounds by remember { mutableStateOf<Rect?>(null) }
     var lensBounds by remember { mutableStateOf<Rect?>(null) }
+    var recordBounds by remember { mutableStateOf<Rect?>(null) }
     var thumbBounds by remember { mutableStateOf<Rect?>(null) }
     val shellBright = rememberLocalHudBright(shellBounds)
     val lensBright = rememberLocalHudBright(lensBounds) || shellBright
+    val recordBright = rememberLocalHudBright(recordBounds) || shellBright
     val thumbBright = rememberLocalHudBright(thumbBounds) || shellBright
     val scene = remember { MergeScene() }
     val motion = LocalMotion.current
@@ -2342,10 +2396,11 @@ fun HudBottomZone(
     val slotNoFontPad = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)
     val slotMainStyle = hudScaledTextStyle(18f, 20f, FontWeight.SemiBold).copy(platformStyle = slotNoFontPad)
     val slotSubStyle = hudScaledTextStyle(14.5f, 16.5f, FontWeight.Medium).copy(platformStyle = slotNoFontPad)
-    val shellFillColor = HudAdaptive.darkGlassFillColor(shellBright, Color(0xFF13161C))
-    val shellFillAlpha = HudAdaptive.darkGlassFillAlpha(shellBright, 0.72f)
-    val shellBorderColor = HudAdaptive.borderColor(shellBright)
-    val shellBorderAlpha = HudAdaptive.borderAlpha(shellBright, 0.24f)
+    // 浅色背景深色模式下保持高通透 0.30f 深墨液态玻璃，能清晰透出背后浅色画面光影
+    val shellFillColor = if (shellBright) Color(0xFF0A0A0E) else Color(0xFF1E1E26)
+    val shellFillAlpha = if (shellBright) 0.30f else 0.46f
+    val shellBorderColor = if (shellBright) Color(0xFF06060A) else Color.White
+    val shellBorderAlpha = if (shellBright) 0.42f else 0.34f
     val collapsedShellPx = with(density) { collapsedShellDp.toPx() }
     val shellStrokePx = with(density) { 0.85.dp.toPx() }
     val shellStroke = remember(shellStrokePx) { Stroke(width = shellStrokePx) }
@@ -2356,8 +2411,7 @@ fun HudBottomZone(
             .trackHudBounds({ shellBounds }) { shellBounds = it }
             // #73 拖拽排除录制键：scene 记下端点和录制键实测矩形（dragOwnedByRecordKey 的唯一输入）
             .mergeAnchor(scene, MergeScene.CANVAS)
-            // 液态收拢底壳：绘制期随 progress() 从完整胶囊平滑收缩成紧包录制键的正圆光学黑玻璃，
-            // 不动布局盒尺寸、零分配，停止录制时反向丝滑舒展回胶囊。
+            // 液态收拢底壳：45° 双向液态折射高光边 + 通透微光玻璃底，随 progress() 平滑收缩成正圆包覆录制键
             .drawWithCache {
                 onDrawBehind {
                     val p = progress().coerceIn(0f, 1f)
@@ -2366,18 +2420,35 @@ fun HudBottomZone(
                     val r = DockShell.cornerRadiusPx(w, h)
                     val left = DockShell.insetPx(size.width, w)
                     val top = DockShell.insetPx(size.height, h)
+                    val tl = Offset(left, top)
+                    val br = Offset(left + w, top + h)
+                    val bodyBrush = Brush.linearGradient(
+                        0.0f to shellFillColor.copy(alpha = (shellFillAlpha * 0.90f).coerceIn(0f, 1f)),
+                        0.5f to shellFillColor.copy(alpha = shellFillAlpha),
+                        1.0f to shellFillColor.copy(alpha = (shellFillAlpha * 0.95f).coerceIn(0f, 1f)),
+                        start = tl,
+                        end = br,
+                    )
                     drawRoundRect(
-                        color = shellFillColor.copy(alpha = shellFillAlpha),
-                        topLeft = Offset(left, top),
+                        brush = bodyBrush,
+                        topLeft = tl,
                         size = Size(w, h),
                         cornerRadius = CornerRadius(r, r)
                     )
-                    // 描边随收拢平滑淡融，收至录制键正圆时保留极细腻暗光晕而不与红环打架
+                    // 45° 液态折射描边随收拢柔和淡融
                     val borderFade = 1f - 0.55f * p
                     val half = shellStrokePx * 0.5f
                     val sr = (r - half).coerceAtLeast(0f)
+                    val rimAlpha = shellBorderAlpha * borderFade
+                    val rimBrush = Brush.linearGradient(
+                        0.0f to shellBorderColor.copy(alpha = (rimAlpha * 1.35f).coerceAtMost(0.56f)),
+                        0.42f to shellBorderColor.copy(alpha = (rimAlpha * 0.32f).coerceAtLeast(0.05f)),
+                        1.0f to shellBorderColor.copy(alpha = (rimAlpha * 0.85f).coerceAtMost(0.32f)),
+                        start = tl,
+                        end = br,
+                    )
                     drawRoundRect(
-                        color = shellBorderColor.copy(alpha = shellBorderAlpha * borderFade),
+                        brush = rimBrush,
                         topLeft = Offset(left + half, top + half),
                         size = Size((w - shellStrokePx).coerceAtLeast(0f), (h - shellStrokePx).coerceAtLeast(0f)),
                         cornerRadius = CornerRadius(sr, sr),
@@ -2450,8 +2521,8 @@ fun HudBottomZone(
                     .wotaGlass(
                         tier = WotaGlass.thin,
                         shape = slotShape,
-                        tint = HudAdaptive.fillColor(lensBright),
-                        tintAlpha = HudAdaptive.fillAlpha(lensBright, darkSceneWhiteAlpha = HudDockSlotSpec.FILL_ALPHA),
+                        tint = if (lensBright) Color(0xFF0A0A0E) else Color.White,
+                        tintAlpha = if (lensBright) 0.32f else HudDockSlotSpec.FILL_ALPHA,
                         borderColor = HudAdaptive.borderColor(lensBright),
                         borderAlpha = HudAdaptive.borderAlpha(lensBright, HudDockSlotSpec.BORDER_ALPHA)
                     )
@@ -2490,7 +2561,7 @@ fun HudBottomZone(
                 }
             }
         }
-        // 中：开源 Icon 库标准录制键（居中内嵌不越界，z 序压侧槽）
+        // 中：完全体液态玻璃主角录制键（独立采样局部背景亮度，浅色背景深色模式也保持晶莹半透明）
         WotaRecordIconButton(
             recording = ctx.recording,
             busy = ctx.busy,
@@ -2498,10 +2569,12 @@ fun HudBottomZone(
             modifier = Modifier
                 .align(Alignment.Center)
                 .zIndex(RecordZIndex)
+                .trackHudBounds({ recordBounds }) { recordBounds = it }
                 .mergeAnchor(scene, MergeScene.RECORD),
             outerSize = 66.dp,
             // 视觉随 Dock 等比缩小，但物理命中仍保持 50dp（短屏触控不缩水）
-            hitSize = WotaHit.recordTouch / dockScale
+            hitSize = WotaHit.recordTouch / dockScale,
+            bright = recordBright
         )
         if (ctx.busy) {
             // 忙态（PREPARE/STOPPING/startQueued）沿用旧录制键的转圈提示；不拦截点击
@@ -2539,8 +2612,8 @@ fun HudBottomZone(
                     .wotaGlass(
                         tier = WotaGlass.thin,
                         shape = slotShape,
-                        tint = HudAdaptive.fillColor(thumbBright),
-                        tintAlpha = HudAdaptive.fillAlpha(thumbBright, darkSceneWhiteAlpha = HudDockSlotSpec.FILL_ALPHA),
+                        tint = if (thumbBright) Color(0xFF0A0A0E) else Color.White,
+                        tintAlpha = if (thumbBright) 0.32f else HudDockSlotSpec.FILL_ALPHA,
                         borderColor = HudAdaptive.borderColor(thumbBright),
                         borderAlpha = HudAdaptive.borderAlpha(thumbBright, HudDockSlotSpec.BORDER_ALPHA)
                     )
