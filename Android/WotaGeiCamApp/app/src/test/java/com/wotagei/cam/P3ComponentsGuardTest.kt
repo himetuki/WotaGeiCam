@@ -55,7 +55,7 @@ class P3ComponentsGuardTest {
         listOf(
             "mergePlanFor(motion.mode)",
             "mergeProgressWithHook(plan, absorbed",
-            "wotaPillHost(scene, plan, progress)",
+            "wotaPillHost(scene, plan, progress, vertical = vertical)",
             "MergeScene.LENS",
             "MergeScene.THUMB",
             "chipTravelForScene(scene, MergeScene.LENS",

@@ -166,6 +166,7 @@ object WotaSettings {
     const val KEY_DEFAULT_BITRATE = "default_bitrate"
     const val KEY_DEFAULT_SAMPLE_RATE = "default_sample_rate"
     const val KEY_DEFAULT_RENDER = "default_render_mode"
+    const val KEY_SURFACE_VIEW_DIRECT = "surface_view_direct"
     /** 静音录制的初始值：录制页已不再有「更多」胶囊放它，所以归到设置页（§37 第 3 条） */
     const val KEY_DEFAULT_AUDIO_MUTE = "default_audio_muted"
 
@@ -531,6 +532,14 @@ object WotaSettings {
         } else {
             RenderMode.GPU
         }
+
+    /** SurfaceView 硬件直出开关（[KEY_SURFACE_VIEW_DIRECT]）：**缺键 = true**（默认开启，异常时运行时自动降级）。 */
+    fun surfaceViewDirect(prefs: SharedPreferences): Boolean =
+        prefs.getBoolean(KEY_SURFACE_VIEW_DIRECT, true)
+
+    fun setSurfaceViewDirect(prefs: SharedPreferences, enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SURFACE_VIEW_DIRECT, enabled).apply()
+    }
 
     fun defaultRefLines(prefs: SharedPreferences) = prefs.getInt(KEY_DEFAULT_REF_LINES, 0)
     fun levelEnabled(prefs: SharedPreferences) = prefs.getBoolean(KEY_LEVEL_ENABLED, true)
@@ -933,6 +942,7 @@ private fun BlockDefault(prefs: SharedPreferences) {
     var defaultBitrate by remember { mutableIntStateOf(WotaSettings.defaultBitrate(prefs)) }
     var defaultSampleRate by remember { mutableIntStateOf(WotaSettings.defaultSampleRate(prefs)) }
     var defaultRender by remember { mutableStateOf(WotaSettings.defaultRenderMode(prefs)) }
+    var surfaceViewDirect by remember { mutableStateOf(WotaSettings.surfaceViewDirect(prefs)) }
     var defaultMuted by remember { mutableStateOf(WotaSettings.defaultAudioMuted(prefs)) }
     var defaultDeadband by remember { mutableIntStateOf(WotaSettings.arcMergeDeadband(prefs)) }
     var deadbandOpen by remember { mutableStateOf(false) }
@@ -992,6 +1002,20 @@ private fun BlockDefault(prefs: SharedPreferences) {
                 defaultRender = mode
                 prefs.edit().putString(WotaSettings.KEY_DEFAULT_RENDER, mode.name).apply()
             }
+        )
+        Line()
+        SwitchRow(
+            label = stringResource(R.string.set_surface_view_direct),
+            checked = surfaceViewDirect,
+            enabled = defaultRender == RenderMode.GPU,
+            onCheckedChange = {
+                surfaceViewDirect = it
+                WotaSettings.setSurfaceViewDirect(prefs, it)
+            },
+            sub = stringResource(
+                if (defaultRender == RenderMode.GPU) R.string.set_surface_view_direct_note
+                else R.string.set_surface_view_direct_only_gpu
+            )
         )
         Line()
         // 并入门槛（补弧差分死区 D，0..32，默认 12）：点击锚定弹出光学黑玻璃滑杆小弹窗（跟随动画风格）

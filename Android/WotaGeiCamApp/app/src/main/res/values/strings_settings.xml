@@ -11,6 +11,9 @@
     <string name="set_default_bitrate">默认码率</string>
     <string name="set_default_sample">默认采样率</string>
     <string name="set_default_render">默认渲染模式</string>
+    <string name="set_surface_view_direct">SurfaceView 直出</string>
+    <string name="set_surface_view_direct_note">GPU 模式下绕过系统 UI 合成器直出取景器，显著降低 RenderThread 功耗；不影响特效、录制与内录；多任务卡片仅取景器区域可能显黑，异常时自动回退</string>
+    <string name="set_surface_view_direct_only_gpu">仅 GPU 渲染模式生效；DIRECT 模式自动使用 TextureView 以保证画面方向正确</string>
     <!-- 并入门槛（补弧差分死区 D，0..32，默认 12）：冷启动默认值，与录制页/播放器同一 key -->
     <string name="set_default_deadband">并入门槛</string>
     <string name="set_default_deadband_note">亮度差不超过它的画面不并入。调大更保守、调小会把噪点也并进去</string>

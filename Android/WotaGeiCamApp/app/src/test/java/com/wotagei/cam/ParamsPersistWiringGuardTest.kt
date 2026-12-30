@@ -90,6 +90,16 @@ class ParamsPersistWiringGuardTest {
         // H6 间距滑杆松手（与十个 PillSlider 同一条"拖拽中途不写盘"纪律）、
         // H7 选色（离散动作，当场落盘）
         check("H6 站位线滑杆松手", "onValueChangeFinished = { persist.flush() }")
+        // H6 燃薪特效分支（f3e356d3 拆成燃薪/无动画两条互斥分支）：onDragEnd 松手后紧接 persist.flush()
+        val emberAt = masked.indexOf("emberState.onDragEnd()")
+        if (emberAt < 0) {
+            issues.add("H6 燃薪分支：找不到 emberState.onDragEnd()——守卫失去输入，不许算通过")
+        } else {
+            val window = masked.substring(emberAt, (emberAt + 160).coerceAtMost(masked.length))
+            if (occurrences(window, "persist.flush()").isEmpty()) {
+                issues.add("H6 燃薪分支：松手没接 persist.flush()（燃薪模式下间距会丢）")
+            }
+        }
         val colorAt = masked.indexOf("params.markerColor.value = c")
         if (colorAt < 0) {
             issues.add("H7：找不到站位线选色写点——守卫失去输入，不许算通过")
@@ -109,10 +119,10 @@ class ParamsPersistWiringGuardTest {
             if (!window.contains("DisposableEffect")) issues.add("H5：ON_STOP 观察者必须挂在 DisposableEffect（防重复注册）")
         }
         // 2026-10-17：点按循环（H2 onReadoutCycle / H4 onLensCycle）随功能删除，
-        // flush 恰好 6 处 = H1/H3/H5 三钩子 + PillHost 透传 + H6 站位线滑杆松手 + H7 选色；
+        // flush 恰好 7 处 = H1/H3/H5 三钩子 + PillHost 透传 + H6 原版滑杆松手 + H6 燃薪分支 + H7 选色；
         // 多一处（散落别处）少一处（钩子掉了）都红
         val n = occurrences(masked, "persist.flush()").size
-        if (n != 6) issues.add("persist.flush() 出现 $n 次，应为恰好 6 处（H1/H3/H5 三钩子 + PillHost 透传 + H6 滑杆松手 + H7 选色）")
+        if (n != 7) issues.add("persist.flush() 出现 $n 次，应为恰好 7 处（H1/H3/H5 三钩子 + PillHost 透传 + H6 原版 + H6 燃薪 + H7 选色）")
         return issues
     }
 

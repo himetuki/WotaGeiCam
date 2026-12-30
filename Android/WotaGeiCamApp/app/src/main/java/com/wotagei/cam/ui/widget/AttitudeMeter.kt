@@ -1,5 +1,6 @@
 package com.wotagei.cam.ui.widget
 
+import android.os.SystemClock
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -21,9 +22,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,8 +62,11 @@ import com.wotagei.cam.ui.theme.MonoStyle
 import com.wotagei.cam.ui.theme.WotaAccent
 import com.wotagei.cam.ui.theme.WotaDivider
 import com.wotagei.cam.ui.theme.WotaText
+import com.wotagei.cam.ui.shouldEmitLevelSample
 import com.wotagei.cam.ui.theme.WotaTextDim
 import com.wotagei.cam.ui.theme.WotaWarn
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 
 /** 横滚/俯仰画到地平仪上时的满量程（超出即钳边，不让天地线转出圆外） */
 private const val ROLL_FULL_SCALE_DEG = 30f
@@ -117,6 +124,47 @@ fun ArtificialHorizon(roll: Float, pitch: Float, modifier: Modifier = Modifier) 
         drawLine(WotaAccent, Offset(center.x + inner * 0.14f, center.y), Offset(center.x + inner * 0.44f, center.y), 2.2.dp.toPx())
         drawLine(WotaAccent, Offset(center.x, center.y - inner * 0.14f), Offset(center.x, center.y + inner * 0.10f), 2.2.dp.toPx())
     }
+}
+
+/**
+ * 局部订阅版姿态仪：直接消费 `LevelSensor` 的 StateFlow，将订阅隔离在本组件内，
+ * 避免把水平/俯仰角上拉到 `CameraScreen` 顶层导致整页重组；支持无操作低刷新率节流。
+ */
+@Composable
+fun LiveAttitudeCard(
+    rollFlow: StateFlow<Float>,
+    pitchFlow: StateFlow<Float>,
+    enabled: Boolean,
+    idleLowRate: Boolean = false,
+    card: Boolean = true
+) {
+    if (!enabled) return
+    var roll by remember(rollFlow) { mutableFloatStateOf(rollFlow.value) }
+    var pitch by remember(pitchFlow) { mutableFloatStateOf(pitchFlow.value) }
+    val idleNow by rememberUpdatedState(idleLowRate)
+    LaunchedEffect(rollFlow, pitchFlow) {
+        var lastEmitMs = SystemClock.elapsedRealtime()
+        combine(rollFlow, pitchFlow) { r, p -> r to p }.collect { (r, p) ->
+            val now = SystemClock.elapsedRealtime()
+            val elapsed = now - lastEmitMs
+            if (shouldEmitLevelSample(roll, r, elapsed, idleNow) ||
+                shouldEmitLevelSample(pitch, p, elapsed, idleNow)
+            ) {
+                roll = r
+                pitch = p
+                lastEmitMs = now
+            }
+        }
+    }
+    LaunchedEffect(idleLowRate, rollFlow, pitchFlow) {
+        if (!idleLowRate) {
+            val latestRoll = rollFlow.value
+            val latestPitch = pitchFlow.value
+            if (roll != latestRoll) roll = latestRoll
+            if (pitch != latestPitch) pitch = latestPitch
+        }
+    }
+    AttitudeCard(roll = roll, pitch = pitch, enabled = true, card = card)
 }
 
 /**

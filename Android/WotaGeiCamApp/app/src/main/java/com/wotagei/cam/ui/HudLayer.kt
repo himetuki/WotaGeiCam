@@ -192,6 +192,7 @@ import com.wotagei.cam.ui.design.wotaHudCard
 import com.wotagei.cam.ui.dialog.flashLabelRes
 import com.wotagei.cam.ui.dialog.wbLabelRes
 import com.wotagei.cam.ui.widget.AttitudeCard
+import com.wotagei.cam.ui.widget.LiveAttitudeCard
 import com.wotagei.cam.ui.widget.AudioChip
 import kotlin.math.roundToInt
 
@@ -401,6 +402,8 @@ internal object HudFrost {
 
     /** 轮询周期（只在开关开着时跑）：可用性翻转最多晚一个周期被看见，真机延迟未量 */
     private const val REFRESH_MS = 200L
+    private const val IDLE_REFRESH_MS = 1_000L
+    @Volatile private var idleLowRate = false
 
     /** 底板 fill 让位态（整页）：只要**任一**槽位真贴出 GL 板就 true（组合期读它） */
     var live by mutableStateOf(false)
@@ -467,7 +470,19 @@ internal object HudFrost {
         override fun run() {
             if (hosts <= 0 || !intent) return
             refreshAvailability()
-            mainHandler.postDelayed(this, REFRESH_MS)
+            val nextDelay = if (idleLowRate && live) IDLE_REFRESH_MS else REFRESH_MS
+            mainHandler.postDelayed(this, nextDelay)
+        }
+    }
+
+    /** 切换空闲低刷新率轮询周期：空闲态且已有霜板时降低到 1s；切回活跃立即恢复 200ms */
+    fun setIdleLowRate(idle: Boolean) {
+        val prev = idleLowRate
+        if (prev == idle) return
+        idleLowRate = idle
+        if (prev && !idle && hosts > 0 && intent) {
+            mainHandler.removeCallbacks(tick)
+            mainHandler.postDelayed(tick, REFRESH_MS)
         }
     }
 
@@ -519,6 +534,7 @@ internal object HudFrost {
         intent = false
         live = false
         coveredMask = 0
+        idleLowRate = false
     }
 
     /** 开关意图变了：开 ⇒ 起轮询；关 ⇒ 停轮询并当场把 fill 收回来（不等下一帧） */
@@ -730,7 +746,12 @@ data class HudCtx(
     /** 画幅次行（如 `25p · 16:9`） */
     val sizeSubLabel: String? = null,
     /** Dock 左槽镜头副标（如 `13mm`）；null ⇒ 不画副标 */
-    val lensSubLabel: String? = null
+    val lensSubLabel: String? = null,
+    /** 局部订阅用水平/俯仰流（null ⇒ 兼容旧静态入参 roll/pitch） */
+    val levelRollFlow: kotlinx.coroutines.flow.StateFlow<Float>? = null,
+    val levelPitchFlow: kotlinx.coroutines.flow.StateFlow<Float>? = null,
+    /** 无操作 UI 低刷新率激活态（用于对水平俯仰仪局部降频） */
+    val uiIdleLowRate: Boolean = false
 )
 
 // ------------------------------------------------------------------ 单颗条目（五枚容器共用）
@@ -857,7 +878,19 @@ fun HudEntryItem(
     entry.pill?.let { pill ->
         when (pill) {
             CamPill.LEVEL -> Box(anchor.then(modifier)) {
-                AttitudeCard(ctx.roll, ctx.pitch, ctx.levelEnabled, card = false)
+                val rollFlow = ctx.levelRollFlow
+                val pitchFlow = ctx.levelPitchFlow
+                if (rollFlow != null && pitchFlow != null) {
+                    LiveAttitudeCard(
+                        rollFlow = rollFlow,
+                        pitchFlow = pitchFlow,
+                        enabled = ctx.levelEnabled,
+                        idleLowRate = ctx.uiIdleLowRate,
+                        card = false
+                    )
+                } else {
+                    AttitudeCard(ctx.roll, ctx.pitch, ctx.levelEnabled, card = false)
+                }
             }
             CamPill.VOLUME -> Box(anchor.then(modifier)) {
                 VolumeLeds(ctx.db, card = false)

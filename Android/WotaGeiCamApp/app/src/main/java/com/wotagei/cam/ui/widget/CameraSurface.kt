@@ -4,8 +4,11 @@
 
 package com.wotagei.cam.ui.widget
 
+import android.graphics.PixelFormat
 import android.graphics.SurfaceTexture
 import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.TextureView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -37,6 +40,7 @@ import com.wotagei.cam.core.RenderMode
  *
  * @param mode 渲染模式（来自 `WotaParams.renderMode`）
  * @param sink 预览汇聚点：GPU 模式传 [GlRenderEngine]，DIRECT 传 [DirectSink]
+ * @param useSurfaceView GPU 模式是否采用 SurfaceView 硬件直出（仅 GPU 生效，DIRECT 始终走 TextureView）
  * @param modifier 布局修饰；本组件不自行设定宽高
  * @param onDisplaySurface 窗口面回调（面就绪/尺寸变化/销毁时各一次）
  */
@@ -44,6 +48,7 @@ import com.wotagei.cam.core.RenderMode
 fun CameraSurface(
     mode: RenderMode,
     sink: PreviewSink,
+    useSurfaceView: Boolean = false,
     modifier: Modifier = Modifier,
     onDisplaySurface: (surface: Surface?, widthPx: Int, heightPx: Int) -> Unit = { _, _, _ -> }
 ) {
@@ -57,12 +62,21 @@ fun CameraSurface(
         (sink as? DisplaySurfaceReceiver)?.onDisplaySurfaceDestroyed(dying)
         onDisplaySurface(null, 0, 0)
     }
+    val newDestroySync: (Surface) -> Unit = { dying ->
+        (sink as? DisplaySurfaceReceiver)?.onDisplaySurfaceDestroyedSync(dying)
+        onDisplaySurface(null, 0, 0)
+    }
     val push = rememberUpdatedState(newPush)
     val destroy = rememberUpdatedState(newDestroy)
+    val destroySync = rememberUpdatedState(newDestroySync)
     when (mode) {
         // DIRECT 的变换矩阵只认 DirectSink；传错 sink 就不出面，让上层走「预览未就绪」遮罩而不是静默拉伸
         RenderMode.DIRECT -> DirectPreview(sink as? DirectSink, push, destroy, modifier)
-        else -> GpuPreview(push, destroy, modifier)
+        else -> if (useSurfaceView) {
+            GpuSurfaceViewPreview(push, destroySync, modifier)
+        } else {
+            GpuPreview(push, destroy, modifier)
+        }
     }
 }
 
@@ -188,6 +202,55 @@ private fun GpuPreview(
 
                     override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
                 }
+            }
+        }
+    )
+}
+
+/**
+ * GPU 硬件直出：`SurfaceView` 独立图层交给 HWC 合成，绕过 HWUI RenderThread 每帧重绘。
+ * 仅使用最通用的 2-Layer 不透明底置规范；分屏与异常降级时由上层切回 [GpuPreview]。
+ */
+@Composable
+private fun GpuSurfaceViewPreview(
+    push: State<(Surface?, Int, Int) -> Unit>,
+    destroySync: State<(Surface) -> Unit>,
+    modifier: Modifier
+) {
+    AndroidView(
+        modifier = modifier,
+        factory = { context ->
+            SurfaceView(context).apply {
+                setZOrderOnTop(false)
+                setZOrderMediaOverlay(false)
+                holder.setFormat(PixelFormat.OPAQUE)
+                var activeSurface: Surface? = null
+                holder.addCallback(object : SurfaceHolder.Callback {
+                    override fun surfaceCreated(h: SurfaceHolder) {
+                        val frame = h.surfaceFrame
+                        val w = frame.width()
+                        val hh = frame.height()
+                        if (w > 0 && hh > 0 && h.surface.isValid) {
+                            val surface = h.surface
+                            activeSurface = surface
+                            push.value(surface, w, hh)
+                        }
+                    }
+
+                    override fun surfaceChanged(h: SurfaceHolder, format: Int, width: Int, height: Int) {
+                        if (width > 0 && height > 0 && h.surface.isValid) {
+                            val surface = h.surface
+                            activeSurface = surface
+                            push.value(surface, width, height)
+                        }
+                    }
+
+                    override fun surfaceDestroyed(h: SurfaceHolder) {
+                        val dying = activeSurface ?: h.surface
+                        activeSurface = null
+                        destroySync.value(dying)
+                    }
+                })
             }
         }
     )

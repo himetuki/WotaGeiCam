@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.BatteryManager
 import android.content.res.Configuration
@@ -18,6 +19,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.MediaStore
 import com.wotagei.cam.diag.Diag as Log
@@ -120,6 +122,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -142,6 +145,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -170,6 +174,7 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wotagei.cam.BuildConfig
 import com.wotagei.cam.R
 import com.wotagei.cam.bt.BtSpeakerController
@@ -330,12 +335,15 @@ import com.wotagei.cam.ui.theme.WotaSurface
 import com.wotagei.cam.ui.theme.WotaText
 import com.wotagei.cam.ui.theme.WotaWarn
 import com.wotagei.cam.ui.widget.CameraSurface
-import com.wotagei.cam.ui.widget.AttitudeCard
+import com.wotagei.cam.ui.widget.LiveAttitudeCard
 import com.wotagei.cam.ui.widget.MarkerLineOverlay
-import com.wotagei.cam.ui.widget.RefLineOverlay
+import com.wotagei.cam.ui.widget.LiveRefLineOverlay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -344,6 +352,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
 /**
@@ -572,6 +581,7 @@ fun CameraScreen(
     // 用户两次点名落点问题（先"别漂画面中间"，再"别压右 Dock"），所以这里不写任何手算常量。
     var markerAnchorRect by remember { mutableStateOf<Rect?>(null) }
     var rightDockSlotRect by remember { mutableStateOf<Rect?>(null) }
+    val fineRightRailLefts = remember { mutableMapOf<HudEntry, Float>() }
     // 右上独立水平俯仰仪实测矩形：marker 两个浮层（控件/选色）的右缘还必须避让它，
     // 否则滑杆「间距」与仪表叠字（.22 实拍）。测量不到时退回只用右轨保留区。
     var attitudeCardRect by remember { mutableStateOf<Rect?>(null) }
@@ -610,6 +620,23 @@ fun CameraScreen(
     // 常驻 HUD 与震动开关是纯 UI 设置，直接读 prefs：走参数总线会被 applyDefaultsOnce 的
     // 「进程内只套一次」挡住，在设置页改完回录制页看不到效果
     val settingsPrefs = remember(app) { WotaSettings.of(app) }
+    var surfaceViewPrefOn by remember(settingsPrefs) { mutableStateOf(WotaSettings.surfaceViewDirect(settingsPrefs)) }
+    val surfaceViewGuard = remember { SurfaceViewHealthGuard() }
+    var surfaceViewDegraded by remember { mutableStateOf(false) }
+    DisposableEffect(settingsPrefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+            if (key == null || key == WotaSettings.KEY_SURFACE_VIEW_DIRECT) {
+                val next = WotaSettings.surfaceViewDirect(prefs)
+                if (next && !surfaceViewPrefOn) {
+                    surfaceViewGuard.reset()
+                    surfaceViewDegraded = false
+                }
+                surfaceViewPrefOn = next
+            }
+        }
+        settingsPrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { settingsPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     // 配置持久化会话（用户反馈第 1 条）：进页冻结影子=当前总线（applyDefaultsOnce 之后），
     // 五个动作完成点（H1-H5）与滑杆松手只 flush「本次会话真的动过」的字段，无差异不写盘。
     // 声明位置必须先于 :closePill 与 previewStage（局部声明先于使用）
@@ -672,7 +699,9 @@ fun CameraScreen(
     // 设备丢失转移检测器（跨重组保活）：观察钩子的"上一拍设备态"住在这里，纯函数折叠见 CameraLostWatch
     val cameraLostWatch = remember { CameraLostWatch() }
     val recStatus by runner.status.observed()
-    val recElapsed by runner.elapsedMs.observed()
+    val recElapsedSec by remember(runner) {
+        runner.elapsedMs.map { it / 1000L }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = 0L)
     val recDb by runner.volumeDb.observed()
     // 换段预提示（2026-10-28 审查加固）：pollTask 按真实写入字节置位，录制结束自动清
     val segNearCap by runner.segNearCap.observed()
@@ -698,9 +727,19 @@ fun CameraScreen(
     // 压缩只做 graphicsLayer 变换、布局参数一个都没动 ⇒ 参数/参考线/用户摆好的位置全部**结构性保持**
     //（什么都没重排，只是整层做了个变换）。这是**变换动画不是布局动画**，不撞 #81——守卫拦的是
     // animateColorAsState/animateDp 那类颜色与尺寸动画，animateFloatAsState 驱动的 scale 不在禁列。
+    // ---- 无操作 UI 低刷新率状态机：3s 无触摸且无弹窗/拖拽/分屏动画时切入空闲节能态
+    var dockDragging by remember { mutableStateOf(false) }
     var splitOn by remember { mutableStateOf(false) }
     val splitMotion = LocalMotion.current
     val splitP by animateFloatAsState(if (splitOn) 1f else 0f, splitMotion.float)
+    val useSurfaceViewDirect = resolveUseSurfaceViewDirect(
+        renderMode = renderMode,
+        userEnabled = surfaceViewPrefOn,
+        splitOn = splitOn,
+        splitProgress = splitP,
+        degradedToTextureView = surfaceViewDegraded
+    )
+    val useSurfaceViewDirectNow by rememberUpdatedState(useSurfaceViewDirect)
     // 右侧面板的第二态：false = 模式列表，true = 「实时对比播放」。
     // 切出分屏时把它清回 false ⇒ 对比子树离开组合，播放器随之被 rememberPlayerEngine 的
     // DisposableEffect 释放（切出分屏 / 返回模式列表 / 离开录制页三条出口共用这一条收尾）。
@@ -733,6 +772,43 @@ fun CameraScreen(
         pop = null
         // H1：关弹窗 = 用户动作完成点，把本次会话真正改过的参数落盘（用户反馈第 1 条）
         persist.flush()
+    }
+    val uiIdleState = remember { mutableStateOf(false) }
+    var uiIdle by uiIdleState
+    val lastUserTouchMs = remember { AtomicLong(SystemClock.elapsedRealtime()) }
+    val hasActiveOverlay = sheet != Sheet.NONE || pop != null || stanceControlsOpen ||
+        markerControlsOpen || markerColorPop || skillPickerOpen || dockDragging ||
+        (splitP > 0.01f && splitP < 0.99f)
+    val uiIdleLowRate = uiIdle && !hasActiveOverlay
+    LaunchedEffect(hasActiveOverlay) {
+        if (hasActiveOverlay) {
+            uiIdle = false
+            return@LaunchedEffect
+        }
+        while (true) {
+            if (uiIdle) {
+                snapshotFlow { uiIdle }.first { !it }
+            }
+            val remain = UI_IDLE_TIMEOUT_MS - (SystemClock.elapsedRealtime() - lastUserTouchMs.get())
+            if (remain > 0L) {
+                delay(remain)
+                continue
+            }
+            uiIdle = true
+            snapshotFlow { uiIdle }.first { !it }
+        }
+    }
+    LaunchedEffect(uiIdleLowRate, fps.value) {
+        applyWindowIdleRefreshRate(hostActivity, uiIdleLowRate, fps.value)
+    }
+    LaunchedEffect(uiIdleLowRate) {
+        HudFrost.setIdleLowRate(uiIdleLowRate)
+    }
+    DisposableEffect(hostActivity) {
+        onDispose { applyWindowIdleRefreshRate(hostActivity, false, 60) }
+    }
+    DisposableEffect(Unit) {
+        onDispose { HudFrost.setIdleLowRate(false) }
     }
     /**
      * 进入录制态就收掉就近胶囊（S3-2，与 [openSheet] 里那句 `pop = null` 同语义）。
@@ -980,7 +1056,21 @@ fun CameraScreen(
         (activeSink as? GlRenderEngine)?.onDisplaySurfaceTransient = { ctrl.onPreviewSurfaceTransient() }
         // 上屏 swap 失败摘面 → 立刻请求重挂（GL 线程触发；tryEmit 线程安全）。
         // 这是「画面黑但应用活着」的唯一发生点，等看门狗轮询要 1.5~2.5s，这里当场救。
-        (activeSink as? GlRenderEngine)?.onWindowSurfaceDropped = { ctrl.requestDisplayReattach() }
+        val mainHandler = Handler(Looper.getMainLooper())
+        (activeSink as? GlRenderEngine)?.onWindowSurfaceDropped = {
+            if (useSurfaceViewDirectNow && surfaceViewGuard.onWindowSwapDropped(SystemClock.elapsedRealtime())) {
+                Log.w(TAG_UI, "SurfaceView 连续上屏失败 ⇒ 自动回退 TextureView")
+                mainHandler.post { surfaceViewDegraded = true }
+            }
+            ctrl.requestDisplayReattach()
+        }
+        (activeSink as? GlRenderEngine)?.onWindowSurfaceCreateFailed = { err ->
+            if (useSurfaceViewDirectNow && surfaceViewGuard.onWindowSurfaceCreateFailed(err)) {
+                Log.w(TAG_UI, "SurfaceView 建面失败(err=0x${Integer.toHexString(err)}) ⇒ 自动回退 TextureView")
+                mainHandler.post { surfaceViewDegraded = true }
+            }
+            ctrl.requestDisplayReattach()
+        }
         ctrl.bind(activeSink)
         ctrl.start()
         // 预览账（2026-10-30 黑屏三次取证）：本页停留期间相机出了多少帧、屏上真的换了多少帧。
@@ -990,6 +1080,7 @@ fun CameraScreen(
         val camAtEntry = ctrl.frameResultCount() ?: -1L
         val dispAtEntry = ctrl.displayFrameCount() ?: -1L
         onDispose {
+            (activeSink as? GlRenderEngine)?.onWindowSurfaceCreateFailed = null
             val seconds = (SystemClock.elapsedRealtime() - pageEnteredAtMs) / 1000.0
             val cam = ctrl.frameResultCount()
             val disp = ctrl.displayFrameCount()
@@ -1103,6 +1194,7 @@ fun CameraScreen(
                 dispLast = disp
                 dispGrowAtMs = nowMs
                 reattachTries = 0
+                surfaceViewGuard.onDisplayHealthy()
             }
             if (!pageOkay) {
                 clock.arm(nowMs)
@@ -1148,6 +1240,10 @@ fun CameraScreen(
             }
             // ② 上屏侧：相机在出帧而屏上不换帧——只有重挂承载面能救（重启相机做不到）
             if (disp != null && clock.everSawFrames && nowMs - dispGrowAtMs >= 1_500L) {
+                if (useSurfaceViewDirectNow && surfaceViewGuard.onDisplayStall(ctrl.hasDisplaySurface() == true)) {
+                    Log.w(TAG_UI, "SurfaceView 上屏停滞 ⇒ 自动回退 TextureView")
+                    surfaceViewDegraded = true
+                }
                 reattachTries++
                 Log.w(
                     TAG_UI,
@@ -1227,10 +1323,15 @@ fun CameraScreen(
     // 复用 GL 64×64 采样生成 16×16 局部亮度网格，经稳定 HudLumaSource + staticCompositionLocalOf
     // 下发；各控件按自身窗口矩形与 previewContentRect 独立加权采样并独立滞回，避免全屏大面积重组。
     // DIRECT 无 GL 采样时自动置 null，所有控件安全回退默认暗背景（浅色模式）。
-    LaunchedEffect(glEngine, renderMode) {
-        glEngine?.setSceneLumaEnabled(renderMode == RenderMode.GPU)
+    LaunchedEffect(glEngine, renderMode, uiIdleLowRate) {
+        val on = renderMode == RenderMode.GPU
+        glEngine?.setSceneLumaEnabled(on)
+        glEngine?.setSceneLumaPeriodMs(
+            if (uiIdleLowRate) LUMA_IDLE_PERIOD_MS else LUMA_ACTIVE_PERIOD_MS
+        )
     }
     val hudLumaSource = remember { HudLumaSource() }
+    val hudLumaIdleNow by rememberUpdatedState(uiIdleLowRate)
     LaunchedEffect(glEngine, renderMode) {
         if (renderMode != RenderMode.GPU || glEngine == null) {
             hudLumaSource.grid = null
@@ -1239,7 +1340,7 @@ fun CameraScreen(
         while (true) {
             val next = glEngine.sceneLumaGrid
             if (hudLumaSource.grid !== next) hudLumaSource.grid = next
-            delay(150)
+            delay(if (hudLumaIdleNow) LUMA_IDLE_PERIOD_MS else LUMA_ACTIVE_PERIOD_MS)
         }
     }
 
@@ -1468,31 +1569,36 @@ fun CameraScreen(
         // 横屏页必须把显示方向喂给传感器换算，否则平举也会读出 ±90° 的横滚角
         level.setDisplayDegrees(deviceDegrees)
     }
-    val roll by level.roll.observed()
-    val pitch by level.pitch.observed()
     val bt = remember(app) { BtSpeakerController(app) }
     val btActive by bt.active.observed()
     val btVolumePct by bt.volumePercent.observed()
+    val levelEnabledNow by rememberUpdatedState(levelEnabled)
     DisposableEffect(level, owner) {
-        // 加速度计只在录制页可见时采样（06 文档 §6 发热约束）
+        // 加速度计只在录制页可见且开关开启时采样（06 文档 §6 发热约束）
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> level.start()
+                Lifecycle.Event.ON_RESUME -> if (levelEnabledNow) level.start()
                 Lifecycle.Event.ON_PAUSE -> level.stop()
                 else -> Unit
             }
         }
         owner.lifecycle.addObserver(observer)
-        level.start()
+        if (levelEnabledNow && owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            level.start()
+        }
         onDispose {
             owner.lifecycle.removeObserver(observer)
             level.stop()
         }
     }
-    // 会话重建（权限授予后 restartPreview / 换镜头 / 切渲染模式）时补一脚 start：
-    // 生命周期没走 ON_RESUME 也不至于让仪表哑掉（start 幂等，代价为零）
-    LaunchedEffect(ui.preview) {
-        if (ui.preview == PreviewStatus.ING) level.start()
+    // 开关变化或会话重建（权限授予后 restartPreview / 换镜头 / 切渲染模式）时同步启停：
+    // 关闭开关立即停传感器，打开且页面可见时补一脚 start（start 幂等，代价为零）
+    LaunchedEffect(level, levelEnabled, ui.preview, owner) {
+        if (!levelEnabled) {
+            level.stop()
+        } else if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            level.start()
+        }
     }
     DisposableEffect(bt) { onDispose { bt.close() } }
 
@@ -1824,7 +1930,6 @@ fun CameraScreen(
     val echoEntry = HudEntry.of(CamPill.ECHO)
 
     // ---- 第 8 条：长按底栏 Dock 换栏（只作用 y，结果写进 hud_layout 的底栏容器那一份坐标）
-    var dockDragging by remember { mutableStateOf(false) }
     // 跟手位移只进 graphicsLayer（红线：不动布局参数），松手才换算成 dp 写表
     var dockShiftPx by remember { mutableFloatStateOf(0f) }
     val dockDrag = HudDockDrag(
@@ -1892,19 +1997,23 @@ fun CameraScreen(
                 // 承载视图按 surfaceEpoch 重建（上屏面重挂自愈）：换 key = 换 TextureView，
                 // 新 SurfaceTexture 会让引擎重接窗口面——黑屏里"相机活着、屏不换帧"的唯一出路
                 key(reattachEpoch.epoch) {
-                    CameraSurface(
-                        mode = renderMode,
-                        sink = activeSink,
-                        modifier = Modifier.matchParentSize(),
-                        // 直显面尺寸变化会改会话结构签名，主动催一次重建；GL 路径同入口且幂等
-                        onDisplaySurface = { surface, _, _ -> if (surface != null) ctrl.onPreviewSurfaceReady() }
-                    )
+                    key(useSurfaceViewDirect) {
+                        CameraSurface(
+                            mode = renderMode,
+                            sink = activeSink,
+                            useSurfaceView = useSurfaceViewDirect,
+                            modifier = Modifier.matchParentSize(),
+                            // 直显面尺寸变化会改会话结构签名，主动催一次重建；GL 路径同入口且幂等
+                            onDisplaySurface = { surface, _, _ -> if (surface != null) ctrl.onPreviewSurfaceReady() }
+                        )
+                    }
                 }
-                RefLineOverlay(
+                LiveRefLineOverlay(
                     mask = refLines,
                     aspect = previewAspect,
-                    rollDegrees = roll,
+                    rollFlow = level.roll,
                     showLevelLine = levelEnabled,
+                    idleLowRate = uiIdleLowRate,
                     modifier = Modifier.matchParentSize()
                 )
                 // 站位指示线（2026-10-27）：与参考线同一 View 叠加通道——**不进录像画面**
@@ -2019,7 +2128,7 @@ fun CameraScreen(
             RecordStatus.STOPPING -> stringResource(R.string.cam_state_stopping)
             else -> null
         },
-        elapsedLabel = formatDuration(recElapsed),
+        elapsedLabel = formatDuration(recElapsedSec * 1000L),
         sizeLabel = topBarSizeLabel,
         // P1-B（画布 05 §1.1）：顶栏左读数按裸文字两行 —— 主值 `1920×1080` / 次标 `25p · 16:9`
         sizeValueLabel = "${size.width}×${size.height}",
@@ -2079,8 +2188,11 @@ fun CameraScreen(
         btVolumePct = btVolumePct,
         captureActive = captureState is CaptureState.Active,
         levelEnabled = levelEnabled,
-        roll = roll,
-        pitch = pitch,
+        roll = 0f,
+        pitch = 0f,
+        levelRollFlow = level.roll,
+        levelPitchFlow = level.pitch,
+        uiIdleLowRate = uiIdleLowRate,
         db = recDb,
         lastUri = lastUri,
         aeLocked = aeMode == AeMode.LOCK,
@@ -2242,6 +2354,15 @@ fun CameraScreen(
         modifier
             .fillMaxSize()
             .background(WotaBg)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                        lastUserTouchMs.set(SystemClock.elapsedRealtime())
+                        if (uiIdleState.value) uiIdleState.value = false
+                    }
+                }
+            }
             .onSizeChanged {
                 deviceDegrees = readDeviceDegrees(context)
                 if (it != rootStageSize) rootStageSize = it
@@ -3350,6 +3471,17 @@ fun CameraScreen(
                             com.wotagei.cam.ui.design.LocalHudRailSpec provides unifiedRailSpec,
                             com.wotagei.cam.ui.design.LocalHudReadoutSpec provides unifiedReadoutSpec
                         ) {
+                            val fineRightKeepOutEntries: Set<HudEntry> = if (splitP >= 0.99f) emptySet() else buildSet {
+                                for ((entry, pageCell) in effectiveFineCells) {
+                                    if (entry !in fineVisibleEntries || pageCell.isDefault) continue
+                                    val pill = entry.pill ?: continue
+                                    if (pill !in SPLIT_RAIL_PILLS) continue
+                                    val span = finePageSpanOf(entry, p1TallScreen)
+                                    val onLeftHalf = pageCell.col * 2 + span.cols < fineBox.cols
+                                    if (!onLeftHalf && pageCell.col >= fineBox.cols - 4) add(entry)
+                                }
+                            }
+                            fineRightRailLefts.keys.retainAll(fineRightKeepOutEntries)
                             effectiveFineCells.forEach { (entry, pageCell) ->
                                 if (entry !in fineVisibleEntries || pageCell.isDefault) return@forEach
                                 if (splitP >= 0.99f) return@forEach
@@ -3380,8 +3512,17 @@ fun CameraScreen(
                                             if (isRailTool && !onLeftHalf && pageCell.col >= fineBox.cols - 4) {
                                                 Modifier.onGloballyPositioned {
                                                     if (splitP < 0.5f) {
-                                                        val r = it.boundsInWindow()
-                                                        if (rightDockSlotRect != r) rightDockSlotRect = r
+                                                        val left = it.boundsInWindow().left
+                                                        if (fineRightRailLefts[entry] != left) {
+                                                            fineRightRailLefts[entry] = left
+                                                            val minLeft = fineRightRailLefts.values.minOrNull()
+                                                            if (minLeft != null) {
+                                                                val cur = rightDockSlotRect
+                                                                if (cur == null || kotlin.math.abs(cur.left - minLeft) >= 0.5f) {
+                                                                    rightDockSlotRect = Rect(minLeft, 0f, minLeft, 0f)
+                                                                }
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             } else {
@@ -3433,10 +3574,11 @@ fun CameraScreen(
                                                     }
                                                 }
                                         ) {
-                                            AttitudeCard(
-                                                roll = roll,
-                                                pitch = pitch,
+                                            LiveAttitudeCard(
+                                                rollFlow = level.roll,
+                                                pitchFlow = level.pitch,
                                                 enabled = levelEnabled,
+                                                idleLowRate = uiIdleLowRate,
                                                 card = true
                                             )
                                         }
@@ -3519,10 +3661,11 @@ fun CameraScreen(
                                     alpha = (1f - s).coerceIn(0f, 1f)
                                 }
                         ) {
-                            AttitudeCard(
-                                roll = roll,
-                                pitch = pitch,
+                            LiveAttitudeCard(
+                                rollFlow = level.roll,
+                                pitchFlow = level.pitch,
                                 enabled = levelEnabled,
+                                idleLowRate = uiIdleLowRate,
                                 card = true
                             )
                         }
@@ -3599,7 +3742,10 @@ fun CameraScreen(
                                 }
                                 .onGloballyPositioned {
                                     val r = it.boundsInWindow()
-                                    if (rightDockSlotRect != r) rightDockSlotRect = r
+                                    val cur = rightDockSlotRect
+                                    if (cur == null || kotlin.math.abs(cur.left - r.left) >= 0.5f) {
+                                        rightDockSlotRect = r
+                                    }
                                 },
                             onCardRect = { putCardRect(HudZone.RIGHT, it) }
                         ) {
@@ -3874,10 +4020,11 @@ fun CameraScreen(
                                             scaleY = 0.64f
                                         }
                                 ) {
-                                    AttitudeCard(
-                                        roll = roll,
-                                        pitch = pitch,
-                                        enabled = true,
+                                    LiveAttitudeCard(
+                                        rollFlow = level.roll,
+                                        pitchFlow = level.pitch,
+                                        enabled = levelEnabled,
+                                        idleLowRate = uiIdleLowRate,
                                         card = true
                                     )
                                 }

@@ -1,14 +1,23 @@
 package com.wotagei.cam.ui.widget
 
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import com.wotagei.cam.ui.design.WotaColor
+import com.wotagei.cam.ui.shouldEmitLevelSample
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import com.wotagei.cam.core.RefLineType
@@ -59,6 +68,46 @@ fun RefLineOverlay(
         if (mask and RefLineType.RED_MID.bit != 0) drawFullWidthLine(box, 0.50f)
         if (mask and RefLineType.RED_BOTTOM.bit != 0) drawFullWidthLine(box, 0.90f)
     }
+}
+
+/**
+ * 局部订阅版参考线叠加层：仅在需要绘制水平线时订阅 rollFlow，避免把 roll 上拉到页面顶层。
+ * 支持无操作低刷新率节流。
+ */
+@Composable
+fun LiveRefLineOverlay(
+    mask: Int,
+    aspect: Float,
+    rollFlow: StateFlow<Float>,
+    showLevelLine: Boolean,
+    idleLowRate: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val horizonOn = showLevelLine && (mask and RefLineType.HORIZON_LINE.bit != 0)
+    if (!horizonOn) {
+        RefLineOverlay(mask, aspect, 0f, false, modifier)
+        return
+    }
+    var roll by remember(rollFlow) { mutableFloatStateOf(rollFlow.value) }
+    val idleNow by rememberUpdatedState(idleLowRate)
+    LaunchedEffect(rollFlow) {
+        var lastEmitMs = SystemClock.elapsedRealtime()
+        rollFlow.collect { r ->
+            val now = SystemClock.elapsedRealtime()
+            val elapsed = now - lastEmitMs
+            if (shouldEmitLevelSample(roll, r, elapsed, idleNow)) {
+                roll = r
+                lastEmitMs = now
+            }
+        }
+    }
+    LaunchedEffect(idleLowRate, rollFlow) {
+        if (!idleLowRate) {
+            val latest = rollFlow.value
+            if (roll != latest) roll = latest
+        }
+    }
+    RefLineOverlay(mask, aspect, roll, true, modifier)
 }
 
 private const val GRID_LINES = 6

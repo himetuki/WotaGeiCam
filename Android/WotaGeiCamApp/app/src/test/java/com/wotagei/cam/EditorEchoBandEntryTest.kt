@@ -2,8 +2,10 @@ package com.wotagei.cam
 
 import com.wotagei.cam.core.CamPill
 import com.wotagei.cam.source.KotlinSourceScan
+import com.wotagei.cam.ui.GridBox
 import com.wotagei.cam.ui.HudEntry
 import com.wotagei.cam.ui.HudZone
+import com.wotagei.cam.ui.defaultFinePageCellsOf
 import com.wotagei.cam.ui.editorBottomBandEntries
 import com.wotagei.cam.ui.editorVisibleEntries
 import org.junit.Assert.assertEquals
@@ -56,16 +58,26 @@ class EditorEchoBandEntryTest {
 
     @Test
     fun `编辑页默认状态下降噪与残影位于左轨圆钮不再挂在底栏旧胶囊`() {
-        val flat = KotlinSourceScan.flatten(
+        val editorFlat = KotlinSourceScan.flatten(
             KotlinSourceScan.codeOnly(KotlinSourceScan.mainSourceText("ui/HudLayoutEditor.kt"))
         )
+        val gridFlat = KotlinSourceScan.flatten(
+            KotlinSourceScan.codeOnly(KotlinSourceScan.mainSourceText("ui/HudPageGrid.kt"))
+        )
         assertTrue(
-            "编辑页默认布局左轨必须包含降噪与残影（与录制页真实形态一致）",
-            flat.contains("CamPill.DENOISE, CamPill.STAB, CamPill.ECHO")
+            "编辑页必须复用统一细网格默认布局 defaultFinePageCellsOf",
+            editorFlat.contains("defaultFinePageCellsOf(")
+        )
+        assertTrue(
+            "细网格默认左轨必须包含降噪与残影（与录制页真实形态一致）",
+            gridFlat.contains("CamPill.DENOISE, CamPill.STAB, CamPill.ECHO")
         )
         assertFalse(
             "编辑页不再在底 Dock 左侧以旧胶囊形态渲染降噪/残影",
-            flat.contains("HudBottomBandEntry(")
+            editorFlat.contains("HudBottomBandEntry(")
         )
+        val cells = defaultFinePageCellsOf(HudEntry.ALL.toSet(), GridBox(cols = 60, rows = 40))
+        assertEquals("降噪默认必须落在左轨第一列", 0, cells[denoise]?.col)
+        assertEquals("残影默认必须落在左轨第一列", 0, cells[echo]?.col)
     }
 }

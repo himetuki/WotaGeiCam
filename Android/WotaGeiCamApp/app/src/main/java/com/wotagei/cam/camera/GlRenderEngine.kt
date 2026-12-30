@@ -89,6 +89,15 @@ interface DisplaySurfaceReceiver {
     fun onDisplaySurfaceDestroyed(surface: Surface) {
         onDisplaySurfaceChanged(null, 0, 0)
     }
+
+    /**
+     * 同步版面销毁：供 SurfaceView.surfaceDestroyed 使用。
+     * Android 协议要求 surfaceDestroyed 返回前 EGL 必须解绑该 Surface，
+     * 否则部分高通/联发科驱动会在 swap 时触发 EGL_BAD_SURFACE 或 native crash。
+     */
+    fun onDisplaySurfaceDestroyedSync(surface: Surface, timeoutMs: Long = 300L) {
+        onDisplaySurfaceDestroyed(surface)
+    }
 }
 
 /**
@@ -721,6 +730,7 @@ private const val SCENE_LUMA_PERIOD_MS = 250L
     // 复用同一枚 64×64 迷你 FBO/glReadPixels：250ms 拍（与直方图同拍）或 500ms 拍（仅亮度）；
     // 只算平均亮度并做 EMA 平滑，不保留像素、不新增相机流。DIRECT（无 GL）不提供，UI 回退暗场默认。
     @Volatile private var wantSceneLuma = false
+    @Volatile private var sceneLumaPeriodMs: Long = SCENE_LUMA_PERIOD_MS
 
     /** 0..1 场景平均亮度（EMA 平滑）；null = 未采样/已停 */
     @Volatile var sceneLuma: Float? = null
@@ -740,6 +750,12 @@ private const val SCENE_LUMA_PERIOD_MS = 250L
         }
     }
 
+    /** 调整低频场景亮度采样周期（活跃 250ms / 空闲低刷 1000ms；写在调用线程，读在 GL 线程） */
+    fun setSceneLumaPeriodMs(periodMs: Long) {
+        if (released.get()) return
+        sceneLumaPeriodMs = periodMs.coerceIn(SCENE_LUMA_PERIOD_MS, 2_000L)
+    }
+
     /**
      * drawFrame 尾部调用（GL 线程）：250ms 一拍把当前帧画进迷你 FBO 并读回分箱。
      * 用 [drawPass]（**上屏槽**的 program = 曲线/降噪/监看叠加后的输出）而不是另编 identity——
@@ -751,7 +767,7 @@ private const val SCENE_LUMA_PERIOD_MS = 250L
         if (displaySlot.program == null) return
         if (!wantHistogram && !wantSceneLuma) return
         val now = android.os.SystemClock.elapsedRealtime()
-        val period = if (wantHistogram) HISTOGRAM_PERIOD_MS else SCENE_LUMA_PERIOD_MS
+        val period = if (wantHistogram) HISTOGRAM_PERIOD_MS else sceneLumaPeriodMs
         if (now - histLastSampleMs < period) return
         histLastSampleMs = now
         if (histFbo == 0) {
@@ -937,6 +953,10 @@ private const val SCENE_LUMA_PERIOD_MS = 250L
     @Volatile
     var onWindowSurfaceDropped: (() -> Unit)? = null
 
+    /** 窗口 EGL 建面失败回调（GL 线程触发）：设备/驱动不兼容 Surface 窗口面时供上层自动降级回 TextureView。 */
+    @Volatile
+    var onWindowSurfaceCreateFailed: ((eglError: Int) -> Unit)? = null
+
     /**
      * 显示面挂摘/重挂瞬间回调（UI 线程，2026-10-29 手动白平衡绿帧）。
      *
@@ -1074,6 +1094,33 @@ private const val SCENE_LUMA_PERIOD_MS = 250L
             return
         }
         onDisplaySurfaceChanged(null, 0, 0)
+    }
+
+    override fun onDisplaySurfaceDestroyedSync(surface: Surface, timeoutMs: Long) {
+        if (released.get()) return
+        val current = acceptedDisplaySurface
+        if (current != null && current !== surface) {
+            Log.i(TAG_GL, "忽略过期显示面同步摘除（当前面已被新页面接管）")
+            return
+        }
+        acceptedDisplaySurface = null
+        onDisplaySurfaceTransient?.invoke()
+        val h = handler ?: return
+        if (Thread.currentThread() === h.looper.thread) {
+            replaceWindowSurface(null, 0, 0)
+            return
+        }
+        val latch = CountDownLatch(1)
+        val posted = h.post {
+            try {
+                if (!released.get()) replaceWindowSurface(null, 0, 0)
+            } finally {
+                latch.countDown()
+            }
+        }
+        if (posted) {
+            runCatching { latch.await(timeoutMs.coerceAtLeast(1L), TimeUnit.MILLISECONDS) }
+        }
     }
 
     // endregion
@@ -1972,7 +2019,9 @@ private const val SCENE_LUMA_PERIOD_MS = 250L
         }
         val es = EGL14.eglCreateWindowSurface(eglDisplay, config, surface, intArrayOf(EGL14.EGL_NONE), 0)
         if (es == EGL14.EGL_NO_SURFACE) {
-            Log.w(TAG_GL, "窗口 EGLSurface 创建失败 err=0x${eglErrorHex()}")
+            val err = EGL14.eglGetError()
+            Log.w(TAG_GL, "窗口 EGLSurface 创建失败 err=0x${Integer.toHexString(err)}")
+            onWindowSurfaceCreateFailed?.invoke(err)
             return
         }
         windowEglSurface = es
@@ -3751,6 +3800,7 @@ private const val SCENE_LUMA_PERIOD_MS = 250L
 
         onFrameDrawn = null
         onCameraSurfaceReady = null
+        onWindowSurfaceCreateFailed = null
         Log.i(TAG_GL, "GL 线程资源已释放")
     }
 

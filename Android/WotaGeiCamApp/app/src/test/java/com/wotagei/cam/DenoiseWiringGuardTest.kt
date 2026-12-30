@@ -141,16 +141,24 @@ class DenoiseWiringGuardTest {
     private fun bandRenderIssues(sources: List<Pair<String, String>>): List<String> {
         val bad = ArrayList<String>()
         for ((label, src) in sources) {
-            if (label.endsWith("HudLayoutEditor.kt")) {
-                if (KotlinSourceScan.occurrences(src, "CamPill.DENOISE").isEmpty()) {
-                    bad.add("$label 的默认左轨没挂 CamPill.DENOISE——降噪圆钮在编辑页渲染不出来")
+            when {
+                label.endsWith("HudLayoutEditor.kt") -> {
+                    if (KotlinSourceScan.occurrences(src, "defaultFinePageCellsOf").isEmpty()) {
+                        bad.add("$label 没走统一细网格默认布局 defaultFinePageCellsOf——降噪圆钮在编辑页渲染不出来")
+                    }
                 }
-            } else {
-                if (KotlinSourceScan.occurrences(src, "bandExtra =").isEmpty()) {
-                    bad.add("$label 的 HudZoneBox(BOTTOM) 没挂 bandExtra——降噪那颗在底栏就渲染不出来")
+                label.endsWith("HudPageGrid.kt") -> {
+                    if (KotlinSourceScan.occurrences(src, "CamPill.DENOISE").isEmpty()) {
+                        bad.add("$label 的默认左轨没挂 CamPill.DENOISE——降噪圆钮在编辑页渲染不出来")
+                    }
                 }
-                if (KotlinSourceScan.occurrences(src, "HudBottomBandEntry(").isEmpty()) {
-                    bad.add("$label 没走共用渲染入口 HudBottomBandEntry（档位/ghost/锚点会各写一份）")
+                else -> {
+                    if (KotlinSourceScan.occurrences(src, "bandExtra =").isEmpty()) {
+                        bad.add("$label 的 HudZoneBox(BOTTOM) 没挂 bandExtra——降噪那颗在底栏就渲染不出来")
+                    }
+                    if (KotlinSourceScan.occurrences(src, "HudBottomBandEntry(").isEmpty()) {
+                        bad.add("$label 没走共用渲染入口 HudBottomBandEntry（档位/ghost/锚点会各写一份）")
+                    }
                 }
             }
         }
@@ -159,7 +167,8 @@ class DenoiseWiringGuardTest {
 
     private fun hudSources() = listOf(
         "ui/CameraScreen.kt" to codeOnly(KotlinSourceScan.mainSourceText("ui/CameraScreen.kt")),
-        "ui/HudLayoutEditor.kt" to codeOnly(KotlinSourceScan.mainSourceText("ui/HudLayoutEditor.kt"))
+        "ui/HudLayoutEditor.kt" to codeOnly(KotlinSourceScan.mainSourceText("ui/HudLayoutEditor.kt")),
+        "ui/HudPageGrid.kt" to codeOnly(KotlinSourceScan.mainSourceText("ui/HudPageGrid.kt"))
     )
 
     @Test
@@ -176,6 +185,14 @@ class DenoiseWiringGuardTest {
             label to src.replace("bandExtra =", "bandExtraX =").replace("CamPill.DENOISE", "CamPill.DENOISE_X")
         }
         assertTrue("摘掉渲染槽的突变必须被守卫抓到", bandRenderIssues(mutated).isNotEmpty())
+        val noEditorGrid = clean.map { (label, src) ->
+            label to if (label.endsWith("HudLayoutEditor.kt")) src.replace("defaultFinePageCellsOf(", "otherCellsOf(") else src
+        }
+        assertTrue("编辑页不走细网格默认布局必须报红", bandRenderIssues(noEditorGrid).isNotEmpty())
+        val noFineDenoise = clean.map { (label, src) ->
+            label to if (label.endsWith("HudPageGrid.kt")) src.replace("CamPill.DENOISE", "CamPill.DENOISE_X") else src
+        }
+        assertTrue("默认细网格漏挂降噪必须报红", bandRenderIssues(noFineDenoise).isNotEmpty())
     }
 
     /**
