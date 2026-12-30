@@ -888,6 +888,39 @@ static napi_value GetHistogramSnapshot(napi_env env, napi_callback_info info)
     return typed;
 }
 
+static napi_value SetLumaGridEnabled(napi_env env, napi_callback_info info)
+{
+    size_t argc = 1;
+    napi_value argv[1] = {nullptr};
+    napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+    bool on = false;
+    if (argc >= 1) {
+        napi_get_value_bool(env, argv[0], &on);
+    }
+    WotaGlSetLumaGridEnabled(on);
+    return nullptr;
+}
+
+/** 亮度网格快照 → Float32Array(256)（16×16 行主序，左上原点 0..1）；无样本返回 null */
+static napi_value GetLumaGridSnapshot(napi_env env, napi_callback_info info)
+{
+    float grid[256];
+    if (!WotaGlGetLumaGridSnapshot(grid, 256)) {
+        napi_value nullValue = nullptr;
+        napi_get_null(env, &nullValue);
+        return nullValue;
+    }
+    napi_value out = nullptr;
+    void* data = nullptr;
+    napi_create_arraybuffer(env, sizeof(grid), &data, &out);
+    if (data != nullptr) {
+        memcpy(data, grid, sizeof(grid));
+    }
+    napi_value typed = nullptr;
+    napi_create_typedarray(env, napi_float32_array, 256, out, 0, &typed);
+    return typed;
+}
+
 /** 上屏健康串：ready(0/1),createErr,swapDrops,swappedFrames,consumedFrames */
 static napi_value GetDisplayHealth(napi_env env, napi_callback_info info)
 {
@@ -935,6 +968,8 @@ static napi_value Init(napi_env env, napi_value exports)
         {"setPeakingParams", nullptr, SetPeakingParams, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setHistogramEnabled", nullptr, SetHistogramEnabled, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"getHistogramSnapshot", nullptr, GetHistogramSnapshot, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"setLumaGridEnabled", nullptr, SetLumaGridEnabled, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"getLumaGridSnapshot", nullptr, GetLumaGridSnapshot, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"uploadCurveLut", nullptr, UploadCurveLut, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setFrostEnabled", nullptr, SetFrostEnabled, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setGlowParams", nullptr, SetGlowParams, nullptr, nullptr, nullptr, napi_default, nullptr},

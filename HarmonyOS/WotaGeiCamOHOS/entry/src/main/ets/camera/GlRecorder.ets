@@ -199,10 +199,12 @@ export class GlRecorder {
   private sessionError: string = '';
   /** 本次起录是否真的建 AAC 音轨（设置开录音且已授权）；轮转各段沿用同一决定。 */
   private audioEnabled: boolean = false;
+  /** 选择技文件名前缀（录制启动时传入；轮转各段沿用；停录清空） */
+  private namePrefix: string = '';
 
   start(ctx: common.Context, lib: GlRecordLib, width: number, height: number, fps: number,
     bitrate: number, arcMode: number, arcDstFps: number, deadband: number,
-    microphoneGranted: boolean = false): string {
+    microphoneGranted: boolean = false, namePrefix: string = ''): string {
     if (this.fd >= 0) {
       return 'busy';
     }
@@ -222,6 +224,7 @@ export class GlRecorder {
     // 音轨决定必须在 openSegment 之前落值：native 起录时就按它决定建不建 AAC 轨。
     // 关闭录音 / 拒 MIC 时若仍建轨，muxer 里会留下零样本音轨，Stop 失败并连坐整片（2026-11-28）。
     this.audioEnabled = microphoneGranted && AudioSourceStore.readEnabled(ctx);
+    this.namePrefix = namePrefix;
     this.sessionStartedAtMs = Date.now();
     Diag.clearFrameAccount();
     FrameLedger.beginRecordingEpoch();
@@ -250,7 +253,7 @@ export class GlRecorder {
       this.sessionError = low;
       return low;
     }
-    const name: string = VideoStore.displayName();
+    const name: string = VideoStore.displayName(Date.now(), this.namePrefix);
     const path: string = VideoStore.pathFor(ctx, name);
     let file: fileIo.File;
     try {
@@ -564,6 +567,7 @@ export class GlRecorder {
     this.lastStatus = '';
     this.lastNativeError = '';
     this.sessionError = '';
+    this.namePrefix = '';
   }
 
   isRecording(): boolean {

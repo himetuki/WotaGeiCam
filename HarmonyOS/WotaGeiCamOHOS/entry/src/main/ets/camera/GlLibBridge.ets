@@ -90,6 +90,17 @@ export function getHistogramSnapshot(): Int32Array | undefined {
   return v ?? undefined;
 }
 
+/** 亮度网格采样开关（逐控件局部明暗自适应）：预览活跃时开；关 = 停采清快照 */
+export function setLumaGridEnabled(on: boolean): void {
+  glLib.setLumaGridEnabled(on);
+}
+
+/** 亮度网格快照（16×16 行主序 Float32Array(256)，左上原点 0..1）；无样本返回 undefined（未采/已清） */
+export function getLumaGridSnapshot(): Float32Array | undefined {
+  const v: Float32Array | null = glLib.getLumaGridSnapshot();
+  return v ?? undefined;
+}
+
 export function uploadCurveLut(data: ArrayBuffer): boolean {
   return glLib.uploadCurveLut(data);
 }

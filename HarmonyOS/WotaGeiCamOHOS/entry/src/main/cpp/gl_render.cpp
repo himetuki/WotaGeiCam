@@ -410,6 +410,16 @@ int64_t g_histLastSampleMs = 0;
 std::mutex g_histMutex;
 std::vector<int32_t> g_histSnapshot;
 
+// ---- 亮度网格采样（逐控件局部明暗自适应，对应上游 LumaGridMath）----
+// 复用同一 64×64 直方图 FBO/读回像素：Rec.709 亮度均值 + EMA(0.55) 平滑，napi 出 256 float。
+constexpr int kLumaGridCols = 16;
+constexpr int kLumaGridRows = 16;
+constexpr int kLumaGridValues = kLumaGridCols * kLumaGridRows;
+constexpr float kLumaGridEmaAlpha = 0.55f;
+std::atomic<bool> g_lumaGridRequested{false};
+std::mutex g_lumaGridMutex;
+std::vector<float> g_lumaGridSnapshot;
+
 // 请求态（napi setter 只写状态；实际建槽/上传在渲染线程内完成）
 int g_effectRequested = kEffectNone;
 int g_effectBlacklisted = -1;
@@ -1435,6 +1445,42 @@ void BinHistogramRgba(const uint8_t* rgba, int width, int height, std::vector<in
     }
 }
 
+/**
+ * RGBA(8888) 像素 → 16×16 亮度网格（Rec.709 均值，Y 翻转使行主序为屏幕坐标左上原点）。
+ * 与上次快照做 EMA(kLumaGridEmaAlpha) 平滑，避免 UI 明暗阈值抖动。
+ */
+void BinLumaGridRgba(const uint8_t* rgba, int width, int height)
+{
+    float accum[kLumaGridValues];
+    std::memset(accum, 0, sizeof(accum));
+    int counts[kLumaGridValues];
+    std::memset(counts, 0, sizeof(counts));
+    for (int glY = 0; glY < height; glY++) {
+        const int screenY = height - 1 - glY;
+        const int row = std::min(kLumaGridRows - 1, (screenY * kLumaGridRows) / height);
+        for (int x = 0; x < width; x++) {
+            const int col = std::min(kLumaGridCols - 1, (x * kLumaGridCols) / width);
+            const int o = (glY * width + x) * 4;
+            const float y = (0.2126f * rgba[o] + 0.7152f * rgba[o + 1] + 0.0722f * rgba[o + 2]) / 255.0f;
+            const int idx = row * kLumaGridCols + col;
+            accum[idx] += y;
+            counts[idx]++;
+        }
+    }
+    std::vector<float> next(kLumaGridValues, 0.0f);
+    for (int i = 0; i < kLumaGridValues; i++) {
+        next[i] = counts[i] > 0 ? std::min(1.0f, std::max(0.0f, accum[i] / static_cast<float>(counts[i]))) : 0.0f;
+    }
+    std::lock_guard<std::mutex> lock(g_lumaGridMutex);
+    if (static_cast<int>(g_lumaGridSnapshot.size()) == kLumaGridValues) {
+        for (int i = 0; i < kLumaGridValues; i++) {
+            const float prev = g_lumaGridSnapshot[i];
+            next[i] = std::min(1.0f, std::max(0.0f, prev * (1.0f - kLumaGridEmaAlpha) + next[i] * kLumaGridEmaAlpha));
+        }
+    }
+    g_lumaGridSnapshot.swap(next);
+}
+
 /** 直方图迷你 RT（懒建）：64×64 RGBA + NEAREST + CLAMP，完整性出口对齐 frost RT 口径 */
 bool EnsureHistogramRt()
 {
@@ -1473,7 +1519,9 @@ bool EnsureHistogramRt()
  */
 void MaybeSampleHistogram(const ProgramLocs& locs)
 {
-    if (!g_histRequested || locs.program == 0) {
+    const bool wantHist = g_histRequested;
+    const bool wantLuma = g_lumaGridRequested.load();
+    if ((!wantHist && !wantLuma) || locs.program == 0) {
         return;
     }
     const int64_t now = NowSteadyNs() / 1000000;
@@ -1491,11 +1539,16 @@ void MaybeSampleHistogram(const ProgramLocs& locs)
     glReadPixels(0, 0, kHistSize, kHistSize, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, static_cast<GLsizei>(g_width), static_cast<GLsizei>(g_height));
-    std::vector<int32_t> bins;
-    BinHistogramRgba(pixels, kHistSize, kHistSize, bins);
-    {
-        std::lock_guard<std::mutex> lock(g_histMutex);
-        g_histSnapshot.swap(bins);
+    if (wantHist) {
+        std::vector<int32_t> bins;
+        BinHistogramRgba(pixels, kHistSize, kHistSize, bins);
+        {
+            std::lock_guard<std::mutex> lock(g_histMutex);
+            g_histSnapshot.swap(bins);
+        }
+    }
+    if (wantLuma) {
+        BinLumaGridRgba(pixels, kHistSize, kHistSize);
     }
 }
 
@@ -4104,6 +4157,11 @@ void WotaGlRender(uint64_t timestamp)
 
 void WotaGlDestroy()
 {
+    g_lumaGridRequested.store(false);
+    {
+        std::lock_guard<std::mutex> lock(g_lumaGridMutex);
+        g_lumaGridSnapshot.clear();
+    }
     // 录制资源仍活跃（含 writeFailed_ 但尚未 Stop 的态）：surface 不可续，先中止
     if (CodecRecorder::Instance().IsActive()) {
         OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
@@ -4559,6 +4617,36 @@ bool WotaGlGetHistogramSnapshot(int32_t* out, int capacity)
     }
     for (int i = 0; i < kHistValues; i++) {
         out[i] = g_histSnapshot[i];
+    }
+    return true;
+}
+
+/**
+ * 亮度网格采样开关（逐控件局部明暗自适应）：预览活跃时开；关 = 停采 + 清快照。
+ */
+void WotaGlSetLumaGridEnabled(bool on)
+{
+    g_lumaGridRequested.store(on);
+    if (on) {
+        g_displayDirty = true;
+    }
+    if (!on) {
+        std::lock_guard<std::mutex> lock(g_lumaGridMutex);
+        g_lumaGridSnapshot.clear();
+    }
+}
+
+bool WotaGlGetLumaGridSnapshot(float* out, int capacity)
+{
+    if (out == nullptr || capacity < kLumaGridValues) {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(g_lumaGridMutex);
+    if (static_cast<int>(g_lumaGridSnapshot.size()) < kLumaGridValues) {
+        return false;
+    }
+    for (int i = 0; i < kLumaGridValues; i++) {
+        out[i] = g_lumaGridSnapshot[i];
     }
     return true;
 }

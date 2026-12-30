@@ -13,6 +13,7 @@
  */
 import { HudColor } from './HudTokens';
 import { HudChipModel } from './HudChipModel';
+import { WotaStarRingButton } from './HudP1Widgets';
 
 /** 安卓设计令牌的静态子集（`ui/design/Tokens.kt` + `Widgets.kt` WotaChip + `HudLayer.kt` 常量） */
 export class Hzt {
@@ -217,6 +218,44 @@ export struct HudIcon {
       }
       return;
     }
+    if (this.kind === 'skill') {
+      // 选择技：圆角框 + 两横线 + 右上点
+      const bw: number = 18 * s;
+      const bh: number = 16 * s;
+      const r: number = 3 * s;
+      ctx.lineWidth = Math.max(1, 1.5 * s);
+      this.roundRectPath(ctx, cx - bw / 2, cy - bh / 2 + 1 * s, bw - 3 * s, bh, r);
+      ctx.stroke();
+      ctx.lineWidth = Math.max(1, 1.3 * s);
+      ctx.beginPath();
+      ctx.moveTo(cx - bw / 2 + 3 * s, cy - 2 * s);
+      ctx.lineTo(cx + bw / 2 - 5 * s, cy - 2 * s);
+      ctx.moveTo(cx - bw / 2 + 3 * s, cy + 2 * s);
+      ctx.lineTo(cx + bw / 2 - 3 * s, cy + 2 * s);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx + bw / 2 - 1.5 * s, cy - bh / 2 - 1 * s, 1.8 * s, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+    if (this.kind === 'stance') {
+      // AI 站位：圆头 + 肩弧 + 两侧短线
+      const headR: number = 3 * s;
+      ctx.lineWidth = Math.max(1, 1.5 * s);
+      ctx.beginPath();
+      ctx.arc(cx, cy - 4.5 * s, headR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy + 5.5 * s, 6.2 * s, Math.PI * 1.08, Math.PI * 1.92);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - 8.5 * s, cy + 3.5 * s);
+      ctx.lineTo(cx - 8.5 * s, cy + 7.5 * s);
+      ctx.moveTo(cx + 8.5 * s, cy + 3.5 * s);
+      ctx.lineTo(cx + 8.5 * s, cy + 7.5 * s);
+      ctx.stroke();
+      return;
+    }
     if (this.kind === 'split' || this.kind === 'gallery') {
       // 20×15 圆角框 + 左上圆点 + 斜线（原横屏「分屏 / 图库」图标同图）
       const bw: number = 20 * s;
@@ -268,6 +307,7 @@ export struct HudChip {
   @Prop chipEnabled: boolean = true;
   /** Dock 档 8dp / Standard 档 12dp */
   @Prop padH: number = Hzt.CHIP_PAD_H_DOCK;
+  @Prop brightScene: boolean = false;
   onTap: () => void = (): void => {};
 
   build() {
@@ -276,7 +316,8 @@ export struct HudChip {
         .fontSize(Hzt.TYPE_CHIP)
         .lineHeight(Hzt.TYPE_CHIP_LINE)
         .fontWeight(FontWeight.Medium)
-        .fontColor(this.selected ? Hzt.CHIP_TEXT_SELECTED : Hzt.CHIP_TEXT)
+        .fontColor(this.selected ? Hzt.CHIP_TEXT_SELECTED
+          : (this.brightScene ? '#FF141414' : Hzt.CHIP_TEXT))
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .constraintSize({ minWidth: Hzt.CHIP_MIN_TEXT_W })
@@ -285,7 +326,8 @@ export struct HudChip {
           .fontSize(Hzt.TYPE_LABEL)
           .lineHeight(Hzt.TYPE_LABEL_LINE)
           .fontWeight(FontWeight.Medium)
-          .fontColor(Hzt.CHIP_TEXT_LO)
+          .fontColor(this.selected ? '#CCFFFFFF'
+            : (this.brightScene ? '#A6141414' : Hzt.CHIP_TEXT_LO))
           .maxLines(1)
       }
     }
@@ -293,7 +335,10 @@ export struct HudChip {
     .padding({ left: this.padH, right: this.padH, top: Hzt.CHIP_PAD_V, bottom: Hzt.CHIP_PAD_V })
     .constraintSize({ minHeight: Hzt.CHIP_MIN_H })
     .borderRadius(Hzt.CHIP_RADIUS)
-    .backgroundColor(this.selected ? Hzt.CHIP_BG_SELECTED : Hzt.CHIP_BG)
+    .backgroundColor(this.selected ? Hzt.CHIP_BG_SELECTED
+      : (this.brightScene ? '#CCFFFFFF' : Hzt.CHIP_BG))
+    .border({ width: this.brightScene && !this.selected ? 1 : 0,
+      color: this.brightScene ? '#33000000' : '#00000000' })
     .opacity(this.chipEnabled ? 1 : Hzt.DISABLED_ALPHA)
     .onClick((): void => {
       this.onTap();
@@ -309,16 +354,22 @@ export struct HudIconButton {
   @Prop chipEnabled: boolean = true;
   @Prop buttonSize: number = Hzt.ICON_BTN;
   @Prop glyph: number = Hzt.ICON_GLYPH;
+  @Prop brightScene: boolean = false;
   onTap: () => void = (): void => {};
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      HudIcon({ kind: this.kind, color: '#FFFFFFFF', glyphSize: this.glyph })
+      HudIcon({ kind: this.kind,
+        color: this.selected ? '#FFFFFFFF' : (this.brightScene ? '#FF141414' : '#FFFFFFFF'),
+        glyphSize: this.glyph })
     }
     .width(this.buttonSize)
     .height(this.buttonSize)
     .borderRadius(this.buttonSize / 2)
-    .backgroundColor(this.selected ? Hzt.CHIP_BG_SELECTED : Hzt.CHIP_BG)
+    .backgroundColor(this.selected ? Hzt.CHIP_BG_SELECTED
+      : (this.brightScene ? '#CCFFFFFF' : Hzt.CHIP_BG))
+    .border({ width: this.brightScene && !this.selected ? 1 : 0,
+      color: this.brightScene ? '#33000000' : '#00000000' })
     .opacity(this.chipEnabled ? 1 : Hzt.DISABLED_ALPHA)
     .onClick((): void => {
       this.onTap();
@@ -332,30 +383,44 @@ export struct HudShutter {
   @Prop recording: boolean = false;
   @Prop stopPending: boolean = false;
   @Prop shutterEnabled: boolean = true;
+  @Prop starRing: boolean = true;
+  @Prop visible: boolean = true;
   onTap: () => void = (): void => {};
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width(Hzt.RECORD_RING)
-        .height(Hzt.RECORD_RING)
-        .borderRadius(Hzt.RECORD_RING / 2)
-        .border({
-          width: this.recording ? Hzt.RECORD_RING_STROKE_REC : Hzt.RECORD_STROKE,
-          color: this.recording ? '#80E5484D' : '#FFFFFFFF'
+      if (this.starRing && !this.stopPending) {
+        WotaStarRingButton({
+          recording: this.recording,
+          visible: this.visible,
+          onTap: (): void => {
+            if (this.shutterEnabled) {
+              this.onTap();
+            }
+          }
         })
-      Column()
-        .width(this.recording ? Hzt.RECORD_STOP : Hzt.RECORD_DOT)
-        .height(this.recording ? Hzt.RECORD_STOP : Hzt.RECORD_DOT)
-        .borderRadius(this.recording ? Hzt.RECORD_STOP_RADIUS : Hzt.RECORD_DOT / 2)
-        .backgroundColor(this.stopPending ? '#66FFFFFF' : Hzt.REC)
+      } else {
+        Column()
+          .width(Hzt.RECORD_RING)
+          .height(Hzt.RECORD_RING)
+          .borderRadius(Hzt.RECORD_RING / 2)
+          .border({
+            width: this.recording ? Hzt.RECORD_RING_STROKE_REC : Hzt.RECORD_STROKE,
+            color: this.recording ? '#80E5484D' : '#FFFFFFFF'
+          })
+        Column()
+          .width(this.recording ? Hzt.RECORD_STOP : Hzt.RECORD_DOT)
+          .height(this.recording ? Hzt.RECORD_STOP : Hzt.RECORD_DOT)
+          .borderRadius(this.recording ? Hzt.RECORD_STOP_RADIUS : Hzt.RECORD_DOT / 2)
+          .backgroundColor(this.stopPending ? '#66FFFFFF' : Hzt.REC)
+      }
     }
     .width(Hzt.RECORD_HIT)
     .height(Hzt.RECORD_HIT)
     .opacity(this.stopPending ? 0.6 : 1)
     .accessibilityText(this.recording ? '停止录制' : '开始录制')
     .onClick((): void => {
-      if (this.shutterEnabled) {
+      if ((!this.starRing || this.stopPending) && this.shutterEnabled) {
         this.onTap();
       }
     })
@@ -379,6 +444,7 @@ export struct HudDockZone {
   @Prop boardId: string = '';
   /** 格步进（vp）：胶囊高 + 一道格距，与安卓 `hudGridRowPitchPx` 同一档（100% 档 34vp） */
   @Prop pitchVp: number = 34;
+  @Prop brightScene: boolean = false;
   onTap: (id: string) => void = (_id: string): void => {};
   onSize: (w: number, h: number) => void = (_w: number, _h: number): void => {};
   @BuilderParam special: (kind: string, id: string) => void = hudDockSpecialEmpty;
@@ -394,6 +460,7 @@ export struct HudDockZone {
           kind: m.icon,
           selected: m.selected,
           chipEnabled: m.enabled,
+          brightScene: this.brightScene,
           buttonSize: m.icon === 'refline' ? Hzt.REFLINE_BTN : Hzt.ICON_BTN,
           glyph: m.icon === 'refline' ? Hzt.REFLINE_GLYPH : Hzt.ICON_GLYPH,
           onTap: (): void => {
@@ -406,6 +473,7 @@ export struct HudDockZone {
           secondary: m.secondary,
           selected: m.selected,
           chipEnabled: m.enabled,
+          brightScene: this.brightScene,
           padH: m.standard ? Hzt.CHIP_PAD_H_STD : Hzt.CHIP_PAD_H_DOCK,
           onTap: (): void => {
             this.onTap(m.id);
@@ -458,8 +526,8 @@ export struct HudDockZone {
     .height(this.contentRows() * this.pitchVp - Hzt.DOCK_GAP + 2 * Hzt.BOARD_PAD)
     .padding(Hzt.BOARD_PAD)
     .borderRadius(Hzt.BOARD_RADIUS)
-    .border({ width: 1, color: Hzt.BOARD_BORDER })
-    .backgroundColor(Hzt.BOARD_BG)
+    .border({ width: 1, color: this.brightScene ? '#33000000' : Hzt.BOARD_BORDER })
+    .backgroundColor(this.brightScene ? '#CCFFFFFF' : Hzt.BOARD_BG)
     .id(this.boardId)
     .onAreaChange((_old: Area, area: Area): void => {
       this.onSize(area.width as number, area.height as number);
@@ -481,6 +549,7 @@ export struct HudTopZone {
   @Prop recording: boolean = false;
   @Prop stopPending: boolean = false;
   @Prop elapsedText: string = '00:00';
+  @Prop brightScene: boolean = false;
   onSizeTap: () => void = (): void => {};
   onStorageTap: () => void = (): void => {};
 
@@ -490,7 +559,7 @@ export struct HudTopZone {
       .fontSize(Hzt.TYPE_CHIP)
       .lineHeight(Hzt.TYPE_CHIP_LINE)
       .fontWeight(FontWeight.Medium)
-      .fontColor(warn ? Hzt.REC : Hzt.CHIP_TEXT)
+      .fontColor(warn ? Hzt.REC : (this.brightScene ? '#FF141414' : Hzt.CHIP_TEXT))
       .maxLines(1)
       .textOverflow({ overflow: TextOverflow.Ellipsis })
       .padding({ left: Hzt.TOP_SEG_PAD_H, right: Hzt.TOP_SEG_PAD_H,
@@ -530,7 +599,7 @@ export struct HudTopZone {
         top: Hzt.CHIP_PAD_V, bottom: Hzt.CHIP_PAD_V })
       .constraintSize({ minHeight: Hzt.CHIP_MIN_H })
       .borderRadius(Hzt.CHIP_RADIUS)
-      .backgroundColor(Hzt.CHIP_BG)
+      .backgroundColor(this.brightScene ? '#CCFFFFFF' : Hzt.CHIP_BG)
     } else {
       Row({ space: Hzt.TOP_ROW_GAP }) {
         if (this.sizeVisible) {
@@ -540,7 +609,7 @@ export struct HudTopZone {
           Column()
             .width(1)
             .height(Hzt.TOP_DIVIDER_H)
-            .backgroundColor(Hzt.BOARD_BORDER)
+            .backgroundColor(this.brightScene ? '#33000000' : Hzt.BOARD_BORDER)
         }
         if (this.storageVisible) {
           this.segment(this.storageText, this.storageWarn, this.onStorageTap)
@@ -549,7 +618,7 @@ export struct HudTopZone {
       .alignItems(VerticalAlign.Center)
       .padding({ left: Hzt.TOP_SHELL_PAD_H, right: Hzt.TOP_SHELL_PAD_H })
       .borderRadius(Hzt.CHIP_MIN_H / 2)
-      .backgroundColor(Hzt.CHIP_BG)
+      .backgroundColor(this.brightScene ? '#CCFFFFFF' : Hzt.CHIP_BG)
     }
   }
 }
@@ -562,6 +631,7 @@ export struct HudReadoutZone {
   @Prop boardId: string = '';
   /** 格步进（vp）：胶囊高 + 读数块那道 6dp 格距（100% 档 36vp） */
   @Prop pitchVp: number = 36;
+  @Prop brightScene: boolean = false;
   onTap: (id: string) => void = (_id: string): void => {};
   onSize: (w: number, h: number) => void = (_w: number, _h: number): void => {};
 
@@ -596,6 +666,7 @@ export struct HudReadoutZone {
             secondary: m.secondary,
             selected: m.selected,
             chipEnabled: m.enabled,
+            brightScene: this.brightScene,
             padH: Hzt.CHIP_PAD_H_STD,
             onTap: (): void => {
               this.onTap(m.id);
@@ -632,6 +703,9 @@ export struct HudBottomZone {
   @Prop stopPending: boolean = false;
   @Prop shutterEnabled: boolean = true;
   @Prop thumbEnabled: boolean = true;
+  @Prop brightScene: boolean = false;
+  @Prop starRing: boolean = true;
+  @Prop visible: boolean = true;
   onThumbTap: () => void = (): void => {};
   onShutterTap: () => void = (): void => {};
   onLensTap: () => void = (): void => {};
@@ -640,12 +714,14 @@ export struct HudBottomZone {
   build() {
     Row({ space: Hzt.DOCK_SLOT_GAP }) {
       Stack({ alignContent: Alignment.Center }) {
-        HudIcon({ kind: 'gallery', color: Hzt.CHIP_TEXT_LO, glyphSize: 20 })
+        HudIcon({ kind: 'gallery',
+          color: this.brightScene ? '#B3141414' : Hzt.CHIP_TEXT_LO, glyphSize: 20 })
       }
       .width(Hzt.THUMB)
       .height(Hzt.THUMB)
       .borderRadius(Hzt.THUMB_RADIUS)
-      .backgroundColor(Hzt.CHIP_BG)
+      .backgroundColor(this.brightScene ? '#CCFFFFFF' : Hzt.CHIP_BG)
+      .border({ width: this.brightScene ? 1 : 0, color: this.brightScene ? '#33000000' : '#00000000' })
       .opacity(this.thumbEnabled ? 1 : Hzt.DISABLED_ALPHA)
       .accessibilityText('媒体库')
       .onClick((): void => {
@@ -657,6 +733,8 @@ export struct HudBottomZone {
         recording: this.recording,
         stopPending: this.stopPending,
         shutterEnabled: this.shutterEnabled,
+        starRing: this.starRing,
+        visible: this.visible,
         onTap: (): void => {
           this.onShutterTap();
         }
@@ -666,6 +744,7 @@ export struct HudBottomZone {
           main: this.lensMain,
           padH: Hzt.CHIP_PAD_H_STD,
           chipEnabled: this.lensEnabled,
+          brightScene: this.brightScene,
           onTap: (): void => {
             this.onLensTap();
           }
@@ -685,8 +764,8 @@ export struct HudBottomZone {
     .padding({ left: Hzt.DOCK_PAD_H, right: Hzt.DOCK_PAD_H,
       top: Hzt.DOCK_PAD_V, bottom: Hzt.DOCK_PAD_V })
     .borderRadius(Hzt.DOCK_HEIGHT_FALLBACK / 2)
-    .border({ width: 1, color: Hzt.BOARD_BORDER })
-    .backgroundColor(Hzt.BOARD_BG)
+    .border({ width: 1, color: this.brightScene ? '#33000000' : Hzt.BOARD_BORDER })
+    .backgroundColor(this.brightScene ? '#CCFFFFFF' : Hzt.BOARD_BG)
     .id('hud_board_bottom')
   }
 }
@@ -695,6 +774,7 @@ export struct HudBottomZone {
 @Component
 export struct HudBottomBand {
   @Prop items: Array<HudChipModel> = [];
+  @Prop brightScene: boolean = false;
   onTap: (id: string) => void = (_id: string): void => {};
   onSize: (w: number, h: number) => void = (_w: number, _h: number): void => {};
 
@@ -707,6 +787,7 @@ export struct HudBottomBand {
             secondary: m.secondary,
             selected: m.selected,
             chipEnabled: m.enabled,
+            brightScene: this.brightScene,
             padH: Hzt.CHIP_PAD_H_STD,
             onTap: (): void => {
               this.onTap(m.id);
@@ -733,45 +814,92 @@ export struct HudBottomBand {
 export struct HudTopChrome {
   @Prop splitOn: boolean = false;
   @Prop markerSelected: boolean = false;
+  @Prop skillSelected: boolean = false;
+  @Prop skillCount: number = 0;
+  @Prop brightScene: boolean = false;
   @Prop chromeEnabled: boolean = true;
   /** 站位线圆钮的锚点 id（页面浮层按它量框；挪进本组件也要保留同一串） */
   markerId: string = 'marker_btn';
+  onSkill: () => void = (): void => {};
+  onStance: () => void = (): void => {};
   onMarker: () => void = (): void => {};
   onSplit: () => void = (): void => {};
   onSettings: () => void = (): void => {};
 
+  private iconColor(selected: boolean): string {
+    if (selected) {
+      return '#FFFFFFFF';
+    }
+    return this.brightScene ? '#FF141414' : '#FFFFFFFF';
+  }
+
+  private buttonBg(selected: boolean): string {
+    if (selected) {
+      return Hzt.CHIP_BG_SELECTED;
+    }
+    return this.brightScene ? '#CCFFFFFF' : Hzt.CHIP_BG;
+  }
+
   build() {
     Row({ space: Hzt.CHROME_GAP }) {
       Stack({ alignContent: Alignment.Center }) {
-        HudIcon({ kind: 'marker', color: '#FFFFFFFF', glyphSize: 20 })
+        HudIcon({ kind: 'skill', color: this.iconColor(this.skillSelected), glyphSize: 20 })
       }
       .width(Hzt.CHROME_ICON)
       .height(Hzt.CHROME_ICON)
       .borderRadius(Hzt.CHROME_ICON / 2)
-      .backgroundColor(this.markerSelected ? Hzt.CHIP_BG_SELECTED : Hzt.CHIP_BG)
+      .backgroundColor(this.buttonBg(this.skillSelected))
+      .border({ width: this.brightScene && !this.skillSelected ? 1 : 0, color: '#33000000' })
+      .accessibilityText('选择技')
+      .accessibilityDescription(this.skillCount > 0 ? `已选 ${this.skillCount} 项` : '未选择技')
+      .onClick((): void => {
+        this.onSkill();
+      })
+      Stack({ alignContent: Alignment.Center }) {
+        HudIcon({ kind: 'stance', color: this.iconColor(false), glyphSize: 20 })
+      }
+      .width(Hzt.CHROME_ICON)
+      .height(Hzt.CHROME_ICON)
+      .borderRadius(Hzt.CHROME_ICON / 2)
+      .backgroundColor(this.buttonBg(false))
+      .border({ width: this.brightScene ? 1 : 0, color: '#33000000' })
+      .accessibilityText('AI 站位')
+      .onClick((): void => {
+        this.onStance();
+      })
+      Stack({ alignContent: Alignment.Center }) {
+        HudIcon({ kind: 'marker', color: this.iconColor(this.markerSelected), glyphSize: 20 })
+      }
+      .width(Hzt.CHROME_ICON)
+      .height(Hzt.CHROME_ICON)
+      .borderRadius(Hzt.CHROME_ICON / 2)
+      .backgroundColor(this.buttonBg(this.markerSelected))
+      .border({ width: this.brightScene && !this.markerSelected ? 1 : 0, color: '#33000000' })
       .accessibilityText('站位指示线')
       .id(this.markerId)
       .onClick((): void => {
         this.onMarker();
       })
       Stack({ alignContent: Alignment.Center }) {
-        HudIcon({ kind: 'split', color: '#FFFFFFFF', glyphSize: 20 })
+        HudIcon({ kind: 'split', color: this.iconColor(this.splitOn), glyphSize: 20 })
       }
       .width(Hzt.CHROME_ICON)
       .height(Hzt.CHROME_ICON)
       .borderRadius(Hzt.CHROME_ICON / 2)
-      .backgroundColor(this.splitOn ? Hzt.CHIP_BG_SELECTED : Hzt.CHIP_BG)
+      .backgroundColor(this.buttonBg(this.splitOn))
+      .border({ width: this.brightScene && !this.splitOn ? 1 : 0, color: '#33000000' })
       .accessibilityText('分屏')
       .onClick((): void => {
         this.onSplit();
       })
       Stack({ alignContent: Alignment.Center }) {
-        HudIcon({ kind: 'gear', color: '#FFFFFFFF', glyphSize: 20 })
+        HudIcon({ kind: 'gear', color: this.iconColor(false), glyphSize: 20 })
       }
       .width(Hzt.CHROME_ICON)
       .height(Hzt.CHROME_ICON)
       .borderRadius(Hzt.CHROME_ICON / 2)
-      .backgroundColor(Hzt.CHIP_BG)
+      .backgroundColor(this.buttonBg(false))
+      .border({ width: this.brightScene ? 1 : 0, color: '#33000000' })
       .opacity(this.chromeEnabled ? 1 : Hzt.DISABLED_ALPHA)
       .accessibilityText('设置')
       .onClick((): void => {

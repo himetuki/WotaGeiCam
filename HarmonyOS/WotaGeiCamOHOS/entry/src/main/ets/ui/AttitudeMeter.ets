@@ -9,6 +9,7 @@
  * 再套一层长缓动只会让仪表永远在追。
  */
 import { HudColor, HudShape, HudSpace, HudType } from './HudTokens';
+import { WotaColor, WotaStroke } from './WotaTokens';
 import { LevelConst } from '../core/LevelMath';
 
 /** 横滚/俯仰画到地平仪上时的满量程（超出即钳边，不让天地线转出圆外） */
@@ -61,11 +62,16 @@ export struct AttitudeMeter {
       Math.min(PITCH_FULL_SCALE_DEG, Number.isFinite(this.pitch) ? this.pitch : 0));
 
     ctx.clearRect(0, 0, w, h);
-    // 环底：实心圆只铺到内半径，露出来那一圈就是边框（省一次 stroke 的版本差异）
+    // 环底：光学黑玻璃深底 + 高光细边
     ctx.beginPath();
-    ctx.fillStyle = HudColor.DIVIDER;
+    ctx.fillStyle = '#D914161D';
     ctx.arc(cx, cy, radius - 0.8, 0, Math.PI * 2);
     ctx.fill();
+    ctx.beginPath();
+    ctx.strokeStyle = '#40FFFFFF';
+    ctx.lineWidth = 1;
+    ctx.arc(cx, cy, radius - 0.8, 0, Math.PI * 2);
+    ctx.stroke();
 
     // 圆内裁剪：天地线转到圆外时不画出边框
     ctx.save();
@@ -76,13 +82,13 @@ export struct AttitudeMeter {
     ctx.rotate(-rollClamped * Math.PI / 180);
     const shift: number = pitchClamped * (inner / PITCH_FULL_SCALE_DEG);
     // 天（上）/ 地（下）半透明色块：整体旋转，读的是「机体相对水平面偏了多少」
-    ctx.fillStyle = 'rgba(255,77,106,0.16)';
+    ctx.fillStyle = 'rgba(31,113,255,0.18)';
     ctx.fillRect(-inner * 2, shift - inner * 2, inner * 4, inner * 2);
-    ctx.fillStyle = 'rgba(255,204,128,0.16)';
+    ctx.fillStyle = 'rgba(237,111,33,0.18)';
     ctx.fillRect(-inner * 2, shift, inner * 4, inner * 2);
     // 地平线
     ctx.beginPath();
-    ctx.strokeStyle = HudColor.TEXT_PRIMARY;
+    ctx.strokeStyle = WotaColor.TEXT_PRIMARY;
     ctx.lineWidth = 1.4;
     ctx.moveTo(-inner, shift);
     ctx.lineTo(inner, shift);
@@ -102,7 +108,7 @@ export struct AttitudeMeter {
     ctx.restore();
 
     // 固定机标：左右两翼 + 中心竖线，代表「我」，永远不随地平线转
-    ctx.strokeStyle = HudColor.ACCENT;
+    ctx.strokeStyle = WotaColor.BRAND;
     ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.moveTo(cx - inner * 0.44, cy);
@@ -137,12 +143,14 @@ export struct AttitudeMeter {
       }
       Text(this.isLevel ? '已回正' : '偏斜中')
         .fontSize(HudType.LABEL)
-        .fontColor(this.isLevel ? HudColor.ACCENT : HudColor.WARN)
+        .fontColor(this.isLevel ? WotaColor.CONFIRM : WotaColor.ALERT)
         .maxLines(1)
     }
     // 宽度包内容（两模式自然宽度都 > 46vp，不设 min 假守卫）
     .padding(this.bare ? { left: 4, right: 4 } : { left: 4, right: 4, top: 5, bottom: 5 })
     .backgroundColor(this.bare ? Color.Transparent : HudColor.PILL_BG)
+    .border({ width: this.bare ? 0 : WotaStroke.HAIRLINE,
+      color: this.bare ? '#00000000' : '#26FFFFFF' })
     .borderRadius(this.bare ? 0 : HudShape.CARD_RADIUS)
     .onClick((): void => {
       this.numeric = !this.numeric;

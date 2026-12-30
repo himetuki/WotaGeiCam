@@ -26,6 +26,10 @@ export const setPeakingParams: (strength: number, colorIndex: number) => void;
 export const setHistogramEnabled: (on: boolean) => void;
 /** 直方图快照（3×64 计数 R/G/B 的 Int32Array）；无样本 null。归一在 ArkTS core/HistogramMath */
 export const getHistogramSnapshot: () => Int32Array | null;
+/** 亮度网格采样开关（逐控件局部明暗自适应）：预览活跃时开；关 = 停采清快照 */
+export const setLumaGridEnabled: (on: boolean) => void;
+/** 亮度网格快照（16×16 行主序 Float32Array(256)，左上原点 0..1）；无样本 null */
+export const getLumaGridSnapshot: () => Float32Array | null;
 export const uploadCurveLut: (data: ArrayBuffer) => boolean;
 export const setFrostEnabled: (on: boolean) => void;
 /**

@@ -66,5 +66,6 @@ test('接线：覆盖层/圆钮/持久化三链在位', () => {
   assertTrue(page.indexOf('MarkerLineOverlay({') >= 0, '覆盖层挂预览');
   assertTrue(page.indexOf('MARKER_BTN_ID') >= 0, '圆钮 id 在册（锚点实测）');
   assertTrue(page.indexOf('this.params.markerCount.value') >= 0, '线数流接线');
-  assertTrue(page.indexOf('SliderChangeMode.End') >= 0, '间距松手落盘纪律');
+  assertTrue(page.indexOf('EmberSlider({') >= 0 && page.indexOf('if (isEnd)') >= 0 &&
+    page.indexOf('this.flushParamsNow()') >= 0, '间距松手落盘纪律');
 });

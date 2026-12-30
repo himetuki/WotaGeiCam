@@ -83,6 +83,12 @@ void WotaGlSetHistogramEnabled(bool on);
 /** 取直方图快照（4×64 计数 R/G/B/Y，出参容量 ≥256；无样本返回 false）。归一在 ArkTS core/HistogramMath */
 bool WotaGlGetHistogramSnapshot(int32_t* out, int capacity);
 
+/** 亮度网格采样开关（逐控件局部明暗自适应）：预览活跃时开；关 = 停采清快照 */
+void WotaGlSetLumaGridEnabled(bool on);
+
+/** 取亮度网格快照（16×16 行主序 float，左上原点 0..1；出参容量 ≥256；无样本返回 false） */
+bool WotaGlGetLumaGridSnapshot(float* out, int capacity);
+
 /** 毛玻璃底板链开关（GL-3：OES→2D 拷贝→横向高斯→纵向高斯，产物只供 HUD 底板取样） */
 void WotaGlSetFrostEnabled(bool on);
 

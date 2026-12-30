@@ -84,6 +84,16 @@ import { ParamsPersist, ParamsPersistSession, ParamsPrefs } from '../ui/ParamsPe
 import { ParamsStore } from '../ui/ParamsStore';
 import { FlushScheduler, ParamsFlushThrottle } from '../ui/ParamsFlushThrottle';
 import { LevelReading, LevelSensor } from '../camera/LevelSensor';
+import { LumaGrid, LumaGridMath } from '../core/LumaGridMath';
+import { NoticeTone } from '../core/NoticeModel';
+import { SkillRepository } from '../skill/SkillRepository';
+import { SkillStore } from '../skill/SkillStore';
+import { SkillStoreState } from '../skill/SkillModels';
+import { EmberSlider } from '../ui/EmberSlider';
+import { WotaGlass, WotaGlassSurface } from '../ui/WotaGlass';
+import { WotaFullState } from '../ui/WotaNotice';
+import { SkillPickerDialog } from '../ui/SkillPickerDialog';
+import { StanceLiteGuideDialog } from '../ui/HudP1Widgets';
 import { AttitudeMeter } from '../ui/AttitudeMeter';
 import { RefLineOverlay } from '../ui/RefLineOverlay';
 import { MarkerLineOverlay } from '../ui/MarkerLineOverlay';
@@ -161,6 +171,9 @@ interface GlLibApi extends GlRecordLib {
   /** 直方图（曲线框背景，f31d18c）：弹窗可见才开采；快照 3×64 计数，无样本 undefined */
   setHistogramEnabled: (on: boolean) => void;
   getHistogramSnapshot: () => Int32Array | undefined;
+  /** 局部亮度网格采样开关（逐控件明暗自适应）：预览活跃时开；关 = 停采清快照 */
+  setLumaGridEnabled: (on: boolean) => void;
+  getLumaGridSnapshot: () => Float32Array | undefined;
   /** 光晕（追赶轮 Glow 接线）：参数十连发 + 运行期状态串（'off' | 'on:broken:scale:inW:inH:fps:rtW:rtH:clamped'） */
   setGlowParams: (enabled: number, threshold: number, soft: number, width: number, gain: number,
     add: number, freq: number, blend: number, tint: number, colorOnly: number) => void;
@@ -515,6 +528,18 @@ struct CameraPage {
   @State markerCount: number = 0;
   @State markerSpread: number = 0.6;
   @State markerColorArgb: number = 0xFFE6C700;
+  // ---- 局部亮度网格明暗自适应（逐容器亮/暗背景判断）----
+  @State brightTop: boolean = false;
+  @State brightChrome: boolean = false;
+  @State brightLeft: boolean = false;
+  @State brightRight: boolean = false;
+  @State brightReadout: boolean = false;
+  @State brightBottom: boolean = false;
+  // ---- 选择技 / AI 站位 ----
+  @State skillPickerOpen: boolean = false;
+  @State stanceGuideOpen: boolean = false;
+  @State skillSelectedCount: number = 0;
+  @State skillPrefixPreview: string = '';
   // ---- 分屏（上游 SplitPanel/SplitComparePlayer 的 OHOS 面，用户第 3 项）----
   /** 分屏开关：完整录制页压到左半屏（只做变换、布局不重排），右侧模式面板/对比播放器 */
   @State splitOn: boolean = false;
@@ -596,6 +621,9 @@ struct CameraPage {
   private lastReadoutMs: number = 0;
   /** 光晕状态读取拍点节流（状态定时器 200ms 跑，native 口按 500ms 读） */
   private lastGlowStatusMs: number = 0;
+  /** 局部亮度网格采样节流（活跃 250ms / 空闲 1000ms）与开关镜像 */
+  private lastLumaSampleMs: number = 0;
+  private lumaGridEnabled: boolean = false;
   /** 无操作 UI 低刷新率（对齐 Android UiIdlePolicy）：3s 无交互切空闲低刷，有触摸/弹层恢复 */
   private uiIdleLowRate: boolean = false;
   private lastUserActivityMs: number = Date.now();
@@ -696,6 +724,7 @@ struct CameraPage {
     this.disposed = false;
     this.pageVisible = true;
     this.ctx = this.getUIContext().getHostContext() as common.Context | undefined;
+    this.syncSkillState();
     // 入档会话：此刻冻结影子；冷启 restore 完成后由 bootstrap 调 resync 重新冻结（恢复值不算用户动作）
     const prefs: ParamsPrefs | undefined = this.ctx === undefined ? undefined : ParamsStore.open(this.ctx);
     this.persistPrefs = prefs;
@@ -821,6 +850,8 @@ struct CameraPage {
     this.syncViewportFromWindow();
     this.applyLevelSetting();
     this.syncAudioProbe();
+    this.syncSkillState();
+    this.syncLumaGridEnabled();
     const ctx: common.Context | undefined = this.ctx;
     if (ctx === undefined) {
       return;
@@ -885,6 +916,7 @@ struct CameraPage {
 
   onPageHide(): void {
     this.pageVisible = false;
+    this.syncLumaGridEnabled();
     this.setUiIdleLowRate(false);
     // 面板不跨页留存（返回取景页重新按需打开）
     this.glowOpen = false;
@@ -953,6 +985,7 @@ struct CameraPage {
 
   aboutToDisappear(): void {
     this.disposed = true;
+    this.syncLumaGridEnabled();
     this.setUiIdleLowRate(false);
     this.hideFocusMark();
     this.cancelFocusRestore();
@@ -1095,7 +1128,8 @@ struct CameraPage {
   /** 是否存在打开中的弹层/浮层（有则维持活跃高刷） */
   private hasActiveOverlay(): boolean {
     return this.activePill !== '' || this.curvePopupVisible || this.glowOpen || this.echoOpen ||
-      this.toneSel || this.markerPanelOpen || this.markerColorOpen || this.splitPickOpen;
+      this.toneSel || this.markerPanelOpen || this.markerColorOpen || this.splitPickOpen ||
+      this.skillPickerOpen || this.stanceGuideOpen;
   }
 
   /** 记录用户交互并退出空闲低刷 */
@@ -1129,6 +1163,134 @@ struct CameraPage {
       lib.setExpectedFps(expectedXComponentFpsOf(this.uiIdleLowRate, this.settings.fps));
     } catch (e) {
       Diag.w(WOTA_RECORD_TAG, `setExpectedFps failed: ${e}`);
+    }
+  }
+
+  /** 复位全部容器的亮背景判定（停采/不可见时保守回落暗背景浅色态） */
+  private resetBrightScenes(): void {
+    this.brightTop = false;
+    this.brightChrome = false;
+    this.brightLeft = false;
+    this.brightRight = false;
+    this.brightReadout = false;
+    this.brightBottom = false;
+  }
+
+  /** 重新判断局部亮度网格是否应开启（仅页面可见且相机已起时开；其余一律关闭并清态） */
+  private syncLumaGridEnabled(): void {
+    const lib: GlLibApi | undefined = this.glLib;
+    const want: boolean = !this.disposed && this.pageVisible && this.cameraStarted && lib !== undefined;
+    if (lib !== undefined && want !== this.lumaGridEnabled) {
+      this.lumaGridEnabled = want;
+      try {
+        lib.setLumaGridEnabled(want);
+      } catch (e) {
+        Diag.w(WOTA_RECORD_TAG, `setLumaGridEnabled failed: ${e}`);
+      }
+    } else if (lib === undefined) {
+      this.lumaGridEnabled = false;
+    }
+    if (!want) {
+      this.lastLumaSampleMs = 0;
+      this.resetBrightScenes();
+    }
+  }
+
+  private sampleRectBright(prev: boolean, x: number, y: number, w: number, h: number,
+    grid: LumaGrid | null, pLeft: number, pTop: number, pRight: number, pBottom: number): boolean {
+    const luma: number = LumaGridMath.sampleRectLuma(x, y, x + w, y + h,
+      pLeft, pTop, pRight, pBottom, grid);
+    return LumaGridMath.hysteresisBright(prev, luma);
+  }
+
+  /** 200ms 状态定时器驱动：活跃 250ms / 空闲 1000ms 采样局部亮度网格，逐容器滞回切亮/暗背景 */
+  private pollLumaGrid(now: number): void {
+    if (!this.lumaGridEnabled || !this.cameraStarted || !this.pageVisible || this.disposed) {
+      return;
+    }
+    const interval: number = this.uiIdleLowRate ? 1000 : 250;
+    if (now - this.lastLumaSampleMs < interval) {
+      return;
+    }
+    const lib: GlLibApi | undefined = this.glLib;
+    if (lib === undefined) {
+      return;
+    }
+    let raw: Float32Array | undefined = undefined;
+    try {
+      raw = lib.getLumaGridSnapshot();
+    } catch (e) {
+      raw = undefined;
+    }
+    this.lastLumaSampleMs = now;
+    const grid: LumaGrid | null = raw === undefined ? null : LumaGridMath.fromFloatGrid(raw);
+    const box: PreviewBox = this.previewBox;
+    const hasBox: boolean = box.w > 0 && box.h > 0 && this.winWvp > 0 && this.winHvp > 0;
+    const pLeft: number = hasBox ? box.x : 0;
+    const pTop: number = hasBox ? box.y : 0;
+    const pRight: number = hasBox ? box.x + box.w : this.winWvp;
+    const pBottom: number = hasBox ? box.y + box.h : this.winHvp;
+    const bTop: boolean = this.sampleRectBright(this.brightTop,
+      this.hudTopX(), this.hudTopY(), this.hudTopW, this.hudTopH,
+      grid, pLeft, pTop, pRight, pBottom);
+    if (bTop !== this.brightTop) {
+      this.brightTop = bTop;
+    }
+    const bChrome: boolean = this.sampleRectBright(this.brightChrome,
+      this.hudChromeX(), this.hudTopY(), this.hudChromeRowWidth(), Hzt.TOP_BAR_FALLBACK,
+      grid, pLeft, pTop, pRight, pBottom);
+    if (bChrome !== this.brightChrome) {
+      this.brightChrome = bChrome;
+    }
+    const bLeft: boolean = this.sampleRectBright(this.brightLeft,
+      this.hudLeftDockX(), this.hudLeftDockY(), this.hudDockLeftW, this.hudDockLeftH,
+      grid, pLeft, pTop, pRight, pBottom);
+    if (bLeft !== this.brightLeft) {
+      this.brightLeft = bLeft;
+    }
+    const bRight: boolean = this.sampleRectBright(this.brightRight,
+      this.hudRightDockX(), this.hudRightDockY(), this.hudDockRightW, this.hudDockRightH,
+      grid, pLeft, pTop, pRight, pBottom);
+    if (bRight !== this.brightRight) {
+      this.brightRight = bRight;
+    }
+    const bReadout: boolean = this.sampleRectBright(this.brightReadout,
+      this.hudReadoutX(), this.hudReadoutY(), this.hudReadoutW, this.hudReadoutH,
+      grid, pLeft, pTop, pRight, pBottom);
+    if (bReadout !== this.brightReadout) {
+      this.brightReadout = bReadout;
+    }
+    const bBottom: boolean = this.sampleRectBright(this.brightBottom,
+      this.hudBottomX(), this.hudBottomY(), this.hudBottomW, this.hudBottomH,
+      grid, pLeft, pTop, pRight, pBottom);
+    if (bBottom !== this.brightBottom) {
+      this.brightBottom = bBottom;
+    }
+  }
+
+  private currentSkillPrefix(ctx: common.Context): string {
+    try {
+      return SkillStore.get(ctx).currentFileNamePrefix();
+    } catch (e) {
+      return '';
+    }
+  }
+
+  private syncSkillState(): void {
+    const ctx: common.Context | undefined = this.ctx;
+    if (ctx === undefined) {
+      this.skillSelectedCount = 0;
+      this.skillPrefixPreview = '';
+      return;
+    }
+    try {
+      const repo: SkillRepository = SkillStore.get(ctx);
+      const st: SkillStoreState = repo.getState();
+      this.skillSelectedCount = st.selectedRefs.length;
+      this.skillPrefixPreview = repo.currentFileNamePrefix();
+    } catch (e) {
+      this.skillSelectedCount = 0;
+      this.skillPrefixPreview = '';
     }
   }
 
@@ -1383,6 +1545,7 @@ struct CameraPage {
         return;
       }
       this.cameraStarted = true;
+      this.syncLumaGridEnabled();
       this.loading = false;
       // 起镜成功是音量表的第一启点（首启时 onPageShow 早于起镜完成，必须在真值变化处再裁决一次）
       this.syncAudioProbe();
@@ -2786,6 +2949,7 @@ struct CameraPage {
     } catch (e) {
     }
     this.applyExpectedFps();
+    this.syncLumaGridEnabled();
   }
 
   private setKeepScreenOn(on: boolean): void {
@@ -2828,6 +2992,7 @@ struct CameraPage {
         this.refreshEchoStatus();
         this.syncFrostBoards();
       }
+      this.pollLumaGrid(now);
       if (now - this.lastReadoutMs >= 2000) {
         this.lastReadoutMs = now;
         try {
@@ -2932,8 +3097,9 @@ struct CameraPage {
     const arcMode: number = fps < 30 ? this.settings.arcMode : 0;
     this.recordMicGranted = micGranted;
     this.applyParamsBeforeRecord(); // T21：起录前把参数总线快照下发一遍（failed 项 Diag.w）
+    const skillPrefix: string = this.currentSkillPrefix(ctx);
     const error: string = this.recorder.start(ctx, lib, w, h, fps, bitrate, arcMode, fps,
-      ArcMergeDeadband.deadband, micGranted);
+      ArcMergeDeadband.deadband, micGranted, skillPrefix);
     if (error !== '') {
       this.message = `录制启动失败: ${error}`;
       return;
@@ -3077,7 +3243,7 @@ struct CameraPage {
     const arcMode: number = fps < 30 ? this.settings.arcMode : 0;
     this.applyParamsBeforeRecord(); // 自动重录也是起录：同一条下发兜底
     const error: string = this.recorder.start(ctx, lib, actual.width, actual.height, fps, bitrate,
-      arcMode, fps, ArcMergeDeadband.deadband, this.recordMicGranted);
+      arcMode, fps, ArcMergeDeadband.deadband, this.recordMicGranted, this.currentSkillPrefix(ctx));
     if (error !== '') {
       this.finishRecord();
       this.appendNotice(`自动重录失败: ${error}`);
@@ -3910,7 +4076,7 @@ struct CameraPage {
   }
 
   private hudChromeRowWidth(): number {
-    return Hzt.CHROME_ICON * 3 + Hzt.CHROME_GAP * 2 + Hzt.DOCK_PAD_H * 2;
+    return Hzt.CHROME_ICON * 5 + Hzt.CHROME_GAP * 4 + Hzt.DOCK_PAD_H * 2;
   }
 
   private hudChromeX(): number {
@@ -4743,6 +4909,7 @@ struct CameraPage {
           recording: this.recording,
           stopPending: this.stopPending,
           elapsedText: this.hudElapsedText(),
+          brightScene: this.brightTop,
           onSizeTap: (): void => {
             this.openPill('size', this.pillIdOf(CamPill.SIZE));
           },
@@ -4758,13 +4925,22 @@ struct CameraPage {
         this.hudTopH = area.height as number;
       })
 
-      // 顶栏右端固定件：站位线 / 分屏 / 设置（与安卓同排同序；无 AI 站位钮）
+      // 顶栏右端固定件：选择技 / AI 站位 / 站位线 / 分屏 / 设置
       Row() {
         HudTopChrome({
           splitOn: this.splitOn,
           markerSelected: this.markerPanelOpen,
+          skillSelected: this.skillSelectedCount > 0,
+          skillCount: this.skillSelectedCount,
+          brightScene: this.brightChrome,
           chromeEnabled: !this.recording && !this.stopPending,
           markerId: MARKER_BTN_ID,
+          onSkill: (): void => {
+            this.skillPickerOpen = true;
+          },
+          onStance: (): void => {
+            this.stanceGuideOpen = true;
+          },
           onMarker: (): void => {
             this.toggleMarkerPanel();
           },
@@ -4789,6 +4965,7 @@ struct CameraPage {
           items: this.hudLeftDockModels(),
           boardId: 'hud_board_left',
           pitchVp: this.hudDockPitchVp(),
+          brightScene: this.brightLeft,
           onTap: (id: string): void => {
             this.onHudEntryTap(id);
           },
@@ -4813,6 +4990,7 @@ struct CameraPage {
           items: this.hudRightDockModels(),
           boardId: 'hud_board_right',
           pitchVp: this.hudDockPitchVp(),
+          brightScene: this.brightRight,
           onTap: (id: string): void => {
             this.onHudEntryTap(id);
           },
@@ -4838,6 +5016,7 @@ struct CameraPage {
           items: this.hudReadoutModels(),
           boardId: 'hud_board_readout',
           pitchVp: this.hudReadoutPitchVp(),
+          brightScene: this.brightReadout,
           onTap: (id: string): void => {
             this.onHudEntryTap(id);
           },
@@ -4854,6 +5033,7 @@ struct CameraPage {
       Row() {
         HudBottomBand({
           items: this.hudBandModels(),
+          brightScene: this.brightBottom,
           onTap: (id: string): void => {
             this.onHudEntryTap(id);
           },
@@ -4874,6 +5054,8 @@ struct CameraPage {
           stopPending: this.stopPending,
           shutterEnabled: !this.stopPending && this.glFatal === '',
           thumbEnabled: !this.recording && !this.stopPending,
+          brightScene: this.brightBottom,
+          visible: this.pageVisible,
           onThumbTap: (): void => {
             this.openGalleryPage();
           },
@@ -4929,8 +5111,8 @@ struct CameraPage {
         .position({ x: this.hudTopX(), y: this.hudTopY() + Math.max(Hzt.TOP_BAR_FALLBACK, this.hudTopH) })
       }
 
-      // 状态提示 / 权限 / 重试：底栏上方一行（不压任何控件）
-      if (this.message !== '' || this.permissionGranted === false ||
+      // 状态提示 / 重试：底栏上方一行（不压任何控件）
+      if (this.message !== '' ||
         (!this.cameraStarted && this.permissionGranted && !this.loading)) {
         Column({ space: HudSpace.S }) {
           if (this.message !== '') {
@@ -4940,19 +5122,6 @@ struct CameraPage {
               .maxLines(2)
               .textAlign(TextAlign.Center)
               .width('100%')
-          }
-          if (this.permissionGranted === false) {
-            Button(this.permissionRequesting ? '请求权限中…' : '相机权限被拒绝，点按重试')
-              .fontSize(HudType.CAPTION)
-              .fontColor(HudColor.TEXT_PRIMARY)
-              .height(32)
-              .borderRadius(16)
-              .backgroundColor(HudColor.PILL_BG_ACTIVE)
-              .padding({ left: 12, right: 12 })
-              .enabled(!this.permissionRequesting)
-              .onClick((): void => {
-                this.ensureCameraPermission();
-              })
           }
           if (!this.cameraStarted && this.permissionGranted && !this.loading) {
             Button(this.startingCamera ? '启动中…' : '重试相机')
@@ -4983,6 +5152,28 @@ struct CameraPage {
           .border({ width: 2, color: HudColor.ACCENT })
           .position({ x: this.focusMarkX - 28, y: this.focusMarkY - 28 })
           .hitTestBehavior(HitTestMode.None)
+      }
+
+      if (this.permissionGranted === false && !this.loading) {
+        Column() {
+          WotaFullState({
+            iconGlyph: '📷',
+            title: '需要相机权限',
+            body: '请授予相机权限以开启专业取景与录制功能',
+            actionLabel: this.permissionRequesting ? '请求权限中…' : '授予相机权限',
+            tone: NoticeTone.INFO,
+            onAction: (): void => {
+              if (!this.permissionRequesting) {
+                this.ensureCameraPermission();
+              }
+            }
+          })
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+        .padding({ left: 24, right: 24 })
       }
 
       if (this.loading) {
@@ -5644,60 +5835,68 @@ struct CameraPage {
           })
       }
       if (this.markerPanelOpen) {
-        Column({ space: 6 }) {
-          Row({ space: 14 }) {
-            Text('−')
-              .fontSize(20)
-              .fontColor(Color.White)
-              .width(36)
-              .height(36)
-              .borderRadius(18)
-              .backgroundColor('#59FFFFFF')
-              .textAlign(TextAlign.Center)
-              .accessibilityText('减少站位线')
-              .onClick((): void => {
-                this.params.markerCount.value =
-                  MarkerLines.clampCount(this.params.markerCount.value - 1);
-              })
-            Text(`${this.markerCount}`)
-              .fontSize(22)
-              .fontColor(Color.White)
-              .fontWeight(FontWeight.Bold)
-              .textShadow({ radius: 3, color: Color.Black, offsetX: 1, offsetY: 1 })
-            Text('+')
-              .fontSize(20)
-              .fontColor(Color.White)
-              .width(36)
-              .height(36)
-              .borderRadius(18)
-              .backgroundColor('#59FFFFFF')
-              .textAlign(TextAlign.Center)
-              .accessibilityText('增加站位线')
-              .onClick((): void => {
-                this.params.markerCount.value =
-                  MarkerLines.clampCount(this.params.markerCount.value + 1);
-              })
-          }
-          .alignItems(VerticalAlign.Center)
-          // 间距滑杆 = 调「整组展开宽度」：等距线随之变疏/变密；松手落盘（间距入档）
-          Slider({
-            value: this.markerSpread,
-            min: MarkerLines.MIN_SPREAD,
-            max: MarkerLines.MAX_SPREAD,
-            step: 0.01
-          })
-            .width(220)
-            .selectedColor('#CCFFFFFF')
-            .trackColor('#33FFFFFF')
-            .onChange((v: number, mode: SliderChangeMode): void => {
-              this.params.markerSpread.value = MarkerLines.clampSpread(v);
-              if (mode === SliderChangeMode.End) {
-                this.flushParamsNow(); // 完成点写盘（与 PillSlider 同一纪律）
+        Column() {
+        WotaGlassSurface({
+          tier: WotaGlass.REGULAR,
+          corner: 18,
+          tint: '#FF10151F',
+          widthVp: 248
+        }) {
+          Column({ space: 6 }) {
+            Row({ space: 14 }) {
+              Text('−')
+                .fontSize(20)
+                .fontColor(Color.White)
+                .width(36)
+                .height(36)
+                .borderRadius(18)
+                .backgroundColor('#59FFFFFF')
+                .textAlign(TextAlign.Center)
+                .accessibilityText('减少站位线')
+                .onClick((): void => {
+                  this.params.markerCount.value =
+                    MarkerLines.clampCount(this.params.markerCount.value - 1);
+                })
+              Text(`${this.markerCount}`)
+                .fontSize(22)
+                .fontColor(Color.White)
+                .fontWeight(FontWeight.Bold)
+                .textShadow({ radius: 3, color: Color.Black, offsetX: 1, offsetY: 1 })
+              Text('+')
+                .fontSize(20)
+                .fontColor(Color.White)
+                .width(36)
+                .height(36)
+                .borderRadius(18)
+                .backgroundColor('#59FFFFFF')
+                .textAlign(TextAlign.Center)
+                .accessibilityText('增加站位线')
+                .onClick((): void => {
+                  this.params.markerCount.value =
+                    MarkerLines.clampCount(this.params.markerCount.value + 1);
+                })
+            }
+            .alignItems(VerticalAlign.Center)
+            // 间距滑杆 = 调「整组展开宽度」：等距线随之变疏/变密；松手落盘（间距入档）
+            EmberSlider({
+              value: this.markerSpread,
+              min: MarkerLines.MIN_SPREAD,
+              max: MarkerLines.MAX_SPREAD,
+              step: 0.01,
+              onChange: (v: number, isEnd: boolean): void => {
+                this.params.markerSpread.value = MarkerLines.clampSpread(v);
+                if (isEnd) {
+                  this.flushParamsNow(); // 完成点写盘（与 PillSlider 同一纪律）
+                }
               }
             })
+          }
+          .width('100%')
+          .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+          .alignItems(HorizontalAlign.Center)
+        }
         }
         .position({ x: this.markerPanelX, y: this.markerPanelY })
-        .alignItems(HorizontalAlign.Center)
       }
       if (this.markerColorOpen) {
         Row({ space: 8 }) {
@@ -5723,6 +5922,22 @@ struct CameraPage {
         .backgroundColor('#CC1C1C1E')
         .borderRadius(18)
         .position({ x: this.markerPanelX, y: this.markerPanelY })
+      }
+      // ---------- 选择技 / AI 站位弹窗（根 Stack 尾部，最高层） ----------
+      if (this.skillPickerOpen) {
+        SkillPickerDialog({
+          onDismiss: (): void => {
+            this.skillPickerOpen = false;
+            this.syncSkillState();
+          }
+        })
+      }
+      if (this.stanceGuideOpen) {
+        StanceLiteGuideDialog({
+          onDismiss: (): void => {
+            this.stanceGuideOpen = false;
+          }
+        })
       }
     }
     .width('100%')
