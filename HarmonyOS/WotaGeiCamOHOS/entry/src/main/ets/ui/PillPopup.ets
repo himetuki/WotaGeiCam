@@ -24,8 +24,13 @@ import { SafeAreaStore } from './WindowChrome';
 import { nearestLadderIndex } from './SliderLadder';
 import { SliderKey, effectiveLadder } from './SliderSnap';
 import { MotionModeStore, SettingsStore } from './SettingsStore';
-import { curves } from '@kit.ArkUI';
-import { LiquidSpring } from '../core/LiquidSpring';
+import { EmberThumbStyle } from '../core/EmberSliderMath';
+import {
+  MotionSpec, MotionTiming, WotaMenuMotionParams, menuMotionParamsFor, parseMotionMode
+} from '../core/MotionSpec';
+import { EmberSlider } from './EmberSlider';
+import { WotaGlass, WotaGlassSurface, motionTimingCurve, motionTimingDurationMs } from './WotaGlass';
+import { WotaColor, WotaShape } from './WotaTokens';
 import { HudType } from './HudTokens';
 
 /** 弹窗内容区最多占可视区高度的比例；超了就内部滚，保证「收起」永远在屏内（上游 0.62f） */
@@ -126,8 +131,9 @@ export struct WotaPillPopup {
   @State appearScale: number = 1;
   @State posX: number = 0;
   @State posY: number = 0;
-  /** 动效档（aboutToAppear 现读；PLAIN = 无动画直达） */
-  private motionMode: string = 'FLUENT';
+  /** 动效档与菜单参数（aboutToAppear 现读；PLAIN/reduced = 无动画直达） */
+  private motion: MotionSpec = new MotionSpec();
+  private menuMotion: WotaMenuMotionParams = menuMotionParamsFor(this.motion);
   @State maxContentVp: number = 200;
   private density: number = 1;
   private screenW: number = 0;
@@ -148,7 +154,8 @@ export struct WotaPillPopup {
     this.maxContentVp = PillAnchor.MAX_HEIGHT_RATIO * this.screenH / this.density;
     const ctx: common.Context | undefined = this.getUIContext().getHostContext() as common.Context | undefined;
     if (ctx !== undefined) {
-      this.motionMode = MotionModeStore.read(ctx);
+      this.motion = new MotionSpec(parseMotionMode(MotionModeStore.read(ctx)), 1, false);
+      this.menuMotion = menuMotionParamsFor(this.motion);
     }
   }
 
@@ -198,15 +205,16 @@ export struct WotaPillPopup {
     this.lastHVp = hVp;
     this.posX = p.x / this.density;
     this.posY = p.y / this.density;
-    if (this.motionMode === 'PLAIN') {
+    if (!this.menuMotion.animateEntrance) {
       this.appearScale = 1;
       this.shown = true;
       return;
     }
-    // 显形动效（上游 LocalMotion：淡入 + 0.94 长开）：弹簧 0.94→1 + 淡入
-    this.appearScale = 0.94;
+    // 显形动效（按设置页动效档：FLUENT 0.95 / LIQUID 0.88 + floatTiming）
+    this.appearScale = this.menuMotion.initialScale;
+    const timing: MotionTiming = this.motion.floatTiming;
     this.getUIContext().animateTo(
-      { duration: 250, curve: curves.springMotion(LiquidSpring.OFFSET.response, LiquidSpring.OFFSET.damping) },
+      { duration: motionTimingDurationMs(timing), curve: motionTimingCurve(timing) },
       (): void => {
         this.appearScale = 1;
         this.shown = true;
@@ -229,36 +237,46 @@ export struct WotaPillPopup {
         .onClick((): void => {
           this.onDismiss();
         })
-      Column({ space: 8 }) {
-        if (this.panelTitle !== '') {
-          Text(this.panelTitle)
-            .fontSize(11)
-            .fontColor('#99FFFFFF')
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-        Scroll() {
+      Column() {
+        WotaGlassSurface({
+          tier: WotaGlass.REGULAR,
+          corner: WotaShape.MENU,
+          tint: '#FF10151F',
+          alphaOverride: 0xE6 / 255,
+          borderAlphaOverride: 0.38,
+          rimColor: '#FFFFFFFF',
+          maxWidthVp: this.panelMaxWidthVp()
+        }) {
           Column({ space: 8 }) {
-            this.content()
+            if (this.panelTitle !== '') {
+              Text(this.panelTitle)
+                .fontSize(11)
+                .fontColor('#99FFFFFF')
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+            Scroll() {
+              Column({ space: 8 }) {
+                this.content()
+              }
+            }
+            .constraintSize({ maxHeight: this.maxContentVp })
+            .scrollBar(BarState.Off)
+            Text('收起')
+              .fontSize(11)
+              .fontColor('#99FFFFFF')
+              .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+              .borderRadius(13)
+              .backgroundColor('#22000000')
+              .onClick((): void => {
+                this.onDismiss();
+              })
           }
+          .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+          .alignItems(HorizontalAlign.Start)
         }
-        .constraintSize({ maxHeight: this.maxContentVp })
-        .scrollBar(BarState.Off)
-        Text('收起')
-          .fontSize(11)
-          .fontColor('#99FFFFFF')
-          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-          .borderRadius(13)
-          .backgroundColor('#22000000')
-          .onClick((): void => {
-            this.onDismiss();
-          })
       }
       .constraintSize({ maxWidth: this.panelMaxWidthVp() })
-      .backgroundColor('#E01C1C1E')
-      .borderRadius(20)
-      .border({ width: 1, color: '#26FFFFFF' })
-      .padding({ left: 10, right: 10, top: 8, bottom: 8 })
       .position({ x: this.posX, y: this.posY })
       .scale({ x: this.appearScale, y: this.appearScale })
       .opacity(this.shown ? 1 : 0)
@@ -311,10 +329,10 @@ export struct PillChoices {
             Text(opt.label)
               .fontSize(11)
               .fontColor(this.pickable(opt)
-                ? (opt.value === this.selected ? '#FFFFFFFF' : '#E6FFFFFF')
+                ? (opt.value === this.selected ? WotaColor.TEXT_HI : '#E6FFFFFF')
                 : '#59FFFFFF')
               .backgroundColor(opt.value === this.selected && this.pickable(opt)
-                ? '#FF0A59F7' : '#33000000')
+                ? WotaColor.ACCENT_SURFACE : '#33000000')
               .borderRadius(14)
               .padding({ left: 10, right: 10, top: 5, bottom: 5 })
               .maxLines(1)
@@ -423,6 +441,18 @@ export struct PillSlider {
     return nearestLadderIndex(v, ticks);
   }
 
+  /** 刻度归一化比例（吸附态 EmberSlider 的等距光点） */
+  private tickFractions(count: number): Array<number> {
+    const out: Array<number> = [];
+    if (count < 2) {
+      return out;
+    }
+    for (let i: number = 0; i < count; i++) {
+      out.push(i / (count - 1));
+    }
+    return out;
+  }
+
   build() {
     Column({ space: 2 }) {
       if (this.sliderLabel !== '') {
@@ -432,53 +462,56 @@ export struct PillSlider {
           .maxLines(1)
       }
       Row({ space: 6 }) {
-        if (this.ticks().length >= 2) {
-          Slider({
-            value: this.tickIndexOf(this.shownValue(), this.ticks()),
-            min: 0,
-            max: this.ticks().length - 1,
-            step: 1,
-            style: SliderStyle.InSet
-          })
-            .layoutWeight(1)
-            .constraintSize({ maxWidth: 220 })
-            .selectedColor('#FF0A59F7')
-            .trackColor('#33FFFFFF')
-            .showSteps(true)
-            .enabled(this.active)
-            .onChange((raw: number, _mode: SliderChangeMode): void => {
-              const ticks: Array<number> = this.ticks();
-              const i: number = Math.min(ticks.length - 1, Math.max(0, Math.round(raw)));
-              const tick: number = ticks[i];
-              // 梯值也必须落在参数域内：梯构造一般已按 range 过滤，这里是最后一道闸
-              this.onValueChange(this.usable() ? Math.min(this.hi, Math.max(this.lo, tick)) : tick);
+        Column() {
+          if (this.ticks().length >= 2) {
+            EmberSlider({
+              value: this.tickIndexOf(this.shownValue(), this.ticks()),
+              min: 0,
+              max: this.ticks().length - 1,
+              step: 1,
+              tickFractions: this.tickFractions(this.ticks().length),
+              active: this.active,
+              thumbStyle: EmberThumbStyle.DUAL_RING,
+              onChange: (raw: number, _isEnd: boolean): void => {
+                const ticks: Array<number> = this.ticks();
+                const i: number = Math.min(ticks.length - 1, Math.max(0, Math.round(raw)));
+                const tick: number = ticks[i];
+                // 梯值也必须落在参数域内：梯构造一般已按 range 过滤，这里是最后一道闸
+                this.onValueChange(this.usable() ? Math.min(this.hi, Math.max(this.lo, tick)) : tick);
+              }
             })
-        } else if (this.continuousUsable()) {
-          // 吸附关掉：梯按 null 处理 → 退回 lo..hi 连续区间，写回值按 step 量化
-          Slider({
-            value: this.shownValue(),
-            min: this.lo,
-            max: this.hi,
-            step: 0,
-            style: SliderStyle.InSet
-          })
-            .layoutWeight(1)
-            .constraintSize({ maxWidth: 220 })
-            .selectedColor('#FF0A59F7')
-            .trackColor('#33FFFFFF')
-            .enabled(this.active)
-            .onChange((raw: number, _mode: SliderChangeMode): void => {
-              const v: number = Math.min(this.hi, Math.max(this.lo, raw));
-              this.onValueChange(this.snapValue(v));
+          } else if (this.continuousUsable()) {
+            // 吸附关掉：梯按 null 处理 → 退回 lo..hi 连续区间，写回值按 step 量化
+            EmberSlider({
+              value: this.shownValue(),
+              min: this.lo,
+              max: this.hi,
+              step: this.step,
+              tickFractions: [],
+              active: this.active,
+              thumbStyle: EmberThumbStyle.LIQUID_PEARL,
+              onChange: (raw: number, _isEnd: boolean): void => {
+                const v: number = Math.min(this.hi, Math.max(this.lo, raw));
+                this.onValueChange(this.snapValue(v));
+              }
             })
-        } else {
-          // 吸附模式下梯不足 2 点：禁用占位（不退回连续滑杆）
-          Slider({ value: 0, min: 0, max: 1, step: 1, style: SliderStyle.InSet })
-            .layoutWeight(1)
-            .constraintSize({ maxWidth: 220 })
-            .trackColor('#33FFFFFF')
-            .enabled(false)
+          } else {
+            // 吸附模式下梯不足 2 点：禁用占位（不退回连续滑杆）
+            EmberSlider({
+              value: 0,
+              min: 0,
+              max: 1,
+              step: 1,
+              tickFractions: [],
+              active: false,
+              thumbStyle: EmberThumbStyle.LIQUID_PEARL,
+              onChange: (_raw: number, _isEnd: boolean): void => {
+              }
+            })
+          }
         }
+        .layoutWeight(1)
+        .constraintSize({ maxWidth: 220 })
         Text(this.formatLabel(this.shownValue()))
           .fontSize(11)
           .fontColor(this.active ? '#E6FFFFFF' : '#59FFFFFF')
