@@ -24,17 +24,51 @@
 
 /** 当前持有 OnFrame 注册的 XComponent 实例（页面重进 = 新实例，Created 时按指针差异补注册） */
 static OH_NativeXComponent* g_frameComponent = nullptr;
+/** 当前活跃的 XComponent 实例：防旧实例迟到销毁误拆新实例 GL 上下文 */
+static OH_NativeXComponent* g_activeComponent = nullptr;
+/** 期望帧率设置：0 = 活跃默认（30..120 / expected 60），>0 = 固定目标帧率（24..120） */
+static int32_t g_expectedFps = 0;
 
 static void EnsureFrameCallback(OH_NativeXComponent* component);
+
+static void ApplyExpectedFrameRate(OH_NativeXComponent* component, int32_t fps)
+{
+    if (component == nullptr) {
+        return;
+    }
+    OH_NativeXComponent_ExpectedRateRange range{};
+    if (fps > 0) {
+        const int32_t clamped = fps < 24 ? 24 : (fps > 120 ? 120 : fps);
+        range.min = clamped;
+        range.max = clamped;
+        range.expected = clamped;
+    } else {
+        range.min = 30;
+        range.max = 120;
+        range.expected = 60;
+    }
+    const int32_t ret = OH_NativeXComponent_SetExpectedFrameRateRange(component, &range);
+    if (ret != 0) {
+        OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
+            "set expected frame rate failed fps=%{public}d ret=%{public}d", fps, ret);
+    }
+}
 
 static void OnSurfaceCreatedCB(OH_NativeXComponent* component, void* window)
 {
     uint64_t width = 0;
     uint64_t height = 0;
     OH_NativeXComponent_GetXComponentSize(component, window, &width, &height);
+    if (g_activeComponent != nullptr && g_activeComponent != component) {
+        OH_LOG_Print(LOG_APP, LOG_WARN, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
+            "new xcomponent created before old destroyed, rebuild GL");
+        WotaGlDestroy();
+    }
+    g_activeComponent = component;
     bool ok = WotaGlInit(window, width, height);
     // 防御层：按实例指针差异补注册（契约见 EnsureFrameCallback 注释，不依赖 Init 一定重跑）
     EnsureFrameCallback(component);
+    ApplyExpectedFrameRate(component, g_expectedFps);
     OH_LOG_Print(LOG_APP, LOG_INFO, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
         "surface created %{public}llux%{public}llu gl=%{public}d",
         static_cast<unsigned long long>(width), static_cast<unsigned long long>(height), ok ? 1 : 0);
@@ -42,6 +76,9 @@ static void OnSurfaceCreatedCB(OH_NativeXComponent* component, void* window)
 
 static void OnSurfaceChangedCB(OH_NativeXComponent* component, void* window)
 {
+    if (g_activeComponent != nullptr && component != g_activeComponent) {
+        return;
+    }
     uint64_t width = 0;
     uint64_t height = 0;
     OH_NativeXComponent_GetXComponentSize(component, window, &width, &height);
@@ -59,6 +96,11 @@ static void OnSurfaceDestroyedCB(OH_NativeXComponent* component, void* window)
     if (component == g_frameComponent) {
         g_frameComponent = nullptr;
     }
+    if (g_activeComponent != nullptr && component != g_activeComponent) {
+        // 旧实例迟到销毁：不销毁新实例的 GL/EGL 上下文
+        return;
+    }
+    g_activeComponent = nullptr;
     WotaGlDestroy();
     OH_LOG_Print(LOG_APP, LOG_INFO, WOTA_LOG_DOMAIN, WOTA_LOG_TAG, "surface destroyed");
 }
@@ -846,6 +888,32 @@ static napi_value GetHistogramSnapshot(napi_env env, napi_callback_info info)
     return typed;
 }
 
+/** 上屏健康串：ready(0/1),createErr,swapDrops,swappedFrames,consumedFrames */
+static napi_value GetDisplayHealth(napi_env env, napi_callback_info info)
+{
+    (void)info;
+    std::string health = WotaGlGetDisplayHealth();
+    napi_value result = nullptr;
+    napi_create_string_utf8(env, health.c_str(), health.size(), &result);
+    return result;
+}
+
+/** 设置期望帧率（0 = 活跃默认 30..120/60；>0 = 固定目标帧率 24..120） */
+static napi_value SetExpectedFps(napi_env env, napi_callback_info info)
+{
+    size_t argc = 1;
+    napi_value argv[1] = {nullptr};
+    napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+    int32_t fps = 0;
+    if (argc >= 1) {
+        napi_get_value_int32(env, argv[0], &fps);
+    }
+    g_expectedFps = fps;
+    OH_NativeXComponent* target = g_activeComponent != nullptr ? g_activeComponent : g_frameComponent;
+    ApplyExpectedFrameRate(target, g_expectedFps);
+    return nullptr;
+}
+
 static napi_value Init(napi_env env, napi_value exports)
 {
     OH_LOG_Print(LOG_APP, LOG_INFO, WOTA_LOG_DOMAIN, WOTA_LOG_TAG, "module init");
@@ -883,6 +951,8 @@ static napi_value Init(napi_env env, napi_value exports)
         {"drainArcDrops", nullptr, DrainArcDrops, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"measuredArcSrcFps", nullptr, MeasuredArcSrcFps, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"getGpuFrameCounters", nullptr, GetGpuFrameCounters, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"getDisplayHealth", nullptr, GetDisplayHealth, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"setExpectedFps", nullptr, SetExpectedFps, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"getGpuWrittenBytes", nullptr, GetGpuWrittenBytes, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"getGpuHealth", nullptr, GetGpuHealth, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"getArcEffectiveMode", nullptr, GetArcEffectiveMode, nullptr, nullptr, nullptr, napi_default, nullptr},

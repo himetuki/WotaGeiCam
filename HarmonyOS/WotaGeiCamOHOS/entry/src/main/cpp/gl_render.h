@@ -134,6 +134,12 @@ int WotaGlMeasuredArcSrcFps();
 /** 原生帧账计数（"glCallbacks,glConsumed,swapOk,swapFail,arcDropped"；不清零，调用方做差） */
 std::string WotaGlGetFrameCounters();
 
+/**
+ * 上屏健康串："ready(0/1),createErr,swapDrops,swappedFrames,consumedFrames"。
+ * 供 ArkTS 侧硬件直出守卫读取窗口面创建错误、swap 丢弃与帧推进情况。
+ */
+std::string WotaGlGetDisplayHealth();
+
 /** 当前实际运行档（0/1/2；MEND 失败降 DROP 后为 2） */
 int WotaGlGetArcEffectiveMode();
 

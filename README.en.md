@@ -55,6 +55,7 @@ This project only targets **daily WOTA-gei (ヲタ芸) practice and casual/tempo
 
 **🎯 Practice comparison · practice standard moves**
 - **AI stance hints**: in preview, detects stance and speaks a per-slot correction ("left / right / forward / backward") with a character voice and a closing tag at the end of each polling round; done / missing / extra people and all-done each have their own prompt; polling rhythm (in-round / between-round intervals) and judgement precision are adjustable; GPU acceleration has three modes; pauses automatically while recording and resumes after.
+- **Skill picker (选择技)**: fetches the public WotaGei Wiki skill library on demand with a built-in verification panel for picking the current practice skill.
 - **Split-screen reference**: one side plays a reference video (using its audio directly), the other records the subject, so the recorder can compare the subject's practice against the reference; the subject is being recorded and cannot watch-while-practicing, so the reference audio guides the rhythm.
 - **Dual-track comparison**: compare your practice side-by-side with the reference, switchable audio tracks, auto-aligned by audio.
 
@@ -67,7 +68,7 @@ This project only targets **daily WOTA-gei (ヲタ芸) practice and casual/tempo
 **🔍 Monitoring aids**
 - **Zebras / focus peaking** · **reference lines / grid** · **position lines** (separate from reference lines) · **level / pitch gauges**.
 
-> Single-tree monorepo: `Android/WotaGeiCamApp/` is the Android project (the functional definition), `HarmonyOS/WotaGeiCamOHOS/` is the HarmonyOS port of the same product (still in progress, not yet installable for daily use). Features and UI iterate quickly; the latest version is on [Releases](https://github.com/himetuki/WotaGeiCam/releases/latest).
+> Single-tree monorepo: `Android/WotaGeiCamApp/` is the Android project (the functional definition, default branch `new-gui`; the legacy UI stays on `old-gui`), `HarmonyOS/WotaGeiCamOHOS/` is the HarmonyOS port of the same product (staged sync of `new-gui` in progress — phase 1 covers CI fix, update checker, idle low-refresh policy and XComponent surface-direct rendering, not yet at full parity with Android). Features and UI iterate quickly; the latest version is on [Releases](https://github.com/himetuki/WotaGeiCam/releases/latest).
 
 ## Features
 
@@ -99,13 +100,17 @@ Listed by category below, each with its **location**, **how to open it**, and **
 | AI stance hints | Top-bar right round button (left of the position-lines button) | Detects stance in preview and speaks a per-slot direction with a character voice (left / right / forward / backward); 1–5 people, auto / manual count, precision β, polling intervals (in-round / between rounds), night pre-brighten, GPU acceleration (auto / force / off) and model-pack import; settings persist immediately; pauses during recording and resumes after; **full variant only** — the lite build shows a guide on this button instead (see [Known Issues](#known-issues-and-limitations)) |
 | Level / pitch gauges | Right dock | Light vibration when level; toggle in Settings → Framing aids |
 | Readout block | Bottom-right readout block | Shutter / frame rate / bitrate / ISO / EV / white balance / zoom; per-item show/hide in Settings → Viewfinder persistent controls |
-| Custom control layout | Settings → Viewfinder persistent controls → Edit controls | Controls occupy fixed grid cells by type (value chips 3×1, text chips 2×1, icon buttons 2×2, attitude meter 2×3, volume meter 1×3); dragging snaps to the container grid only — controls no longer swap / push each other (an occupied target falls to the nearest free cell); panels follow each control's anchor |
+| Custom control layout | Settings → Viewfinder persistent controls → Edit controls | Full-screen fine-grid editing canvas: controls occupy fixed cells by type (value chips 3×1, text chips 2×1, icon buttons 2×2, attitude meter 2×3, volume meter 1×3); supports free dragging, grid decoupling, auto-placement to the nearest free cell when occupied, centered edit bar, font damping and orientation adaptation; panels follow each control's anchor |
+| Per-control local luminance adaptation | All HUD controls and popups (automatic) | GL grid luminance sampling determines light/dark palette per control or popup from its actual local background, keeping contrast readable on bright and dark scenes alike |
+| Skill picker (选择技) | Skill picker entry | Fetches and verifies the public WotaGei Wiki skill library online to pick the current practice skill |
 
 ### Interface and motion
 
 | Feature | Location · How to open | Usage |
 |---|---|---|
 | Motion style | Settings → Motion style | None / Fluent (default) / Liquid; Liquid uses physics springs and resumes from the current velocity after a gesture interrupts |
+| Optical dark-glass UI | Global UI and popups | Dark optical glass design tokens and layered components; ember-trail drag slider, back-spring snap, staggered entrances, text bounce/squish, checkmark and permission-pulse micro-interactions, cinema-grade HUD and redesigned 19 parameter popups |
+| Visual settings guide | Settings page | Immersive two-column grouped settings with popup pickers and a visual settings guide dialog with real UI illustrations |
 | Liquid gesture switch | Switches in the Liquid style | Drag the thumb past the midpoint to flip; release settles from the release velocity |
 | Favourite heart animation | Player top bar / library favourite entry | Ring + coloured dots bloom on favourite; with system "reduce motion" or None, only the state changes |
 | Brightness | Settings → Brightness | Startup screen-on delay; player start fade-in |
@@ -155,10 +160,11 @@ Planned / under research, not yet landed:
 
 - [ ] **R1 · Metering mode selection**: selectable metering modes such as evaluative / center-weighted / spot; whether the effect is visible depends on the device HAL.
 - [ ] **Arc-repair small model**: repairs dead zones / breaks in light arcs, extending and filling from adjacent frames for more continuous arcs.
+- [ ] **HarmonyOS AI stance hints**: currently at lite parity with a UI placeholder only; a Kirin-adapted model will be retrained on Windows 11 after Kirin NPU inference interfaces are ready.
 
 ## Known Issues and Limitations
 
-An honest list of the currently known problem surface (verified through v0.0.12-r12; updated as feedback comes in):
+An honest list of the currently known problem surface (verified through v0.2.3.01; updated as feedback comes in):
 
 - **AI stance hints are experimental (full variant carries them as of v0.0.12-r05)**: the detection model and judgement logic pass unit tests and model-tensor checks, but **on-device recognition accuracy has not been systematically verified** (especially in low light, at long distance, and with multiple people). The default safe-zone values come from a small set of PC-lab annotations; when moving to a new camera position or venue, adjust the precision β and "pre-brighten" first and treat the actual prompts as authoritative. The model pack can be replaced from a PC; a bad pack falls back to the built-in one automatically. The GPU "auto" mode is decided by the compatibility whitelist — GPUs outside it (e.g. some HiSilicon Maleoon devices) have been verified working on the "force" mode, with automatic fallback to CPU if runtime verification fails.
 
@@ -171,7 +177,7 @@ An honest list of the currently known problem surface (verified through v0.0.12-
 - **Manual white balance depends on the device**: color-temperature gains require the `TRANSFORM_MATRIX` capability, and some devices (notably HarmonyOS phones running Android apps through a compatibility layer) declare it without actually adopting the gains. Two-stage fix since v0.0.11-r28: (1) the root cause of "enabling manual mode turns the whole frame green and the sliders do nothing" is fixed (gains were sent together with an identity color matrix; the app now freezes the matrix the camera's own auto white balance last computed); (2) devices that cannot adopt gains fall back to a frame-layer algorithm with an honest notice ("this device does not accept manual WB gains"); the fallback is a relative offset from auto white balance, varies by device, and still has no closed-loop calibration data. Known residual: right after returning from the settings page, some devices may show a single transitional blended frame (the camera re-attaching on the compatibility layer); it does not affect subsequent frames.
 - **High-bitrate long recordings will rotate segments (rare in practice)**: the per-segment cap is 3.5 GiB (FAT32-safe); at 50 Mbps that is reached at about 9 minutes. With the typical 1–4 minute practice take this should not trigger; if you do record past ~9 minutes it **will** rotate once (with a pre-warning at 85%). The rotation window is bounded, a blocked rotation fails loudly and is accounted — but the brief hitch at that moment is expected.
 - **Framing aids and scene effects depend on the GPU render path**: zebras, focus peaking, glow and afterimage do not work in DIRECT (non-GPU) mode (the app says so in place).
-- **HarmonyOS installation barrier**: the unsigned .hap is for structure verification only and will not install on retail devices; a signed profile must be issued by AGC/DevEco and include the target device's UDID.
+- **HarmonyOS installation barrier and sync progress**: `*-unsigned-Harmony-ng.hap` is for structure verification only and will not install on retail devices; a signed profile in `*-signed-Harmony-ng.hap` must be issued by AGC/DevEco and include the target device's UDID. HarmonyOS is syncing Android `new-gui` in phases (phase 1 covers the CI fix, 4-part version / `-ng` update checker, UI idle low-refresh policy and XComponent surface-direct mode with auto-degrade); new UI screens and remaining modules are not yet at full parity, and AI stance hints use the lite placeholder on HarmonyOS.
 - **16 KiB pages and full AI**: the published v0.0.12-r12 full build still uses older TFLite native libraries with 4 KiB alignment. The **unreleased source** now uses LiteRT 1.4.2; local release APKs pass ELF/ZIP/ABI structure checks (PT_LOAD ≥16 KiB, compressed native libraries extracted at installation). **The new runtime still needs on-device CPU/GPU regression, including 16 KiB-page devices**; structure checks are not device certification. The lite variant ships without these inference libraries.
 - **Limited test coverage**: long-term on-device verification covers only WIKO GAR-AN60, Huawei ALN-AL00 / ADY-AL00, vivo V2505A, and one emulator; low-end devices and niche ROMs are essentially untested, and the capability-negotiation code almost surely still has unseen behaviors there. If you hit one, the diagnostic log below is a huge help.
 
@@ -186,19 +192,19 @@ An honest list of the currently known problem surface (verified through v0.0.12-
 
 ## Download
 
-Download from [Releases](https://github.com/himetuki/WotaGeiCam/releases/latest). Pushing a `vX.X.X` or `vX.X.X-rYY` tag produces both platforms' packages into the same Release, distinguished by the platform suffix before the extension (`-Android` / `-Harmony`):
+Download from [Releases](https://github.com/himetuki/WotaGeiCam/releases/latest). Pushing a `vX.X.Z.NN` (two-digit checkpoint, e.g. `v0.2.3.01`) or legacy `vX.X.X-rYY` tag produces both platforms' packages into the same Release, distinguished by platform suffix (`-Android-ng` / `-Harmony-ng`):
 
 | File | Platform / fit |
 |---|---|
-| `WotaGeiCam-vX.X.X-rYY-full-release-Android.apk` / `WotaGeiCam-vX.X.X-rYY-full-universal-release-Android.apk` | Android full: all devices, **with AI stance hints** (pick universal if unsure) |
-| `WotaGeiCam-vX.X.X-rYY-lite-release-Android.apk` / `WotaGeiCam-vX.X.X-rYY-lite-universal-release-Android.apk` | Android lite: **no AI stance hints** (~21 MB smaller; full and lite can overwrite-install each other keeping data; updates push per type) |
-| `WotaGeiCam-vX.X.X-rYY-full-arm64-v8a-release-Android.apk` / `-full-armeabi-v7a-…` | Android full per-ABI splits (arm64 for 2016+ phones, armeabi-v7a for older 32-bit devices) |
-| `WotaGeiCam-vX.X.X-rYY-compat-universal-release-Android.apk` | **Legacy-compatible** (**content = lite**, exactly 1 asset): for in-app auto-update of v0.0.12-r01 and earlier (their updater has no full/lite concept and picks the first asset containing "universal"); manual downloads should prefer the full / lite rows above |
-| `WotaGeiCam-vX.X.X-rYY-unsigned-Harmony.hap` | HarmonyOS (produced when signing Secrets are not configured; see installation notes below) |
+| `WotaGeiCam-v0.2.3.01-full-release-Android-ng.apk` / `WotaGeiCam-v0.2.3.01-full-universal-release-Android-ng.apk` | Android full: all devices, **with AI stance hints** (pick universal if unsure) |
+| `WotaGeiCam-v0.2.3.01-lite-release-Android-ng.apk` / `WotaGeiCam-v0.2.3.01-lite-universal-release-Android-ng.apk` | Android lite: **no AI stance hints** (~21 MB smaller; full and lite can overwrite-install each other keeping data; updates push per type) |
+| `WotaGeiCam-v0.2.3.01-full-arm64-v8a-release-Android-ng.apk` / `WotaGeiCam-v0.2.3.01-full-armeabi-v7a-release-Android-ng.apk` | Android full per-ABI splits (lite has matching splits with full replaced by lite) |
+| `WotaGeiCam-v0.2.3.01-compat-universal-release-Android-ng.apk` | **Legacy-compatible** (**content = lite**, exactly 1 asset): for in-app auto-update of early versions without full/lite concepts; manual downloads should prefer full / lite above |
+| `v0.2.3.01-unsigned-Harmony-ng.hap` | HarmonyOS (produced when signing Secrets are not configured; see installation notes below) — currently at phase-1 sync parity |
 
-With HAP signing Secrets configured, the Release also includes `vX.X.X-rYY-signed-Harmony.hap` and a `SHA256SUMS`.
+With HAP signing Secrets configured, the Release also includes `v0.2.3.01-signed-Harmony-ng.hap` and a `SHA256SUMS`.
 
-The `X.X.X-rYY` in the file name is the full version name; the number after `r` is the checkpoint index, higher is newer; the in-app "check update" compares by the same rule and pushes per package type (full only gets full, lite only gets lite). Since v0.0.12-r05 each version ships 9 Android APKs (full 4 + lite 4 + legacy-compatible 1); **auto-update from ≤r01 lands on the legacy-compatible asset (= lite content)**. In-app updates try several public acceleration mirrors in order, re-rank them by measured speed and skip dead ones; if all fail, download manually. Historical versions (`v0.0.9-r05` and earlier) used the old naming `WotaGeiCam-vX.Y.Z-*.apk` and only had the Android four-piece set.
+The `X.Y.Z.NN` in the file name is the full version name; `NN` is the checkpoint index (higher is newer). Starting from `v0.2.3.01`, `new-gui` uses the four-part checkpoint format and `-ng` suffix uniformly, while the legacy UI remains on `old-gui`. The in-app "check update" accepts both four-part checkpoints and legacy `vX.X.X-rYY` tags, and pushes per package type (full / lite). Each version ships 9 Android APKs (full 4 + lite 4 + legacy-compatible 1); **auto-update from ≤ v0.0.12-r01 lands on the legacy-compatible asset (= lite content)**. In-app updates try several public acceleration mirrors in order, re-rank them by measured speed and skip dead ones; if all fail, download manually. Historical versions (`v0.0.9-r05` and earlier) used the old naming `WotaGeiCam-vX.Y.Z-*.apk` and only had the Android four-piece set.
 
 ## Installation and upgrade
 
@@ -210,8 +216,8 @@ The `X.X.X-rYY` in the file name is the full version name; the number after `r` 
 - "All files access" is available since Android 11; on Android 10 the app honestly marks it unsupported (delete / rename then only applies to videos recorded by this app)
 
 **HarmonyOS**
-- `*-unsigned-Harmony.hap` carries no release signature and is for structure verification only, not a formal install channel
-- The `profile.p7b` in `*-signed-Harmony.hap` must be issued by AGC/DevEco and include the target device's UDID, or it will not install on retail devices; for development you can auto-sign in DevEco Studio and install
+- `*-unsigned-Harmony-ng.hap` carries no release signature and is for structure verification only, not a formal install channel
+- The `profile.p7b` in `*-signed-Harmony-ng.hap` must be issued by AGC/DevEco and include the target device's UDID, or it will not install on retail devices; for development you can auto-sign in DevEco Studio and install
 
 ## Building from source
 
@@ -249,7 +255,7 @@ export DEVECO_SDK_HOME="$DEVECO_HOME/sdk"   # Windows Git Bash example
 ```
 
 The output is at `HarmonyOS/WotaGeiCamOHOS/entry/build/default/outputs/default/entry-default-unsigned.hap`.
-Pure-logic tests: `cd HarmonyOS/WotaGeiCamOHOS && node scripts/pure-test.mjs` (762 cases).
+Pure-logic tests: `cd HarmonyOS/WotaGeiCamOHOS && node scripts/pure-test.mjs` (1,053 cases across 112 files).
 
 ### Repository layout
 
@@ -271,10 +277,10 @@ The two projects never import each other; they share only product semantics and 
 
 Pushing a `v*` tag triggers both pipelines (you can also trigger manually from the Actions page with a checkpoint number); they build in parallel and the assets land in the same GitHub Release:
 
-- [build-apk.yml](.github/workflows/build-apk.yml): derives the checkpoint number from the tag, builds in two passes to produce the four versioned APKs (plain / universal / arm64-v8a / armeabi-v7a) and mapping files, verifies all four are present, then publishes
-- [build-hap.yml](.github/workflows/build-hap.yml): builds the HAP with Huawei's DevEco Linux command-line tools (bundled HarmonyOS 6.1.1 / API 24 SDK), including pure-logic tests and optional signing; the toolchain version and SHA256 are pinned in the workflow, overridable via the repo variables `HARMONY_CLI_TOOLS_URL` / `HARMONY_CLI_TOOLS_SHA256`
+- [build-apk.yml](.github/workflows/build-apk.yml): derives the checkpoint number from the tag, builds in two passes to produce the four versioned APKs (plain / universal / arm64-v8a / armeabi-v7a), mapping files and one legacy-compatible universal APK, renamed to `-Android-ng.apk`, and verifies all 9 pieces before publishing
+- [build-hap.yml](.github/workflows/build-hap.yml): builds the HAP with Huawei's DevEco Linux command-line tools (bundled HarmonyOS 6.1.1 / API 24 SDK), including pure-logic tests and optional signing, producing `-Harmony-ng.hap` + `SHA256SUMS`; the toolchain version and SHA256 are pinned in the workflow, overridable via repo variables `HARMONY_CLI_TOOLS_URL` / `HARMONY_CLI_TOOLS_SHA256`
 
-When the tag carries a checkpoint number (e.g. `v0.0.10-r05`): the APK's versionName carries `-r05` and so does the artifact name; the HAP platform only allows a `digit.digit.digit` versionName, so the package has `versionName=0.0.10` with the r number folded into `versionCode` (formula `1000000 + major*1e6 + minor*1e4 + patch*100 + r`), while the artifact name still carries `-r05`.
+When the tag carries a checkpoint (`v0.2.3.01` or legacy `v0.0.10-r05`): APK versionName and artifact name carry the checkpoint with `-Android-ng`; the HAP platform only allows a `digit.digit.digit` versionName, so the package has `versionName=0.2.3` with the checkpoint folded into `versionCode` (formula `1000000 + major*1e6 + minor*1e4 + patch*100 + r`, `v0.2.3.01` → `1020301`), while the artifact name carries `-Harmony-ng`.
 
 ### Actions Secrets
 
@@ -300,7 +306,7 @@ When something is "not working but hard to describe" (e.g. internal capture reje
 
 The same principle on both platforms: the permission and purpose details below are listed for Android; the HarmonyOS version implements them per the HarmonyOS permission model.
 
-- **The app's own networking is limited to "check update / download update"**, and only when you tap it (reads the latest version from GitHub Releases and downloads the package, falling back along an HTTPS mirror chain on direct failure; after download the SHA-256 is recomputed locally and mismatches are discarded) — no auto-check, no background networking, no account system
+- **The app's own networking is limited to user-initiated "check update / download update" and "skill picker" fetching the public skill library**, only when you tap: update checks read the latest GitHub Release and download the package (falling back along an HTTPS mirror chain on direct failure; SHA-256 is recomputed locally and mismatches are discarded); the skill picker fetches public WotaGei Wiki pages only when opened — no auto-check, no background networking, no account system
 - The app does not upload footage or telemetry: no analytics, no ads, no third-party analysis
 - Android system backup / device transfer includes only allowlisted settings and favorite / tag matching metadata (relative directory, filename, size, duration), not footage, URIs, MediaStore IDs, or the entire database; it is controlled by the system and the user's backup settings
 - Footage is written only to local storage; sharing exposes only three file types — finished videos, update packages, diagnostic logs — never handing the whole storage to the system share component

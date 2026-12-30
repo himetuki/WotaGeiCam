@@ -173,6 +173,13 @@ std::atomic<int32_t> g_encoderSwapFail{0};
 std::atomic<int32_t> g_encSwapErr{0};
 std::atomic<int32_t> g_arcDropped{0};
 
+// 上屏脏标记与健康计数（对齐 Android SurfaceView 直出守卫）
+bool g_displayDirty = true;
+bool g_clearedEmpty = false;
+int32_t g_displayCreateError = 0;
+std::atomic<int32_t> g_displaySwapErrorCount{0};
+std::atomic<int32_t> g_displaySwappedFrames{0};
+
 int64_t NowSteadyNs()
 {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -3640,11 +3647,13 @@ bool TryInitWithVersion(void* window, int clientVersion)
     g_surface = eglCreateWindowSurface(g_display, g_eglConfig,
         reinterpret_cast<EGLNativeWindowType>(window), surfaceAttribs);
     if (g_surface == EGL_NO_SURFACE) {
+        g_displayCreateError = static_cast<int32_t>(eglGetError());
         OH_LOG_Print(LOG_APP, LOG_ERROR, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
             "eglCreateWindowSurface failed err=%{public}d (es%{public}d)",
-            static_cast<int>(eglGetError()), clientVersion);
+            g_displayCreateError, clientVersion);
         return false;
     }
+    g_displayCreateError = 0;
     // 上下文属性显式成对给出：ES3 优先，失败退 ES2 重试一次（策略照上游）
     const EGLint contextAttribsEs3[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
     const EGLint contextAttribsEs2[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
@@ -3839,6 +3848,8 @@ bool WotaGlInit(void* window, uint64_t width, uint64_t height)
         reinterpret_cast<const char*>(glGetString(GL_VERSION)));
     g_ready = true;
     g_firstFrameLogged = false;
+    g_displayDirty = true;
+    g_clearedEmpty = false;
     g_displayCtxLost = false;
     g_displayCtxLostRetries = 0;
     g_displayCtxAbortIssued = false;
@@ -3857,6 +3868,8 @@ void WotaGlResize(uint64_t width, uint64_t height)
     }
     g_width = width;
     g_height = height;
+    g_displayDirty = true;
+    g_clearedEmpty = false;
     glViewport(0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height));
     OH_LOG_Print(LOG_APP, LOG_INFO, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
         "gl resize %{public}ux%{public}u", static_cast<unsigned>(width), static_cast<unsigned>(height));
@@ -3940,12 +3953,23 @@ void WotaGlRender(uint64_t timestamp)
                 "UpdateSurfaceImage failed");
         }
     }
+    if (!newFrameConsumed) {
+        if (!g_hasFrame) {
+            if (g_clearedEmpty) {
+                return;
+            }
+            g_clearedEmpty = true;
+        } else if (!g_displayDirty) {
+            return;
+        }
+    }
     RebuildTexCoords();
     glClearColor(0.02f, 0.02f, 0.04f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     if (!g_hasFrame || g_nativeImage == nullptr) {
         return;
     }
+    g_clearedEmpty = false;
     // Glow 离屏链（2026-10-28 批，scene layer）：**每帧一次**，上屏 pass 之前跑；
     // 本帧结果 g_glowFrameTex 由两个槽共享（编码 pass 稍后也用同一张）。关着/未就绪不改任何状态。
     TickGlow();
@@ -4052,8 +4076,12 @@ void WotaGlRender(uint64_t timestamp)
     }
     EGLBoolean swapped = eglSwapBuffers(g_display, g_surface);
     if (swapped != EGL_TRUE) {
+        g_displaySwapErrorCount.fetch_add(1);
         OH_LOG_Print(LOG_APP, LOG_ERROR, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
             "eglSwapBuffers failed err=%{public}d", static_cast<int>(eglGetError()));
+    } else {
+        g_displayDirty = false;
+        g_displaySwappedFrames.fetch_add(1);
     }
     if (!g_firstFrameLogged) {
         g_firstFrameLogged = true;
@@ -4117,6 +4145,8 @@ void WotaGlDestroy()
     g_display = EGL_NO_DISPLAY;
     g_ready = false;
     g_firstFrameLogged = false;
+    g_displayDirty = true;
+    g_clearedEmpty = false;
     g_displayCtxLost = false;
     g_displayCtxLostRetries = 0;
     g_displayCtxAbortIssued = false;
@@ -4431,6 +4461,7 @@ void WotaGlSetDisplayGeometry(int sensorDeg, int displayDeg, bool front)
     // ArkTS 紧接着 applyPreviewFit 会读净旋转：这里同步算一次（纯 CPU，不碰 GL 状态），
     // 不能等下一帧 RebuildTexCoords——首帧前读到的旧值会把画面塞进上一方向的盒子里。
     g_netDisplayDeg.store(NetDisplayDegFor(g_sensorDeg, g_displayDeg, g_stIdentityFamily));
+    g_displayDirty = true;
     OH_LOG_Print(LOG_APP, LOG_INFO, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
         "geometry sensor=%{public}d display=%{public}d front=%{public}d st=%{public}d id=%{public}d net=%{public}d",
         sensorDeg, displayDeg, front ? 1 : 0, g_stRotDeg, g_stIdentityFamily ? 1 : 0,
@@ -4462,6 +4493,7 @@ void WotaGlSetDisplayFit(float fitX, float fitY)
     }
     g_fitX = x;
     g_fitY = y;
+    g_displayDirty = true;
     OH_LOG_Print(LOG_APP, LOG_INFO, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
         "display fit x=%{public}.4f y=%{public}.4f", x, y);
 }
@@ -4469,6 +4501,7 @@ void WotaGlSetDisplayFit(float fitX, float fitY)
 void WotaGlSetEffect(int effect)
 {
     g_effectRequested = effect < kEffectNone ? kEffectNone : (effect > kEffectPeaking ? kEffectPeaking : effect);
+    g_displayDirty = true;
 }
 
 void WotaGlSetCurveEnabled(bool on)
@@ -4478,18 +4511,21 @@ void WotaGlSetCurveEnabled(bool on)
         g_curveFailed = false;
     }
     g_curveEnabled = on;
+    g_displayDirty = true;
 }
 
 void WotaGlSetZebraParams(float threshold, int density)
 {
     g_zebraThreshold = threshold < 0.0f ? 0.0f : (threshold > 1.0f ? 1.0f : threshold);
     g_zebraDensity = SanitizeDensity(density);
+    g_displayDirty = true;
 }
 
 void WotaGlSetPeakingParams(float strength, int colorIndex)
 {
     g_peakingStrength = strength < 0.0f ? 0.0f : (strength > 1.0f ? 1.0f : strength);
     g_peakingColor = colorIndex < 0 ? 0 : (colorIndex > 4 ? 4 : colorIndex);
+    g_displayDirty = true;
 }
 
 /**
@@ -4499,6 +4535,9 @@ void WotaGlSetPeakingParams(float strength, int colorIndex)
 void WotaGlSetHistogramEnabled(bool on)
 {
     g_histRequested = on;
+    if (on) {
+        g_displayDirty = true;
+    }
     if (!on) {
         std::lock_guard<std::mutex> lock(g_histMutex);
         g_histSnapshot.clear();
@@ -4550,6 +4589,7 @@ void WotaGlSetFrostEnabled(bool on)
     }
     OH_LOG_Print(LOG_APP, LOG_INFO, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
         "frost requested=%{public}d (switch=retry semantics)", on ? 1 : 0);
+    g_displayDirty = true;
 }
 
 /**
@@ -4605,6 +4645,7 @@ void WotaGlSetFrostBoards(const std::string& spec)
         }
     }
     g_frostBoards.swap(boards);
+    g_displayDirty = true;
 }
 
 bool WotaGlUploadCurveLut(const void* data, size_t length)
@@ -4616,6 +4657,7 @@ bool WotaGlUploadCurveLut(const void* data, size_t length)
     }
     std::memcpy(g_curveData, data, sizeof(g_curveData));
     g_curveDirty = true;
+    g_displayDirty = true;
     // 用户动作（新 LUT 到达）：清掉上次的失败标记，允许重试（另一处复位在 SetCurveEnabled 关→开）
     g_curveFailed = false;
     OH_LOG_Print(LOG_APP, LOG_INFO, WOTA_LOG_DOMAIN, WOTA_LOG_TAG, "curve LUT queued 256x1 RGB");
@@ -4678,6 +4720,7 @@ void WotaGlSetGlowParams(int enabled, float threshold, float soft, float width, 
         g_glowParams.enabled ? 1 : 0, g_glowParams.threshold, g_glowParams.soft, g_glowParams.width,
         g_glowParams.gain, g_glowParams.add, g_glowParams.freq, g_glowParams.blend,
         static_cast<unsigned>(g_glowParams.tint), g_glowParams.colorOnly);
+    g_displayDirty = true;
 }
 
 /**
@@ -4751,6 +4794,7 @@ void WotaGlSetEchoParams(int enabled, int mode, int multiplier, float threshold,
         g_echoParams.enabled ? 1 : 0, g_echoParams.mode, g_echoParams.multiplier,
         g_echoParams.threshold, g_echoParams.gain, g_echoParams.trailColorMode,
         g_echoParams.trailColor, g_echoParams.trailTol);
+    g_displayDirty = true;
 }
 
 std::string WotaGlGetEchoStatus()
@@ -4785,6 +4829,7 @@ void WotaGlSetDenoiseLevel(int level)
         return;
     }
     g_denoiseLevel = safe;
+    g_displayDirty = true;
     OH_LOG_Print(LOG_APP, LOG_INFO, WOTA_LOG_DOMAIN, WOTA_LOG_TAG,
         "video denoise level=%{public}d (0=off 1=full 2=lite; applied on next frame)", safe);
 }
@@ -4822,5 +4867,23 @@ std::string WotaGlGetYuvDiag()
     out += " stRot=" + std::to_string(g_stRotDeg);
     out += " mat=" + std::to_string(g_hasBufferMatrix ? 1 : 0);
     out += " encErr=" + std::to_string(g_encSwapErr.load());
+    return out;
+}
+
+/**
+ * 上屏健康串："ready(0/1),createErr,swapDrops,swappedFrames,consumedFrames"。
+ * 供 ArkTS 侧硬件直出守卫读取窗口面创建错误、swap 失败与帧推进情况。
+ */
+std::string WotaGlGetDisplayHealth()
+{
+    std::string out = g_ready ? "1" : "0";
+    out += ",";
+    out += std::to_string(g_displayCreateError);
+    out += ",";
+    out += std::to_string(g_displaySwapErrorCount.load());
+    out += ",";
+    out += std::to_string(g_displaySwappedFrames.load());
+    out += ",";
+    out += std::to_string(g_glConsumed.load());
     return out;
 }

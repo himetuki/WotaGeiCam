@@ -55,6 +55,7 @@
 
 **🎯 训练对照 · 把动作练标准**
 - **AI 站位提示**：预览态自动识别站位，角色语音逐号位报「往左 / 往右 / 往前 / 往后」校正，完成 / 缺人 / 多人 / 全员完成各有提示、句尾带角色口癖；轮播节奏（轮询内 / 轮询间间隔）与判定精确度可调；GPU 加速三态可选；录制开始自动暂停，停录恢复。
+- **选择技**：联网抓取 WotaGei Wiki 技能库，内置条目校验面板，按技选择当前练习内容。
 - **分屏对照**：一侧播放参考视频（直接采用其音频）、另一侧录制被摄者，供录制者对照参考观察被摄者的练习状态；被摄者正被录制、无法边看边练，由参考视频的声音引导节奏。
 - **双轨对比播放**：把自己的练习与参考并排比对，音轨可切、按音频自动对齐。
 
@@ -67,7 +68,7 @@
 **🔍 监看辅助**
 - **斑马纹 / 峰值对焦** · **参考线 / 网格** · **站位线**（独立于参考线）· **水平仪 / 俯仰仪**。
 
-> 单树 monorepo：`Android/WotaGeiCamApp/` 为 Android 工程（功能定义），`HarmonyOS/WotaGeiCamOHOS/` 为同产品鸿蒙移植（仍在进行、尚未达可安装使用程度）。功能与界面迭代较快，最新版本以 [Releases](https://github.com/himetuki/WotaGeiCam/releases/latest) 为准。
+> 单树 monorepo：`Android/WotaGeiCamApp/` 为 Android 工程（功能定义，主分支 `new-gui`，旧界面保留在 `old-gui`），`HarmonyOS/WotaGeiCamOHOS/` 为同产品鸿蒙移植（正在分阶段同步 `new-gui`，已完成第一阶段底层/CI/更新器/文档同步，尚未达到与 Android 全量等价）。功能与界面迭代较快，最新版本以 [Releases](https://github.com/himetuki/WotaGeiCam/releases/latest) 为准。
 
 ## 功能特性
 
@@ -99,13 +100,17 @@
 | AI 站位提示 | 顶栏右端圆钮（站位线钮左侧） | 预览态识别站位并角色语音逐号位报方向（往左 / 往右 / 往前 / 往后），支持 1~5 人、自动 / 手动人数、精确度 β、轮播双间隔（轮询内 / 轮询间）、夜间预处理提亮、GPU 加速三态（自动 / 强制 / 关）与模型组导入；开关与参数即改即存，录制中自动暂停、停录恢复；**仅 full 变体携带**，lite 变体该按钮显示获取 full 版的引导（见[已知问题](#已知问题与限制)） |
 | 水平仪 / 俯仰仪 | 右竖 Dock | 回正瞬间轻震；开关在 设置 → 取景辅助 |
 | 读数块 | 右下读数块 | 快门 / 帧率 / 码率 / ISO / EV / 白平衡 / 变焦，逐项显隐在 设置 → 取景器常驻功能 |
-| 控件布局自定义 | 设置 → 取景器常驻功能 → 编辑控件 | 控件按类型固定占格（数值胶囊 3×1、文字胶囊 2×1、图标 2×2、姿态仪 2×3、音量表 1×3）；拖拽只吸附容器格网，控件之间不再交换/推挤（目标被占就落最近空格）；调节面板跟随控件锚点 |
+| 控件布局自定义 | 设置 → 取景器常驻功能 → 编辑控件 | 全屏真实细网格编辑画布：控件按类型固定占格（数值胶囊 3×1、文字胶囊 2×1、图标 2×2、姿态仪 2×3、音量表 1×3）；支持自由拖拽、格网解耦、目标被占自动落最近空格、居中编辑栏、字号阻尼与横竖屏旋转自适应；调节面板跟随控件锚点 |
+| 局部明暗自适应 | 全局 HUD 与弹窗自动生效 | 基于 GL 网格亮度采样，按每个控件与弹窗的真实局部背景独立判定明暗配色，亮/暗画面下均保持可读对比度 |
+| 选择技 | 技能选择入口 | 联网抓取 WotaGei Wiki 技能库并校验条目后选择当前练习技 |
 
 ### 界面与动效
 
 | 功能 | 位置 · 调出 | 用法 |
 |---|---|---|
 | 动画风格 | 设置 → 动画风格 | 无动画 / 流畅（默认）/ 液态Q弹 三档；液态档为物理弹簧动效，可被手势打断后从当前速度续接 |
+| 光学黑玻璃界面 | 全局界面与弹窗 | 消费级深色光学黑玻璃设计令牌与分层组件；新增燃薪拖动滑块特效、返回磁吸、错峰入场、字弹/挤压回弹、勾选与权限呼吸微交互、电影机级 HUD 与 19 类参数弹窗重塑 |
+| 可视化设置指南 | 设置页 | 设置页全沉浸两栏分组与弹出式选择器，并提供带实际界面配图的设置指南弹窗 |
 | 液态手势开关 | 液态档下的各开关 | 拇指沿轨道拖动过中点即切换，松手从离手速度落位 |
 | 收藏红心动画 | 播放页顶栏 / 媒体库收藏入口 | 点收藏绽放环与彩点；系统「减少动效」或「无动画」档下只切状态不播放 |
 | 亮度 | 设置 → 亮度 | 启动亮屏延迟、播放起播渐亮 |
@@ -156,11 +161,11 @@
 - [ ] **R1 · 测光模式选择**：可选评价 / 中央重点 / 点测光等测光模式；效果是否可见依设备 HAL 实现。
 - [ ] **光弧修复小模型**：修复光弧的死区 / 断点，自相邻帧延长补全，让光弧更连贯。
 - [ ] **硬件能力轮（方案 34 暂存）**：EDGE 锐化并入降噪、镜头暗角并入色调、风格化 GL LUT 预设（黑柔 / WOTA 艺向）、分屏副镜头同录（双文件）；方案已成文待实施。
-- [ ] **鸿蒙 AI 站位**：待麒麟 NPU 推理接口研究落地后，出携带 AI 站位的 HarmonyOS 包（当前鸿蒙包与 lite 口径同步）。
+- [ ] **鸿蒙 AI 站位**：当前鸿蒙端与 lite 口径同步、仅保留 UI 占位与说明；待麒麟 NPU 推理接口研究落地并在 Windows 11 环境下针对麒麟芯片新训适配模型后，再接入完整 AI 站位。
 
 ## 已知问题与限制
 
-按"如实说"的口径列出当前已知的问题面（核对至 v0.0.12-r12；这条清单会随反馈更新）：
+按"如实说"的口径列出当前已知的问题面（核对至 v0.2.3.01；这条清单会随反馈更新）：
 
 - **AI 站位提示为实验性功能（v0.0.12-r05 起，full 变体携带）**：检测模型与判定逻辑已过单测和模型张量校验，但**真机识别精度尚未系统验证**（尤其暗光、远景、多人场景）。安全区默认值来自 PC 试验台的少量标注，换机位 / 换场地建议先用精确度 β 与「预处理提亮」调，并以实际播报为准；模型组可从电脑导入替换，坏包会自动回退内置。GPU 加速的「自动」档按兼容性白名单裁决——白名单未收录的 GPU（如部分麒麟 Maleoon 机型）在「强制」档下实测可用，推理验证失败会自动回退 CPU 并提示。
 
@@ -173,7 +178,7 @@
 - **手动白平衡的机型依赖**：色温增益需要设备声明 `TRANSFORM_MATRIX` 能力，且部分机型（尤其带安卓兼容层的鸿蒙设备）声明了也不真正采纳增益。v0.0.11-r28 起两段修复：①修掉"开启手动档整屏发绿、滑杆无效"的根因（下发增益时错误地使用了恒等色彩矩阵，现在改用相机自动白平衡自己算出的矩阵）；②无法采纳增益的机型自动改走画面层算法兜底并如实提示「本机白平衡不接受手动增益」，兜底是相对自动白平衡的色温/色调偏移，效果因机型而异、尚无闭环标定数据。另有已知残留：从设置页返回录制页的瞬间，个别机型可能有一帧过渡混合（相机在兼容层上重新接画面），不影响后续画面。
 - **高码率长录会换段（练习中一般碰不到）**：单段上限 3.5GiB（FAT32 安全值），50Mbps 档约 9 分钟才到——本项目常态单条 1~4 分钟，正常练习不会触发；若确实录到 9 分钟以上，会自动换段一次（字节到 85% 时顶栏预提示）。换段窗口有界、受阻会明确失败并记账，但那一刻的短促停顿是可预期的。
 - **取景辅助与场景特效依赖 GPU 渲染路径**：不使用 GPU（DIRECT）时斑马纹、峰值对焦、光晕与残影不生效（应用内也有提示）。
-- **HarmonyOS 版的安装门槛**：unsigned 包仅供结构验证，装不上零售机；签名 profile 必须由 AGC/DevEco 签发且包含目标设备 UDID。
+- **HarmonyOS 版的安装门槛与同步进度**：`*-unsigned-Harmony-ng.hap` 仅供结构验证，装不上零售机；`*-signed-Harmony-ng.hap` 的签名 profile 必须由 AGC/DevEco 签发且包含目标设备 UDID。鸿蒙端正在分阶段同步 Android `new-gui` 的改动（第一阶段已完成 CI 修复、四段版本与 `-ng` 更新器、UI 空闲低刷、XComponent 硬件直出与自动降级），新界面与其余模块尚未全量对齐；AI 站位在鸿蒙端暂为 lite 占位。
 - **16KiB 页与 full AI**：已发布的 v0.0.12-r12 full 包仍使用旧 TFLite 4KiB native 库。当前**未发布源码**已换用 LiteRT 1.4.2，本地 release APK 通过 ELF/ZIP/ABI 结构检查（PT_LOAD ≥16KiB，native 库压缩提取）；**新运行时的真机 CPU/GPU 回归（包括 16KiB 页设备）仍待验证**，不能把结构检查当设备认证。lite 不携带这些推理库。
 - **测试覆盖有限**：长期真机验证的机型只有 WIKO GAR-AN60、华为 ALN-AL00 / ADY-AL00、vivo V2505A 和一台模拟器；低端机与小众 ROM 基本没有覆盖，能力协商代码在那上面大概率还有没见过的行为。遇到了请按下文导出诊断日志发给我，就是帮大忙。
 
@@ -188,19 +193,19 @@
 
 ## 下载
 
-到 [Releases](https://github.com/himetuki/WotaGeiCam/releases/latest) 下载。打一个 `vX.X.X` 或 `vX.X.X-rYY` 标签即同时产出两端安装包，资产进同一个 Release，按扩展名前的平台后缀（`-Android` / `-Harmony`）区分：
+到 [Releases](https://github.com/himetuki/WotaGeiCam/releases/latest) 下载。打一个 `vX.X.X.NN`（第四段两位为检查点号，如 `v0.2.3.01`）或兼容旧 `vX.X.X-rYY` 标签即同时产出两端安装包，资产进同一个 Release，按扩展名前的平台后缀（`-Android-ng` / `-Harmony-ng`）区分：
 
 | 文件 | 平台 / 适配 |
 |---|---|
-| `WotaGeiCam-vX.X.X-rYY-full-release-Android.apk` / `WotaGeiCam-vX.X.X-rYY-full-universal-release-Android.apk` | Android full：全设备通用，**含 AI 站位提示**（拿不准选 universal） |
-| `WotaGeiCam-vX.X.X-rYY-lite-release-Android.apk` / `WotaGeiCam-vX.X.X-rYY-lite-universal-release-Android.apk` | Android lite：**无 AI 站位**（体积小约 21MB；与 full 可互相覆盖安装保留数据，更新各推各包） |
-| `WotaGeiCam-vX.X.X-rYY-full-arm64-v8a-release-Android.apk` / `WotaGeiCam-vX.X.X-rYY-full-armeabi-v7a-release-Android.apk` | Android full：按 ABI 分包（lite 同样有分包，命名把 full 换 lite） |
-| `WotaGeiCam-vX.X.X-rYY-compat-universal-release-Android.apk` | **兼容旧版**（**内容 = lite**，仅 1 枚）：给 v0.0.12-r01 及更早版本的应用内自动更新用（那时的更新器没有 full/lite 概念，按"第一个含 universal 的资产"挑包）；手动下载请优先选上面 full / lite |
-| `WotaGeiCam-vX.X.X-rYY-unsigned-Harmony.hap` | HarmonyOS（未配置签名 Secrets 时产出；见下节安装注意）——当前与 lite 同功能口径 |
+| `WotaGeiCam-v0.2.3.01-full-release-Android-ng.apk` / `WotaGeiCam-v0.2.3.01-full-universal-release-Android-ng.apk` | Android full：全设备通用，**含 AI 站位提示**（拿不准选 universal） |
+| `WotaGeiCam-v0.2.3.01-lite-release-Android-ng.apk` / `WotaGeiCam-v0.2.3.01-lite-universal-release-Android-ng.apk` | Android lite：**无 AI 站位**（体积小约 21MB；与 full 可互相覆盖安装保留数据，更新各推各包） |
+| `WotaGeiCam-v0.2.3.01-full-arm64-v8a-release-Android-ng.apk` / `WotaGeiCam-v0.2.3.01-full-armeabi-v7a-release-Android-ng.apk` | Android full：按 ABI 分包（lite 同样有分包，命名把 full 换 lite） |
+| `WotaGeiCam-v0.2.3.01-compat-universal-release-Android-ng.apk` | **兼容旧版**（**内容 = lite**，仅 1 枚）：给早期无 full/lite 概念的应用内自动更新用；手动下载请优先选上面 full / lite |
+| `v0.2.3.01-unsigned-Harmony-ng.hap` | HarmonyOS（未配置签名 Secrets 时产出；见下节安装注意）——当前为第一阶段同步口径 |
 
-配置 HAP 签名 Secrets 后，Release 里会另有 `vX.X.X-rYY-signed-Harmony.hap`，并附 `SHA256SUMS`。
+配置 HAP 签名 Secrets 后，Release 里会另有 `v0.2.3.01-signed-Harmony-ng.hap`，并附 `SHA256SUMS`。
 
-文件名中的 `X.X.X-rYY` 即完整版本名，`r` 后的数字是检查点序号，越大越新；应用内「检查更新」按同一规则比较，并按包类型（full / lite）只推对应安装包。v0.0.12-r05 起一个版本共 9 枚 Android APK（full 4 + lite 4 + 兼容旧版 1）；**旧版（≤r01）自动更新会拿到兼容旧版那枚（=lite 内容）**。应用内更新会依次尝试多个公共加速节点并按实测速度重排，节点失效自动跳过；全部失败请手动下载。历史版本（`v0.0.9-r05` 及更早）使用旧命名 `WotaGeiCam-vX.Y.Z-*.apk`，且只有 Android 四件套。
+文件名中的 `X.Y.Z.NN` 即完整版本名，`NN` 为检查点序号，越大越新；`new-gui` 主分支从 `v0.2.3.01` 起统一采用四段检查点格式与 `-ng` 后缀，旧界面保留在 `old-gui` 分支。应用内「检查更新」同时兼容四段检查点与旧 `vX.X.X-rYY` tag，并按包类型（full / lite）只推对应安装包。每个版本共 9 枚 Android APK（full 4 + lite 4 + 兼容旧版 1）；**旧版（≤ v0.0.12-r01）自动更新会拿到兼容旧版那枚（=lite 内容）**。应用内更新会依次尝试多个公共加速节点并按实测速度重排，节点失效自动跳过；全部失败请手动下载。历史版本（`v0.0.9-r05` 及更早）使用旧命名 `WotaGeiCam-vX.Y.Z-*.apk`，且只有 Android 四件套。
 
 ## 安装与升级
 
@@ -212,8 +217,8 @@
 - 「所有文件访问」自 Android 11 起提供，Android 10 上应用内如实标注为不支持（此时删除 / 重命名只对本应用录制的视频生效）
 
 **HarmonyOS**
-- `*-unsigned-Harmony.hap` 未带发布签名，仅供结构验证，不能作为正式安装渠道
-- `*-signed-Harmony.hap` 的 `profile.p7b` 必须是由 AGC/DevEco 签发、包含目标设备 UDID 的 profile，否则装不上零售机；开发调试可在 DevEco Studio 里自动签名后安装
+- `*-unsigned-Harmony-ng.hap` 未带发布签名，仅供结构验证，不能作为正式安装渠道
+- `*-signed-Harmony-ng.hap` 的 `profile.p7b` 必须是由 AGC/DevEco 签发、包含目标设备 UDID 的 profile，否则装不上零售机；开发调试可在 DevEco Studio 里自动签名后安装
 
 ## 从源码构建
 
@@ -227,9 +232,9 @@ cd WotaGeiCam/Android/WotaGeiCamApp
 ./gradlew :app:assembleFullDebug      # 日常构建（full = 有 AI 站位；lite = 无 AI 导流版）
 ./gradlew :app:assembleFullRelease    # 发布构建（签名说明见下）
 
-# 打带检查点号的包（版本名 0.0.12-rNN，设置页可见；属性接受 05 或 r05 两种写法）
+# 打带检查点号的包（版本名 0.2.3.NN，设置页可见；属性接受 01 或 r01 两种写法）
 # 双 flavor：full / lite 各出一枚（lite 包名相同、体积小，无 AI 站位）
-./gradlew :app:assembleFullRelease :app:assembleLiteRelease -Prbuild=05
+./gradlew :app:assembleFullRelease :app:assembleLiteRelease -Prbuild=01
 ```
 
 ```bash
@@ -239,14 +244,14 @@ cd WotaGeiCam/Android/WotaGeiCamApp
 # 分两遍构建：先分包（按 flavor 分目录输出），拷出后再打不分包——第二遍会清掉第一遍的产物。
 # Gradle 产物名已含 flavor 段，拷贝时不要再追加 -$d（否则会变成 xxx-full-universal-release-full- 双段名，
 # 下游更新器按资产名挑包会错位）。与 CI 的 build-apk.yml 保持同一写法。
-./gradlew :app:assembleFullRelease :app:assembleLiteRelease -PabiSplits=true -PapkBaseName=WotaGeiCam -Prbuild=05
+./gradlew :app:assembleFullRelease :app:assembleLiteRelease -PabiSplits=true -PapkBaseName=WotaGeiCam -Prbuild=01
 mkdir -p ../../apk-out
 for d in full lite; do
   for f in app/build/outputs/apk/$d/release/*.apk; do
     cp "$f" "../../apk-out/"
   done
 done
-./gradlew :app:assembleFullRelease :app:assembleLiteRelease -PapkBaseName=WotaGeiCam -Prbuild=05
+./gradlew :app:assembleFullRelease :app:assembleLiteRelease -PapkBaseName=WotaGeiCam -Prbuild=01
 for d in full lite; do
   for f in app/build/outputs/apk/$d/release/*.apk; do
     cp "$f" "../../apk-out/"
@@ -267,7 +272,7 @@ export DEVECO_SDK_HOME="$DEVECO_HOME/sdk"   # Windows Git Bash 示例
 ```
 
 产物在 `HarmonyOS/WotaGeiCamOHOS/entry/build/default/outputs/default/entry-default-unsigned.hap`。
-纯逻辑测试：`cd HarmonyOS/WotaGeiCamOHOS && node scripts/pure-test.mjs`（762 用例）。
+纯逻辑测试：`cd HarmonyOS/WotaGeiCamOHOS && node scripts/pure-test.mjs`（112 文件 / 1053 用例）。
 
 ### 仓库布局
 
@@ -289,10 +294,10 @@ WotaGeiCam/
 
 推送 `v*` 标签同时触发两条流水线（也可在 Actions 页手动触发并填写检查点号），并行构建、资产进同一个 GitHub Release：
 
-- [build-apk.yml](.github/workflows/build-apk.yml)：从标签推导检查点号，分两遍构建产出带版本号的四种 APK（plain / universal / arm64-v8a / armeabi-v7a）与 mapping 文件，校验四枚齐全后上架
-- [build-hap.yml](.github/workflows/build-hap.yml)：用华为 DevEco Linux 命令行工具（内置 HarmonyOS 6.1.1 / API 24 SDK）编 HAP，含纯逻辑测试与可选签名；工具链版本与 SHA256 固定在 workflow 里，镜像可用仓库变量 `HARMONY_CLI_TOOLS_URL` / `HARMONY_CLI_TOOLS_SHA256` 覆盖
+- [build-apk.yml](.github/workflows/build-apk.yml)：从标签推导检查点号，分两遍构建产出带版本号的四种 APK（plain / universal / arm64-v8a / armeabi-v7a）、mapping 文件与旧版兼容单枚，统一命名为 `-Android-ng.apk`，校验齐全后上架
+- [build-hap.yml](.github/workflows/build-hap.yml)：用华为 DevEco Linux 命令行工具（内置 HarmonyOS 6.1.1 / API 24 SDK）编 HAP，含纯逻辑测试与可选签名，产物命名为 `-Harmony-ng.hap` + `SHA256SUMS`；工具链版本与 SHA256 固定在 workflow 里，镜像可用仓库变量 `HARMONY_CLI_TOOLS_URL` / `HARMONY_CLI_TOOLS_SHA256` 覆盖
 
-tag 带检查点号（如 `v0.0.10-r05`）时：APK 的 versionName 带 `-r05`，产物名也带；HAP 的平台只允许 `数字.数字.数字` 形式的 versionName，所以包内 `versionName=0.0.10`、r 号折算进 `versionCode`（公式 `1000000 + major*1e6 + minor*1e4 + patch*100 + r`），产物名仍带 `-r05`。
+tag 带检查点号（如 `v0.2.3.01` 或旧 `v0.0.10-r05`）时：APK 的 versionName 带检查点号，产物名带检查点号与 `-Android-ng`；HAP 平台只允许 `数字.数字.数字` 形式的 versionName，所以包内 `versionName=0.2.3`、检查点号折算进 `versionCode`（公式 `1000000 + major*1e6 + minor*1e4 + patch*100 + r`，`v0.2.3.01` → `1020301`），产物名带 `-Harmony-ng`。
 
 ### Actions Secrets
 
@@ -318,7 +323,7 @@ tag 带检查点号（如 `v0.0.10-r05`）时：APK 的 versionName 带 `-r05`�
 
 双平台同一原则：以下权限与用途明细按 Android 版列出，鸿蒙版按 HarmonyOS 权限模型对应实现。
 
-- **应用自身唯一的联网用途是「检查更新 / 下载更新」**，且只在你主动点击时才发起请求（读取 GitHub Releases 的最新版本并下载安装包，直连失败按镜像链回退；下载后本地重算 SHA-256 比对，不匹配即丢弃）——没有自动检查、没有后台联网、没有账号体系
+- **应用自身联网仅用于用户主动发起的「检查更新 / 下载更新」与「选择技」拉取公开技能库**：检查更新只在主动点击时读取 GitHub Releases 最新版并下载安装包（直连失败按镜像链回退，下载后本地重算 SHA-256 比对，不匹配即丢弃）；选择技仅在主动打开时拉取 WotaGei Wiki 公开技能库页面——没有自动检查、没有后台联网、没有账号体系
 - 应用不上传拍摄素材或遥测数据：无统计、无广告、无第三方分析
 - Android 系统备份 / 换机仅纳入白名单设置及收藏 / 标签的匹配元数据（相对目录、文件名、大小、时长）；不备份素材、URI、MediaStore ID 或整库，由系统及用户的备份设置控制
 - 拍摄素材只写入本机存储；对外分享只开放成片、更新包、诊断日志三类文件，不把整块存储交给系统分享组件

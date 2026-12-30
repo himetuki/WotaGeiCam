@@ -169,6 +169,16 @@ export function getGpuFrameCounters(): string {
   return glLib.getGpuFrameCounters();
 }
 
+/** 上屏健康串："ready(0/1),createErr,swapDrops,swappedFrames,consumedFrames" */
+export function getDisplayHealth(): string {
+  return glLib.getDisplayHealth();
+}
+
+/** 设置期望帧率（0 = 活跃默认；>0 = 固定目标帧率 24..120） */
+export function setExpectedFps(fps: number): void {
+  glLib.setExpectedFps(fps);
+}
+
 export function getGpuWrittenBytes(): number {
   return glLib.getGpuWrittenBytes();
 }

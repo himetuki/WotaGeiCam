@@ -10,8 +10,8 @@
  *    因此本侧以 **versionCode** 为准比较：远端 tag → `1000000 + major*1e6 + minor*1e4 +
  *    patch*100 + r`，与 CI 的注入公式逐字一致；上游的 versionName 字符串比较仍保留
  *    （`CompareVersions`），供纯逻辑对拍与文档口径。
- * 2. 产物名：鸿蒙资产是 `<tag>-signed-Harmony.hap` / `<tag>-unsigned-Harmony.hap`，
- *    不是安卓的 `-universal-release-Android.apk`；挑选优先 signed（可装；unsigned 仅供
+ * 2. 产物名：鸿蒙资产是 `<tag>-signed-Harmony-ng.hap` / `<tag>-unsigned-Harmony-ng.hap`（旧版兼容无 -ng），
+ *    不是安卓的 `-universal-release-Android-ng.apk`；挑选优先 signed（可装；unsigned 仅供
  *    结构校验），见 `ReleaseJson.pickAsset`。
  * 3. 段 3（releases/latest 的 302 → tag）在 OHOS 无可靠等价物：`@ohos.net.http` 自动跟随
  *    重定向且拿不到中间 Location（`maxRedirects` 是 API 23 的「上限」语义，不是「禁用」）。
@@ -63,7 +63,7 @@ export class UpdateConfig {
       return undefined;
     }
     const parts: Array<string> = directUrl.substring(prefix.length).split('/');
-    if (parts.length !== 2 || !new RegExp('^[vV]?[0-9]+\\.[0-9]+\\.[0-9]+(-r[0-9]+)?$').test(parts[0]) ||
+    if (parts.length !== 2 || !new RegExp('^[vV]?[0-9]+\\.[0-9]+\\.[0-9]+(\\.[0-9]{2}|-r[0-9]+)?$').test(parts[0]) ||
       !ReleaseJson.isSafeReleaseAssetName(parts[1])) {
       return undefined;
     }
@@ -110,9 +110,9 @@ export class CompareVersions {
   }
 
   /**
-   * 解析 `v0.0.7-r09` / `0.0.7` / `0.0.7-r02`（上游规则）：
-   * v/V 前缀剥掉；主版本必须**恰好三段**纯数字（多段少段都解析失败）；
-   * r 段 `-r` 后只允许纯数字（`v0.0.8-beta`、`v0.0.8-r01-x` 一律失败）。
+   * 解析 `v0.0.7-r09` / `0.0.7` / `0.0.7-r02` / `v0.2.3.01`：
+   * v/V 前缀剥掉；主版本必须**恰好三段**纯数字，或四段且第 4 段严格为两位检查点号（`v0.2.3.01`）；
+   * r 段 `-r` 后只允许纯数字（`v0.0.8-beta`、`v0.0.8-r01-x`、`v0.0.8.1` 一律失败）。
    */
   static parse(version: string): ParsedVersion | undefined {
     let s: string = version.trim();
@@ -137,11 +137,26 @@ export class CompareVersions {
       r = 0;
     }
     const parts: Array<string> = mainStr.split('.');
-    if (parts.length !== 3) {
+    let mainParts: Array<string> = parts;
+    if (parts.length === 4) {
+      if (rIdx >= 0) {
+        return undefined;
+      }
+      const checkpoint: string = parts[3];
+      if (!/^[0-9]{2}$/.test(checkpoint)) {
+        return undefined;
+      }
+      const rv: number = Number.parseInt(checkpoint, 10);
+      if (!Number.isFinite(rv)) {
+        return undefined;
+      }
+      r = rv;
+      mainParts = [parts[0], parts[1], parts[2]];
+    } else if (parts.length !== 3) {
       return undefined;
     }
     const main: Array<number> = [];
-    for (const p of parts) {
+    for (const p of mainParts) {
       if (!/^[0-9]+$/.test(p)) {
         return undefined;
       }
@@ -352,6 +367,11 @@ export class ReleaseJson {
     for (const a of assets) {
       if (ReleaseJson.isSafeReleaseAssetName(a.name)) {
         haps.push(a);
+      }
+    }
+    for (const a of haps) {
+      if (a.name.toLowerCase().indexOf('-signed-harmony-ng') >= 0) {
+        return a;
       }
     }
     for (const a of haps) {
@@ -634,11 +654,11 @@ export class RedirectProbe {
 
   /**
    * 段 3 无 JSON 资产列表，资产名从 tag 推导。鸿蒙 CI 的产物名是
-   * `<tag>-unsigned-Harmony.hap`（build-hap.yml），签署版为 `-signed-Harmony.hap`；
+   * `<tag>-unsigned-Harmony-ng.hap`（build-hap.yml），签署版为 `-signed-Harmony-ng.hap`；
    * 推导只能猜恒存在的那一枚。
    */
   static guessAssetName(tag: string): string {
-    return `${tag}-unsigned-Harmony.hap`;
+    return `${tag}-unsigned-Harmony-ng.hap`;
   }
 }
 

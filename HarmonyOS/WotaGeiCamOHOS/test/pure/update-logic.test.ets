@@ -224,11 +224,11 @@ test('redirect解析_从Location抠tag_资产名按鸿蒙产物推导', () => {
     RedirectProbe.tagFromLocation('https://github.com/himetuki/WotaGeiCam/releases/tag/v0.0.8-r01/'));
   assertNull(RedirectProbe.tagFromLocation('https://github.com/himetuki/WotaGeiCam/releases'));
   assertNull(RedirectProbe.tagFromLocation(''));
-  // build-hap.yml 的产物名：<tag>-unsigned-Harmony.hap / -signed-Harmony.hap
-  assertEq('v0.0.8-r01-unsigned-Harmony.hap', RedirectProbe.guessAssetName('v0.0.8-r01'));
+  // build-hap.yml 的产物名：<tag>-unsigned-Harmony-ng.hap / -signed-Harmony-ng.hap
+  assertEq('v0.0.8-r01-unsigned-Harmony-ng.hap', RedirectProbe.guessAssetName('v0.0.8-r01'));
   assertEq('https://github.com/himetuki/WotaGeiCam/releases/download/v0.0.8-r01/' +
-    'v0.0.8-r01-unsigned-Harmony.hap',
-    UpdateConfig.directDownloadUrl('v0.0.8-r01', 'v0.0.8-r01-unsigned-Harmony.hap'));
+    'v0.0.8-r01-unsigned-Harmony-ng.hap',
+    UpdateConfig.directDownloadUrl('v0.0.8-r01', 'v0.0.8-r01-unsigned-Harmony-ng.hap'));
 });
 
 // ------------------------------------------------------------------ 段 1→2→3 编排（网络注入假身）
@@ -284,10 +284,10 @@ test('编排_全JSON失败段3redirect给出tag与推导资产', async () => {
       'https://github.com/himetuki/WotaGeiCam/releases/tag/v0.0.8-r01');
   assertEq(ProbeKind.UPDATE_AVAILABLE, r.kind);
   assertEq('v0.0.8-r01', r.latestTag);
-  assertEq('v0.0.8-r01-unsigned-Harmony.hap', r.assetName);
+  assertEq('v0.0.8-r01-unsigned-Harmony-ng.hap', r.assetName);
   assertEq(-1, r.sizeBytes); // 段 3 无 size → 下载时用 Content-Length
   assertEq('https://github.com/himetuki/WotaGeiCam/releases/download/v0.0.8-r01/' +
-    'v0.0.8-r01-unsigned-Harmony.hap', r.downloadUrl);
+    'v0.0.8-r01-unsigned-Harmony-ng.hap', r.downloadUrl);
 });
 
 test('编排_远端不比本机新_即时报已是最新不再走后续段', async () => {
@@ -521,4 +521,44 @@ test('编排_不把说明里的安卓APK哈希当HAP校验值', async () => {
     async (url: string): Promise<string | undefined> => undefined);
   assertEq(ProbeKind.UPDATE_AVAILABLE, r.kind);
   assertNull(r.sha256);
+});
+
+// ------------------------------------------------------------------ 四段检查点号版本与 -ng 资产（v0.2.3.01）
+
+test('版本比较_四段检查点号解析_与CI versionCode一致', () => {
+  assertEq(0, CompareVersions.compare('0.2.3.01', 'v0.2.3.01'));
+  assertEq(1020301, CompareVersions.versionCodeOf('v0.2.3.01'));
+  assertTrue(CompareVersions.isNewerThanVersionCode(1020300, 'v0.2.3.01'));
+  assertFalse(CompareVersions.isNewerThanVersionCode(1020301, 'v0.2.3.01'));
+  assertTrue(CompareVersions.isNewerThanVersionCode(1020200, 'v0.2.3.01'));
+  // 与旧三段 r 号互比：v0.2.3.01（r=1）等价 v0.2.3-r01
+  assertEq(0, CompareVersions.compare('0.2.3.01', 'v0.2.3-r01'));
+  assertTrue(CompareVersions.isNewerAvailable('0.2.3-r00', 'v0.2.3.01'));
+  assertFalse(CompareVersions.isNewerAvailable('0.2.3.01', 'v0.2.3-r01'));
+  // 四段第 4 段必须严格两位，不能与 -r 混用
+  assertFalse(CompareVersions.isNewerAvailable('0.0.7-r09', 'v0.0.8.1'));
+  assertFalse(CompareVersions.isNewerAvailable('0.0.7-r09', 'v0.2.3.001'));
+  assertFalse(CompareVersions.isNewerAvailable('0.0.7-r09', 'v0.2.3.01-r02'));
+});
+
+test('SHA256SUMS_四段版本tag可拼出官方校验和URL', () => {
+  const asset: string = 'v0.2.3.01-signed-Harmony-ng.hap';
+  const direct: string = UpdateConfig.directDownloadUrl('v0.2.3.01', asset);
+  assertEq(UpdateConfig.directDownloadUrl('v0.2.3.01', 'SHA256SUMS'),
+    UpdateConfig.sha256SumsUrlFor(direct));
+  assertEq(UpdateConfig.directDownloadUrl('v0.0.12-r14', 'SHA256SUMS'),
+    UpdateConfig.sha256SumsUrlFor(
+      UpdateConfig.directDownloadUrl('v0.0.12-r14', 'v0.0.12-r14-signed-Harmony.hap')));
+});
+
+test('JSON提取_优先选择signed-Harmony-ng_回退无ng', () => {
+  const assetsNg: Array<ReleaseAsset> = [
+    new ReleaseAsset('v0.2.3.01-signed-Harmony.hap', 'https://x/a.hap', 10),
+    new ReleaseAsset('v0.2.3.01-signed-Harmony-ng.hap', 'https://x/b.hap', 20)
+  ];
+  assertEq('v0.2.3.01-signed-Harmony-ng.hap', ReleaseJson.pickAsset(assetsNg)!.name);
+  const assetsLegacy: Array<ReleaseAsset> = [
+    new ReleaseAsset('v0.2.3.01-signed-Harmony.hap', 'https://x/a.hap', 10)
+  ];
+  assertEq('v0.2.3.01-signed-Harmony.hap', ReleaseJson.pickAsset(assetsLegacy)!.name);
 });

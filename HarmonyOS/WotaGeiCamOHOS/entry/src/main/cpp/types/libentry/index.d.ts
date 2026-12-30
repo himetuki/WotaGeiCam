@@ -84,6 +84,10 @@ export const flushArcPending: () => number;
 export const drainArcDrops: () => string;
 export const measuredArcSrcFps: () => number;
 export const getGpuFrameCounters: () => string;
+/** 上屏健康串："ready(0/1),createErr,swapDrops,swappedFrames,consumedFrames" */
+export const getDisplayHealth: () => string;
+/** 设置期望帧率（0 = 活跃默认 30..120/60；>0 = 固定目标帧率 24..120） */
+export const setExpectedFps: (fps: number) => void;
 /** 已成功写入 muxer 的字节累计（轮转触发量；Stop 后 0） */
 export const getGpuWrittenBytes: () => number;
 /** 健康三格："trackAdded,muxStarted,samples"（1/0/整数） */

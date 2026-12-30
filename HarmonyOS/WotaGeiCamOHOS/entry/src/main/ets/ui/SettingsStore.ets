@@ -174,6 +174,8 @@ const KEY_ZEBRA_THRESHOLD_PCT: string = 'zebra_threshold_pct';
 const KEY_ZEBRA_DENSITY: string = 'zebra_density';
 const KEY_PEAKING_STRENGTH_PCT: string = 'peaking_strength_pct';
 const KEY_PEAKING_COLOR: string = 'peaking_color';
+/** 预览是否优先采用 XComponent SURFACE 硬件直出（默认开；分屏/运行期降级自动回退 TEXTURE） */
+const KEY_SURFACE_VIEW_DIRECT: string = 'surface_view_direct';
 
 /** 整数域钳制（监看四参数；坏值不让设置页崩，界面上限即域上限） */
 function clampPct(value: number, lo: number, hi: number): number {
@@ -267,6 +269,8 @@ export class CameraSettings {
   peakingStrengthPct: number = 60;
   /** 峰值颜色（PeakingColor 序号 0..4；上游默认 RED=4） */
   peakingColor: number = 4;
+  /** 预览是否优先采用 XComponent SURFACE 硬件直出（默认开；分屏/运行期降级自动回退 TEXTURE） */
+  surfaceViewDirect: boolean = true;
 }
 
 function asInt(value: number, fallback: number): number {
@@ -392,6 +396,8 @@ export class SettingsStore {
       s.peakingStrengthPct = typeof psRaw === 'number' ? clampPct(psRaw as number, 5, 95) : s.peakingStrengthPct;
       const pcRaw: preferences.ValueType = await store.get(KEY_PEAKING_COLOR, s.peakingColor);
       s.peakingColor = typeof pcRaw === 'number' ? clampPct(pcRaw as number, 0, 4) : s.peakingColor;
+      const svdRaw: preferences.ValueType = await store.get(KEY_SURFACE_VIEW_DIRECT, s.surfaceViewDirect);
+      s.surfaceViewDirect = typeof svdRaw === 'boolean' ? svdRaw as boolean : s.surfaceViewDirect;
     } catch (e) {
       Diag.w(TAG, `load settings failed, use defaults: ${e}`);
       return new CameraSettings();
@@ -474,6 +480,7 @@ export class SettingsStore {
     c.zebraDensity = s.zebraDensity;
     c.peakingStrengthPct = s.peakingStrengthPct;
     c.peakingColor = s.peakingColor;
+    c.surfaceViewDirect = s.surfaceViewDirect;
     return c;
   }
 
@@ -516,6 +523,7 @@ export class SettingsStore {
       await store.put(KEY_ZEBRA_DENSITY, s.zebraDensity);
       await store.put(KEY_PEAKING_STRENGTH_PCT, s.peakingStrengthPct);
       await store.put(KEY_PEAKING_COLOR, s.peakingColor);
+      await store.put(KEY_SURFACE_VIEW_DIRECT, s.surfaceViewDirect);
       await store.flush();
       return true;
     } catch (e) {

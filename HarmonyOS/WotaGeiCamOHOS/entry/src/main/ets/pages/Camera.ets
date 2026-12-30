@@ -131,6 +131,13 @@ import {
   EvPillPopup, FocusPillPopup, IsoPillPopup, ShutterPillPopup, WbPillPopup, pillEditableDuringRecording
 } from '../ui/ParamPills';
 import { LensSlot } from '../core/LensSlot';
+import {
+  STATUS_ACTIVE_INTERVAL_MS, STATUS_IDLE_INTERVAL_MS, UI_IDLE_TIMEOUT_MS, expectedXComponentFpsOf
+} from '../core/UiIdlePolicy';
+import {
+  DisplayHealthSnapshot, PreviewRenderMode, SurfaceDirectHealthGuard, parseDisplayHealth,
+  resolveUseSurfaceDirect
+} from '../core/SurfaceDirectPolicy';
 
 interface GlLibApi extends GlRecordLib {
   getInputSurfaceId: () => string;
@@ -164,6 +171,10 @@ interface GlLibApi extends GlRecordLib {
   getEchoStatus: () => string;
   /** 画面降噪核档位：0 关 / 1 完整核 / 2 轻量核（台侧按负载分档，见 core/Denoise.ets） */
   setDenoiseLevel: (level: number) => void;
+  /** EGL 直出上屏健康串："ready(0/1),createErr,swapDrops,swappedFrames,consumedFrames" */
+  getDisplayHealth: () => string;
+  /** XComponent 期望帧率：>0 锚定目标帧率；<=0 恢复活跃默认区间 */
+  setExpectedFps: (fps: number) => void;
 }
 
 const POLL_INTERVAL_MS: number = 100;
@@ -585,6 +596,18 @@ struct CameraPage {
   private lastReadoutMs: number = 0;
   /** 光晕状态读取拍点节流（状态定时器 200ms 跑，native 口按 500ms 读） */
   private lastGlowStatusMs: number = 0;
+  /** 无操作 UI 低刷新率（对齐 Android UiIdlePolicy）：3s 无交互切空闲低刷，有触摸/弹层恢复 */
+  private uiIdleLowRate: boolean = false;
+  private lastUserActivityMs: number = Date.now();
+  /** Surface 硬件直出健康守卫与降级延迟切换标志 */
+  private surfaceHealthGuard: SurfaceDirectHealthGuard = new SurfaceDirectHealthGuard();
+  private pendingSurfaceDegrade: boolean = false;
+  private lastHealthCheckMs: number = 0;
+  private lastHealthSwapDrops: number = 0;
+  private lastHealthSwappedFrames: number = 0;
+  private lastHealthConsumedFrames: number = 0;
+  private lastElapsedSec: number = -1;
+  private nativeLoading: boolean = false;
   private recordStartedAtMs: number = 0;
   private stopGraceTimer: number = -1;
   private stopReason: string = '';
@@ -663,6 +686,9 @@ struct CameraPage {
   @State safeBottom: number = 0;
   @State safeLeft: number = 0;
   @State safeRight: number = 0;
+  /** Surface 硬件直出偏好（SettingsStore.surfaceViewDirect 镜像）与运行时降级标志 */
+  @State surfaceDirectPrefOn: boolean = true;
+  @State surfaceDirectDegraded: boolean = false;
   /** 竖屏 Dock 第二行：既有 5 颗 + 末尾闪光（6 颗 layoutWeight 均分；2026-10-28） */
   private dockRow2Keys: Array<string> = HudSpec.DOCK_ROW2.concat(['flash', 'echo']);
 
@@ -747,6 +773,7 @@ struct CameraPage {
     this.levelSensor = sensor;
     this.levelAvailable = sensor.available;
     this.syncLevelDisplayDegrees();
+    sensor.setIdleLowRate(this.uiIdleLowRate);
     sensor.buzzEnabled = this.settings.levelBuzz;
   }
 
@@ -783,6 +810,7 @@ struct CameraPage {
 
   onPageShow(): void {
     this.pageVisible = true;
+    this.markUserActivity();
     if (this.disposed) {
       return;
     }
@@ -811,7 +839,22 @@ struct CameraPage {
         return;
       }
       const sizeChanged: boolean = s.sizeW !== this.settings.sizeW || s.sizeH !== this.settings.sizeH;
+      const directChanged: boolean = s.surfaceViewDirect !== this.surfaceDirectPrefOn;
       this.settings = s;
+      if (directChanged) {
+        if (s.surfaceViewDirect) {
+          this.surfaceHealthGuard.reset();
+          this.surfaceDirectDegraded = false;
+          this.pendingSurfaceDegrade = false;
+        }
+        this.resetDisplayHealthTracking();
+        this.surfaceDirectPrefOn = s.surfaceViewDirect;
+        if (this.cameraStarted) {
+          this.cameraStarted = false;
+          this.engine.stop();
+        }
+        this.surfaceId = '';
+      }
       // 设置页「补弧死区」与参数总线同键（default_arc_merge_deadband）：回页即把盘上真值
       // 发布给 GL/离线修复消费方（setArcMergeDeadband 同步 ArcMergeDeadband 快照）。
       this.params.setArcMergeDeadband(s.arcMergeDeadband);
@@ -842,6 +885,7 @@ struct CameraPage {
 
   onPageHide(): void {
     this.pageVisible = false;
+    this.setUiIdleLowRate(false);
     // 面板不跨页留存（返回取景页重新按需打开）
     this.glowOpen = false;
     this.toneSel = false;
@@ -909,6 +953,7 @@ struct CameraPage {
 
   aboutToDisappear(): void {
     this.disposed = true;
+    this.setUiIdleLowRate(false);
     this.hideFocusMark();
     this.cancelFocusRestore();
     this.pageVisible = false;
@@ -968,6 +1013,7 @@ struct CameraPage {
         return;
       }
       this.settings = s;
+      this.surfaceDirectPrefOn = s.surfaceViewDirect;
       this.settingsLoaded = true;
       this.gridOn = s.grid;
       this.refMask = s.refLines;
@@ -1040,15 +1086,173 @@ struct CameraPage {
     this.syncParamLabels();
   }
 
+  /** 硬件直出生效判定（GPU 管线 + 用户开关开启 + 非分屏 + 未降级） */
+  private useSurfaceDirect(): boolean {
+    return resolveUseSurfaceDirect(PreviewRenderMode.GPU, this.surfaceDirectPrefOn, this.splitOn,
+      this.splitOn ? 1 : 0, this.surfaceDirectDegraded);
+  }
+
+  /** 是否存在打开中的弹层/浮层（有则维持活跃高刷） */
+  private hasActiveOverlay(): boolean {
+    return this.activePill !== '' || this.curvePopupVisible || this.glowOpen || this.echoOpen ||
+      this.toneSel || this.markerPanelOpen || this.markerColorOpen || this.splitPickOpen;
+  }
+
+  /** 记录用户交互并退出空闲低刷 */
+  private markUserActivity(): void {
+    this.lastUserActivityMs = Date.now();
+    if (this.uiIdleLowRate) {
+      this.setUiIdleLowRate(false);
+    }
+  }
+
+  /** 切换空闲低刷态：同步水平仪降频过滤与 XComponent 期望帧率 */
+  private setUiIdleLowRate(idle: boolean): void {
+    if (this.uiIdleLowRate === idle) {
+      return;
+    }
+    this.uiIdleLowRate = idle;
+    const sensor: LevelSensor | undefined = this.levelSensor;
+    if (sensor !== undefined) {
+      sensor.setIdleLowRate(idle);
+    }
+    this.applyExpectedFps();
+  }
+
+  /** 下发 XComponent 期望帧率（活跃 0 = 默认区间；空闲按预览帧率锁定 30..60） */
+  private applyExpectedFps(): void {
+    const lib: GlLibApi | undefined = this.glLib;
+    if (lib === undefined) {
+      return;
+    }
+    try {
+      lib.setExpectedFps(expectedXComponentFpsOf(this.uiIdleLowRate, this.settings.fps));
+    } catch (e) {
+      Diag.w(WOTA_RECORD_TAG, `setExpectedFps failed: ${e}`);
+    }
+  }
+
+  /** 清空上屏健康检测基线（surface 重新挂载/重建时调用） */
+  private resetDisplayHealthTracking(): void {
+    this.lastHealthCheckMs = 0;
+    this.lastHealthSwapDrops = 0;
+    this.lastHealthSwappedFrames = 0;
+    this.lastHealthConsumedFrames = 0;
+  }
+
+  /** 健康守卫判定异常：空闲时立刻切回 TEXTURE 兼容模式；录制中延迟至停录后切换 */
+  private triggerSurfaceDegrade(reason: string): void {
+    Diag.w(WOTA_RECORD_TAG, `surface direct degraded: ${reason}`);
+    if (this.recording || this.stopPending) {
+      this.pendingSurfaceDegrade = true;
+      this.appendNotice('预览直出异常，停录后将自动切回兼容模式');
+      return;
+    }
+    this.pendingSurfaceDegrade = false;
+    this.surfaceDirectDegraded = true;
+    this.appendNotice('预览直出已自动切换为兼容纹理模式');
+  }
+
+  /** 每秒检查一次 native 上屏健康串（建面失败/短窗连续 swap 失败/出帧但上屏停滞） */
+  private checkDisplayHealth(now: number): void {
+    if (!this.useSurfaceDirect() || !this.cameraStarted || !this.pageVisible || this.disposed) {
+      return;
+    }
+    if (now - this.lastHealthCheckMs < 1000) {
+      return;
+    }
+    this.lastHealthCheckMs = now;
+    const lib: GlLibApi | undefined = this.glLib;
+    if (lib === undefined) {
+      return;
+    }
+    let raw: string = '';
+    try {
+      raw = lib.getDisplayHealth();
+    } catch (e) {
+      return;
+    }
+    const snap: DisplayHealthSnapshot | undefined = parseDisplayHealth(raw);
+    if (snap === undefined) {
+      return;
+    }
+    if (!snap.ready && snap.createErr !== 0) {
+      if (this.surfaceHealthGuard.onWindowSurfaceCreateFailed(snap.createErr)) {
+        this.triggerSurfaceDegrade(this.surfaceHealthGuard.degradeReason);
+      }
+      return;
+    }
+    const hasBaseline: boolean = this.lastHealthSwapDrops > 0 || this.lastHealthConsumedFrames > 0 ||
+      this.lastHealthSwappedFrames > 0;
+    if (hasBaseline) {
+      const newDrops: number = snap.swapDrops - this.lastHealthSwapDrops;
+      if (newDrops > 0) {
+        const steps: number = Math.min(newDrops, 4);
+        for (let i = 0; i < steps; i++) {
+          if (this.surfaceHealthGuard.onWindowSwapDropped(now)) {
+            this.triggerSurfaceDegrade(this.surfaceHealthGuard.degradeReason);
+            break;
+          }
+        }
+      }
+      if (!this.surfaceHealthGuard.degraded && snap.consumedFrames > this.lastHealthConsumedFrames) {
+        if (snap.swappedFrames <= this.lastHealthSwappedFrames) {
+          if (this.surfaceHealthGuard.onDisplayStall(snap.ready)) {
+            this.triggerSurfaceDegrade(this.surfaceHealthGuard.degradeReason);
+          }
+        } else {
+          this.surfaceHealthGuard.onDisplayHealthy();
+        }
+      }
+    }
+    this.lastHealthSwapDrops = snap.swapDrops;
+    this.lastHealthSwappedFrames = snap.swappedFrames;
+    this.lastHealthConsumedFrames = snap.consumedFrames;
+  }
+
+  /** XComponent surface 挂载/重建回调：首次加载模块；重建时停旧相机会话并轮询新 surfaceId */
+  private onCameraSurfaceLoaded(): void {
+    this.resetDisplayHealthTracking();
+    if (this.glLib === undefined) {
+      this.loadNativeModule();
+      return;
+    }
+    this.initNativeParams();
+    this.applyExpectedFps();
+    if (this.recording || this.stopPending) {
+      return;
+    }
+    if (this.cameraStarted) {
+      this.engine.stop().then((): void => {
+        if (this.disposed) {
+          return;
+        }
+        this.cameraStarted = false;
+        this.surfaceId = '';
+        this.startPolling();
+      });
+    } else {
+      this.surfaceId = '';
+      this.startPolling();
+    }
+  }
+
   private loadNativeModule(): void {
+    if (this.nativeLoading || this.glLib !== undefined) {
+      return;
+    }
+    this.nativeLoading = true;
     import('../camera/GlLibBridge').then((mod: ESObject): void => {
+      this.nativeLoading = false;
       if (this.disposed) {
         return;
       }
       this.glLib = mod as GlLibApi;
       this.initNativeParams();
+      this.applyExpectedFps();
       this.startPolling();
     }).catch((e: Object): void => {
+      this.nativeLoading = false;
       this.loading = false;
       this.message = `native module load failed: ${e}`;
     });
@@ -1683,6 +1887,7 @@ struct CameraPage {
     this.flushParamsNow();
     this.engine.applyPreviewFps(fps);
     this.closePill();
+    this.applyExpectedFps();
   }
 
   /** 光晕参数下发（GlowParams 字段 → native 十参，顺序逐字；enabled 转 0/1） */
@@ -2580,6 +2785,7 @@ struct CameraPage {
       this.refreshEchoStatus();
     } catch (e) {
     }
+    this.applyExpectedFps();
   }
 
   private setKeepScreenOn(on: boolean): void {
@@ -2601,12 +2807,22 @@ struct CameraPage {
       if (this.disposed) {
         return;
       }
-      if (this.recording) {
-        this.elapsedMs = Date.now() - this.recordStartedAtMs;
-      }
       const now: number = Date.now();
-      // 光晕运行期状态：复用本定时器，500ms 节流读 getGlowStatus（面板注记/提示行消费）
-      if (now - this.lastGlowStatusMs >= GLOW_STATUS_INTERVAL_MS) {
+      if (this.recording) {
+        const sec: number = Math.floor((now - this.recordStartedAtMs) / 1000);
+        if (sec !== this.lastElapsedSec) {
+          this.lastElapsedSec = sec;
+          this.elapsedMs = sec * 1000;
+        }
+      }
+      if (this.hasActiveOverlay()) {
+        this.markUserActivity();
+      } else if (!this.uiIdleLowRate && now - this.lastUserActivityMs >= UI_IDLE_TIMEOUT_MS) {
+        this.setUiIdleLowRate(true);
+      }
+      // 光晕/残影运行期状态与霜底板：活跃 500ms / 空闲 1000ms 节流
+      const statusInterval: number = this.uiIdleLowRate ? STATUS_IDLE_INTERVAL_MS : STATUS_ACTIVE_INTERVAL_MS;
+      if (now - this.lastGlowStatusMs >= statusInterval) {
         this.lastGlowStatusMs = now;
         this.refreshGlowStatus();
         this.refreshEchoStatus();
@@ -2625,6 +2841,7 @@ struct CameraPage {
           this.freeMb = VideoStore.freeSpaceMb(ctx);
         }
       }
+      this.checkDisplayHealth(now);
     }, 200);
   }
 
@@ -2734,6 +2951,7 @@ struct CameraPage {
     this.lastStopAtMs = 0;
     this.recordStartedAtMs = Date.now();
     this.elapsedMs = 0;
+    this.lastElapsedSec = 0;
     const audioNote: string = audioRequested && !micGranted ? '；无麦克风权限，本次仅录视频' : '';
     this.message = `录制中 ${w}x${h}@${fps} arc=${arcMode === 0 ? 'off' : (arcMode === 1 ? 'mend' : 'drop')}${audioNote}`;
     this.startRecordMonitor();
@@ -2868,6 +3086,7 @@ struct CameraPage {
     // 重录段重置起算：停录宽限期（AutoStopRules.stopGraceDelayMs）与计时显示都吃它，
     // 不重置会把"重录后立即停录"误判为已录很久而跳过宽限
     this.recordStartedAtMs = Date.now();
+    this.lastElapsedSec = 0;
     this.appendNotice(`录制未产出，自动重试 ${attempt}/${this.healthWindow.maxAttempts}`);
     this.startRecordMonitor();
     this.startHealthMonitor();
@@ -3060,6 +3279,7 @@ struct CameraPage {
     }
     this.stopPending = false;
     this.elapsedMs = 0;
+    this.lastElapsedSec = -1;
     this.recordStartedAtMs = 0;
     if (autoReason !== '') {
       this.stopReason = this.stopReason === '' ? autoReason : this.stopReason;
@@ -3091,6 +3311,13 @@ struct CameraPage {
     }
     // 停录终态：磁带让出后探针可恢复采样（页面不可见/相机已失时 want 为 false，不会误启）
     this.syncAudioProbe();
+    if (this.pendingSurfaceDegrade) {
+      this.pendingSurfaceDegrade = false;
+      if (!this.surfaceDirectDegraded) {
+        this.surfaceDirectDegraded = true;
+        this.appendNotice('预览直出已自动切换为兼容纹理模式');
+      }
+    }
     return summary;
   }
 
@@ -4072,7 +4299,8 @@ struct CameraPage {
       return;
     }
     const now: number = Date.now();
-    if (now - this.lastFrostBoardMs < 500) {
+    const minInterval: number = this.uiIdleLowRate ? STATUS_IDLE_INTERVAL_MS : STATUS_ACTIVE_INTERVAL_MS;
+    if (now - this.lastFrostBoardMs < minInterval) {
       return;
     }
     this.lastFrostBoardMs = now;
@@ -4420,14 +4648,25 @@ struct CameraPage {
       // 整层缩到左半屏（transformOrigin 左缘中点，与上游 graphicsLayer 同式：
       // x' = x·s 自然收进左半，y 以中线为原点纵向居中）；弹层/浮层挂在变换层之外不随缩放。
       Stack() {
-      XComponent({ id: 'wotaCamera', type: XComponentType.SURFACE, libraryname: 'entry' })
-      .accessibilityText('取景画面')
-      .accessibilityDescription('点按对焦，长按锁定对焦')
-        .onLoad((): void => {
-          this.loadNativeModule();
-        })
-        .height('100%')
-        .width('100%')
+      if (this.useSurfaceDirect()) {
+        XComponent({ id: 'wotaCamera', type: XComponentType.SURFACE, libraryname: 'entry' })
+          .accessibilityText('取景画面')
+          .accessibilityDescription('点按对焦，长按锁定对焦')
+          .onLoad((): void => {
+            this.onCameraSurfaceLoaded();
+          })
+          .height('100%')
+          .width('100%')
+      } else {
+        XComponent({ id: 'wotaCameraTex', type: XComponentType.TEXTURE, libraryname: 'entry' })
+          .accessibilityText('取景画面')
+          .accessibilityDescription('点按对焦，长按锁定对焦')
+          .onLoad((): void => {
+            this.onCameraSurfaceLoaded();
+          })
+          .height('100%')
+          .width('100%')
+      }
 
       // 取景参考线（11 档位掩码，设置页多选；`gridOn` 额外并入三分法网格）。
       // aspect 传 0 = 铺满整屏：本侧预览是 XComponent 全屏直出，未做 letterbox 几何（登记）。
@@ -5489,5 +5728,8 @@ struct CameraPage {
     .width('100%')
     .height('100%')
     .backgroundColor(Color.Black)
+    .onTouch((_event: TouchEvent): void => {
+      this.markUserActivity();
+    })
   }
 }

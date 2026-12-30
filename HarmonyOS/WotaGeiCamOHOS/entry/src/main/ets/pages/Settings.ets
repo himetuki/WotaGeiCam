@@ -837,6 +837,15 @@ struct Settings {
             this.settings.arcMode = index === 1 ? 2 : 1;
             this.persist();
           })
+        this.cardDivider()
+        this.valueRow('默认渲染模式', 'GPU（硬件管线）')
+        this.cardDivider()
+        this.switchRow('Surface 硬件直出',
+          '默认开启，通过 XComponent SURFACE 直出画面以降低合成功耗；分屏或异常时自动降级回纹理合成',
+          this.settings.surfaceViewDirect, true, (on: boolean): void => {
+            this.settings.surfaceViewDirect = on;
+            this.persist();
+          })
         if (this.settings.arcMode === 1) {
           this.cardDivider()
           // 与上游 FPS 弹层同一枚「并入门槛」：差分死区 D（0..32，逐格，无吸附）。

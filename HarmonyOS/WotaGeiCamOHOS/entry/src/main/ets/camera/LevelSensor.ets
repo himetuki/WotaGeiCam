@@ -18,6 +18,7 @@ import { vibrator } from '@kit.SensorServiceKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { Diag } from '../diag/Diag';
 import { LevelConst, LevelMath } from '../core/LevelMath';
+import { shouldEmitLevelSample } from '../core/UiIdlePolicy';
 
 const TAG: string = 'WotaSensor';
 
@@ -57,6 +58,10 @@ export class LevelSensor {
   private pitchValue: number = 0;
   private levelValue: boolean = false;
   private samplesSeen: number = 0;
+  /** 空闲低刷态（无操作超时后降频到 10Hz 并过滤微抖；大幅转动仍即时直通） */
+  private idleLowRate: boolean = false;
+  private lastRollEmitMs: number = 0;
+  private lastPitchEmitMs: number = 0;
   private watchdogRetries: number = 0;
   private watchdogTimer: number = -1;
   /** 传感器回调（同一个函数引用：off 时能精确解绑） */
@@ -93,6 +98,11 @@ export class LevelSensor {
    */
   setDisplayDegrees(degrees: number): void {
     this.displayDegrees = ((Math.trunc(degrees) % 360) + 360) % 360;
+  }
+
+  /** 空闲低刷切换（无操作 3s 后降频；交互时立即恢复活跃阈值） */
+  setIdleLowRate(idle: boolean): void {
+    this.idleLowRate = idle;
   }
 
   /** 开始采样；重复调用无副作用 */
@@ -141,6 +151,8 @@ export class LevelSensor {
     this.sy = Number.NaN;
     this.sz = Number.NaN;
     this.primed = false;
+    this.lastRollEmitMs = 0;
+    this.lastPitchEmitMs = 0;
   }
 
   // ------------------------------------------------------------------ 采样与发布
@@ -181,10 +193,13 @@ export class LevelSensor {
     if (!this.primed) {
       // 首帧只落值、不震动：否则一进取景页就震一下
       this.primed = true;
+      const nowMs: number = Date.now();
       this.pitchValue = pitchDeg;
+      this.lastPitchEmitMs = nowMs;
       if (rollValid) {
         this.rollValue = rollDeg;
       }
+      this.lastRollEmitMs = nowMs;
       this.levelValue = rollValid && LevelMath.isLevelOf(rollDeg);
       this.publish();
       return;
@@ -192,25 +207,32 @@ export class LevelSensor {
     // 俯仰过 0° 与左右回正是两路独立提示，不能共用 roll 那条早退路径。
     // 回正震动挂在「落值」闸门内侧（与 roll 走 levelValue 边沿同一结构）：
     // 被节流吞掉的帧不落值，若在闸门外拿旧值当「上一状态」，慢速跨进容差带时会逐帧重触发成连震。
-    if (Math.abs(pitchDeg - this.pitchValue) >= LevelConst.EMIT_STEP_DEG) {
+    const nowMs: number = Date.now();
+    let changed: boolean = false;
+    if (shouldEmitLevelSample(this.pitchValue, pitchDeg, nowMs - this.lastPitchEmitMs, this.idleLowRate)) {
       const pitchWasLevel: boolean = LevelMath.isLevelOf(this.pitchValue);
       this.pitchValue = pitchDeg;
+      this.lastPitchEmitMs = nowMs;
+      changed = true;
       if (!pitchWasLevel && LevelMath.isLevelOf(pitchDeg)) {
         this.buzz();
       }
     }
-    if (!rollValid || Math.abs(rollDeg - this.rollValue) < LevelConst.EMIT_STEP_DEG) {
+    if (!rollValid ||
+      !shouldEmitLevelSample(this.rollValue, rollDeg, nowMs - this.lastRollEmitMs, this.idleLowRate)) {
+      if (changed) {
+        this.publish();
+      }
       return;
     }
     this.rollValue = rollDeg;
+    this.lastRollEmitMs = nowMs;
     const level: boolean = LevelMath.isLevelOf(rollDeg);
-    if (level === this.levelValue) {
-      this.publish();
-      return;
-    }
-    this.levelValue = level;
-    if (level) {
-      this.buzz();
+    if (level !== this.levelValue) {
+      this.levelValue = level;
+      if (level) {
+        this.buzz();
+      }
     }
     this.publish();
   }
