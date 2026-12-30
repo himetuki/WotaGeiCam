@@ -46,11 +46,13 @@ class RbuildWiringGuardTest {
     /** gradle 侧判据：真身与突变体都吃这一把尺 */
     private fun missingGradleWires(text: String): List<String> = listOf(
         text.contains("findProperty(\"rbuild\")") to
-            "-Prbuild 属性读取必须在位（删掉后 CI tag 的 r 段与本地检查点都进不了版本名）",
+            "-Prbuild 属性读取必须在位（删掉后 CI tag 的检查点号与本地检查点都进不了版本名）",
         text.contains("removePrefix(\"r\")") to
-            "必须归一接受 \"r08\" 形态（removePrefix(\"r\")）",
-        text.contains("\"-r\$rbuildProp\"") to
-            "r 后缀必须拼成 \"-r<r号>\"（形如 -r08）",
+            "必须归一接受 \"r08\" / \"08\" 形态（removePrefix(\"r\")）",
+        text.contains("\"%02d\".format(it)") to
+            "检查点号必须补零到两位（\"%02d\".format(it)）",
+        text.contains("else \".\$rbuildProp\"") to
+            "后缀必须拼成 \".XY\"（形如 .01），不再用旧 -rNN",
         text.contains("val appVersionName = appVersionBase + rSuffix") to
             "appVersionName 必须由 appVersionBase + rSuffix 拼接（versionName/BuildConfig/产物名全靠它连锁）",
         text.contains("versionName = appVersionName") to
@@ -59,10 +61,14 @@ class RbuildWiringGuardTest {
 
     /** workflow 侧判据 */
     private fun missingWorkflowWires(text: String): List<String> = listOf(
+        text.contains("^[0-9]+\\.[0-9]+\\.[0-9]+\\.([0-9]{2})$") to
+            "必须支持四段新格式 tag（v0.0.12.01）提取检查点号的正则",
+        text.contains("BASH_REMATCH[1]") to
+            "必须从四段新格式 tag 提取两位检查点号（BASH_REMATCH[1]）",
         text.contains("*-r*)") to
-            "tag r 段提取的 case 模式（*-r*）必须在位",
+            "旧格式兼容分支的 case 模式（*-r*）必须在位",
         text.contains("\${GITHUB_REF_NAME##*-r}") to
-            "必须从 ref_name 截出 r 段（\${GITHUB_REF_NAME##*-r}）",
+            "旧格式兼容分支必须从 ref_name 截出 r 段（\${GITHUB_REF_NAME##*-r}）",
         text.contains("EXTRA_PROPS=-Prbuild=") to
             "必须构造 EXTRA_PROPS=-Prbuild=<r>（非空才透传，向后兼容旧行为）",
         text.contains("rbuild:") to

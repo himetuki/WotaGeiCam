@@ -11,25 +11,26 @@ plugins {
 }
 
 // 版本单一来源：defaultConfig 与产物命名共用。
-// r 号 = 本地检查点/CI tag（v0.0.7-r08）的 r 段：命令行/CI 传 -Prbuild=08（也接受 r08），
-// 归一成 "-r08" 后缀拼进 appVersionName → versionName / BuildConfig.VERSION_NAME（设置页显示）
-// / archivesName（产物名 WotaGeiCam-v0.0.7-r08-release.apk）全部连锁携带；
-// versionCode 不含 r，r 变体之间覆盖安装不受影响。属性空白/缺失 → 无后缀，回退纯 appVersionBase。
+// 检查点号 = 新格式 tag（v0.0.12.01）第四段或旧格式 tag（v0.0.12-r01）r 段：命令行/CI 传
+// -Prbuild=01（也接受 1 / r01），归一补零到两位成 ".01" 后缀拼进 appVersionName → versionName
+// / BuildConfig.VERSION_NAME（设置页显示）/ archivesName（产物名 WotaGeiCam-v0.0.12.01-release.apk）
+// 全部连锁携带；versionCode 不含检查点号，检查点变体之间覆盖安装不受影响。属性空白/缺失 → 无后缀，回退纯 appVersionBase。
 val appVersionCode = 12
 val appVersionBase = "0.0.12"
 val rbuildProp = (project.findProperty("rbuild") as? String)?.trim().orEmpty().removePrefix("r")
-val rSuffix = if (rbuildProp.isEmpty()) "" else "-r$rbuildProp"
+    .let { raw -> if (raw.isEmpty()) "" else raw.toIntOrNull()?.let { "%02d".format(it) } ?: raw }
+val rSuffix = if (rbuildProp.isEmpty()) "" else ".$rbuildProp"
 val appVersionName = appVersionBase + rSuffix
 
-// r 包必须带 r 号：更新器把“无 r 号”记为 r=0，会误把旧的 r14 当新版。
+// 检查点包必须带检查点号：无后缀无法区分 v0.0.12.XY 检查点，更新器也会把无号当基础版。
 // 只在请求 packageReleaseWithBuildId 时硬拦，普通 assemble/测试不受影响。
 val packagingWithBuildId = gradle.startParameter.taskNames.any {
     it.substringAfterLast(':') == "packageReleaseWithBuildId"
 }
 if (packagingWithBuildId && rbuildProp.isEmpty()) {
     throw GradleException(
-        "packageReleaseWithBuildId 必须带 -Prbuild=NN（例如 -Prbuild=23）：" +
-            "否则 versionName 没有 -rNN，设置页不显示 r 包号，更新器会把旧 r 包当新版。"
+        "packageReleaseWithBuildId 必须带 -Prbuild=NN（例如 -Prbuild=01）：" +
+            "否则 versionName 没有 .NN 后缀，设置页不显示检查点包号，更新器会把旧包当新版。"
     )
 }
 
