@@ -106,9 +106,15 @@ import { AbRange } from '../player/PlayerModel';
 import { RefLine, RefLineEntry, RefLineType } from '../core/RefLine';
 import { HUD_ROW_GAP_DP, hudPerRowFor, hudRoomDp } from '../core/HudMetrics';
 import {
-  GridSpan, HudEntry, HudGridItem, HudGridPlan, HudLayoutTable, HudZone, ReadoutRowPlan,
-  gridSpanOf, hudGridRowPitchPx, hudRowGroups, planReadoutRow, rightDockPacksLevelAndVolumeCells
+  GridBox, GridSpan, HudEntry, HudGridItem, HudGridPlan, HudLayoutTable, HudPageCell,
+  HudTopAction, HudZone, ReadoutRowPlan, gridSpanOf, hudGridRowPitchPx, hudRowGroups, hudTopActionKey,
+  planReadoutRow, rightDockPacksLevelAndVolumeCells
 } from '../core/HudLayout';
+import {
+  HudPointPx, defaultFinePageCellsOf, effectiveDockFineCell, effectiveFinePageCells,
+  effectiveTopActionCells, fineDockSpanOf, finePageCellOffsetPx, finePageCellPx, finePageGridBoxOf,
+  finePageGridOriginPx, finePageSpanOf, fineTopActionSpan, fixedSettingsCellOf
+} from '../core/HudPageGrid';
 import { capacityTierText, freeSpaceShort, recordRemainSecOf, recordRemainText, sizePillText, sizeTierShort, zoomPillText } from '../core/HudPillText';
 import { UserSettings } from '../core/UserSettings';
 import { FocusTapArbiter, FocusTapMath } from '../core/FocusTap';
@@ -119,7 +125,8 @@ import { HudSpec } from '../ui/HudSpec';
 import { HudColor, HudShape, HudSpace, HudTouch, HudType, PageColor } from '../ui/HudTokens';
 import { HudChipModel } from '../ui/HudChipModel';
 import {
-  HudBottomBand, HudBottomZone, HudChip, HudDockZone, HudReadoutZone, HudTopChrome, HudTopZone, Hzt
+  HudBottomBand, HudBottomZone, HudChip, HudDockZone, HudIconButton, HudReadoutZone, HudTopActionButton,
+  HudTopChrome, HudTopZone, Hzt
 } from '../ui/HudZones';
 import { CurvePopup } from '../ui/CurvePopup';
 import { GlowPanel } from '../ui/GlowPanel';
@@ -215,6 +222,78 @@ const GLOW_STATUS_INTERVAL_MS: number = 500;
 const PILL_CURVE_ID: string = 'pill_curve';
 /** 站位线圆钮（右上簇第四枚；控件浮层/选色浮层的锚点实测 id） */
 const MARKER_BTN_ID: string = 'marker_btn';
+
+/** 细网格录制页：普通独立控件渲染项 */
+class FineEntryRender {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  model: HudChipModel;
+  isTopInfo: boolean;
+
+  constructor(id: string, x: number, y: number, width: number, height: number,
+    model: HudChipModel, isTopInfo: boolean) {
+    this.id = id;
+    this.x = x;
+    this.y = y;
+    this.width = width;
+    this.height = height;
+    this.model = model;
+    this.isTopInfo = isTopInfo;
+  }
+
+  key(): string {
+    return `${this.id}|${this.x}|${this.y}|${this.width}|${this.height}|${this.model.key()}`;
+  }
+}
+
+/** 细网格录制页：顶部 4 可编辑按钮 + 固定设置钮 */
+class FineTopBtnRender {
+  actionKey: string;
+  kind: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  btnId: string;
+
+  constructor(actionKey: string, kind: string, x: number, y: number, width: number,
+    height: number, btnId: string) {
+    this.actionKey = actionKey;
+    this.kind = kind;
+    this.x = x;
+    this.y = y;
+    this.width = width;
+    this.height = height;
+    this.btnId = btnId;
+  }
+
+  key(): string {
+    return `${this.actionKey}_${this.x}_${this.y}_${this.width}_${this.height}`;
+  }
+}
+
+/** 细网格录制页：底栏 Dock 落位与旋转态 */
+class FineDockRender {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  showLens: boolean;
+  rotationDeg: number;
+
+  constructor(x: number, y: number, width: number, height: number,
+    showLens: boolean, rotationDeg: number) {
+    this.x = x;
+    this.y = y;
+    this.width = width;
+    this.height = height;
+    this.showLens = showLens;
+    this.rotationDeg = rotationDeg;
+  }
+}
 
 /**
  * native 状态串 → core.GlowStatus（纯数据；enabled 由用户开关给，native 只报链侧事实）。
@@ -1261,7 +1340,7 @@ struct CameraPage {
       this.brightReadout = bReadout;
     }
     const bBottom: boolean = this.sampleRectBright(this.brightBottom,
-      this.hudBottomX(), this.hudBottomY(), this.hudBottomW, this.hudBottomH,
+      this.hudFineBottomX(), this.hudFineBottomY(), this.hudFineBottomW(), this.hudFineBottomH(),
       grid, pLeft, pTop, pRight, pBottom);
     if (bBottom !== this.brightBottom) {
       this.brightBottom = bBottom;
@@ -3967,6 +4046,229 @@ struct CameraPage {
     return this.lensLabel;
   }
 
+  // ---- 整页 GCD 细网格录制页（hud_layout 带 `;G`/`;K`/`;A` 时启用；默认表零回归走原五容器）----
+
+  private hudFineActive(): boolean {
+    return this.readoutTable().hasFineLayout();
+  }
+
+  private hudFineTallScreen(): boolean {
+    return Math.min(this.winWvp, this.winHvp) >= 600;
+  }
+
+  private hudFineCellVp(): number {
+    return finePageCellPx(this.hudFineTallScreen(), 1);
+  }
+
+  private hudFineSafeW(): number {
+    return Math.max(120, this.winWvp - this.safeLeft - this.safeRight);
+  }
+
+  private hudFineSafeH(): number {
+    return Math.max(120, this.winHvp - this.safeTop - this.safeBottom);
+  }
+
+  private hudFineOrigin(): HudPointPx {
+    return finePageGridOriginPx(this.hudFineSafeW(), this.hudFineSafeH(), Hzt.EDGE_PAD,
+      this.hudFineCellVp());
+  }
+
+  private hudFineBox(): GridBox {
+    const origin: HudPointPx = this.hudFineOrigin();
+    return finePageGridBoxOf(this.hudFineSafeW(), this.hudFineSafeH(), this.hudFineCellVp(),
+      origin.x, origin.y);
+  }
+
+  private hudFineVisibleIds(): Set<string> {
+    const visible: Set<string> = this.hudVisibleEntryIds();
+    if (HudItems.isOn(this.hudItemsMask, HudItem.BITRATE)) {
+      visible.add(HudEntry.ofItem(HudItem.BITRATE).id);
+    }
+    return visible;
+  }
+
+  private hudFineEntries(): Array<FineEntryRender> {
+    const out: Array<FineEntryRender> = [];
+    const tall: boolean = this.hudFineTallScreen();
+    const cellVp: number = this.hudFineCellVp();
+    const origin: HudPointPx = this.hudFineOrigin();
+    const box: GridBox = this.hudFineBox();
+    const visible: Set<string> = this.hudFineVisibleIds();
+    const table: HudLayoutTable = this.readoutTable();
+    const defaults: Map<string, HudPageCell> = defaultFinePageCellsOf(visible, box, tall,
+      this.isLandscape, false, 5);
+    const effective: Map<string, HudPageCell> = effectiveFinePageCells(table, defaults, visible, box, tall);
+    effective.forEach((cell: HudPageCell, id: string): void => {
+      const entry: HudEntry | undefined = HudEntry.fromId(id);
+      if (entry === undefined) {
+        return;
+      }
+      const item: HudItem | undefined = entry.item;
+      const model: HudChipModel | undefined = item === HudItem.BITRATE
+        ? this.hudReadoutModel(HudItem.BITRATE)
+        : this.hudEntryModel(entry);
+      if (model === undefined) {
+        return;
+      }
+      const span: GridSpan = finePageSpanOf(entry, tall);
+      const off: HudPointPx = finePageCellOffsetPx(cell, cellVp, origin);
+      const isTopInfo: boolean = entry.pill === CamPill.SIZE || entry.pill === CamPill.STORAGE;
+      out.push(new FineEntryRender(entry.id, this.safeLeft + off.x, this.safeTop + off.y,
+        span.cols * cellVp, span.rows * cellVp, model, isTopInfo));
+    });
+    return out;
+  }
+
+  private hudFineTopButtons(): Array<FineTopBtnRender> {
+    const out: Array<FineTopBtnRender> = [];
+    const tall: boolean = this.hudFineTallScreen();
+    const cellVp: number = this.hudFineCellVp();
+    const origin: HudPointPx = this.hudFineOrigin();
+    const box: GridBox = this.hudFineBox();
+    const table: HudLayoutTable = this.readoutTable();
+    const actions: Map<string, HudPageCell> = effectiveTopActionCells(table, box, true, tall);
+    const span: GridSpan = fineTopActionSpan(tall);
+    const markerKey: string = hudTopActionKey(HudTopAction.MARKER);
+    actions.forEach((cell: HudPageCell, key: string): void => {
+      const off: HudPointPx = finePageCellOffsetPx(cell, cellVp, origin);
+      let kind: string = 'skill';
+      if (key === hudTopActionKey(HudTopAction.STANCE)) {
+        kind = 'stance';
+      } else if (key === markerKey) {
+        kind = 'marker';
+      } else if (key === hudTopActionKey(HudTopAction.SPLIT)) {
+        kind = 'split';
+      }
+      out.push(new FineTopBtnRender(key, kind, this.safeLeft + off.x, this.safeTop + off.y,
+        span.cols * cellVp, span.rows * cellVp, key === markerKey ? MARKER_BTN_ID : ''));
+    });
+    const fixed: HudPageCell = fixedSettingsCellOf(box, tall);
+    const fixedOff: HudPointPx = finePageCellOffsetPx(fixed, cellVp, origin);
+    out.push(new FineTopBtnRender('SETTINGS', 'gear', this.safeLeft + fixedOff.x, this.safeTop + fixedOff.y,
+      span.cols * cellVp, span.rows * cellVp, ''));
+    return out;
+  }
+
+  private hudFineDock(): FineDockRender {
+    const tall: boolean = this.hudFineTallScreen();
+    const cellVp: number = this.hudFineCellVp();
+    const origin: HudPointPx = this.hudFineOrigin();
+    const box: GridBox = this.hudFineBox();
+    const table: HudLayoutTable = this.readoutTable();
+    const showLens: boolean = table.pageCellOf(HudEntry.ofPill(CamPill.LENS)) === undefined;
+    const rot: number = table.dockRotationDeg;
+    const cell: HudPageCell = effectiveDockFineCell(table, box, showLens, tall);
+    const span: GridSpan = fineDockSpanOf(showLens, rot, tall);
+    const off: HudPointPx = finePageCellOffsetPx(cell, cellVp, origin);
+    return new FineDockRender(this.safeLeft + off.x, this.safeTop + off.y,
+      span.cols * cellVp, span.rows * cellVp, showLens, rot);
+  }
+
+  private hudFineBottomX(): number {
+    if (this.hudFineActive()) {
+      return this.hudFineDock().x;
+    }
+    return this.hudBottomX();
+  }
+
+  private hudFineBottomY(): number {
+    if (this.hudFineActive()) {
+      return this.hudFineDock().y;
+    }
+    return this.hudBottomY();
+  }
+
+  private hudFineBottomW(): number {
+    if (this.hudFineActive()) {
+      return this.hudFineDock().width;
+    }
+    return this.hudBottomW;
+  }
+
+  private hudFineBottomH(): number {
+    if (this.hudFineActive()) {
+      return this.hudFineDock().height;
+    }
+    return this.hudBottomH;
+  }
+
+  private hudFineBright(item: FineEntryRender): boolean {
+    const cy: number = item.y + item.height / 2;
+    if (cy < this.winHvp * 0.3) {
+      return this.brightTop;
+    }
+    if (cy > this.winHvp * 0.7) {
+      return this.brightBottom;
+    }
+    return item.x + item.width / 2 < this.winWvp * 0.5 ? this.brightLeft : this.brightRight;
+  }
+
+  private hudFineTopSelected(kind: string): boolean {
+    if (kind === 'skill') {
+      return this.skillSelectedCount > 0;
+    }
+    if (kind === 'marker') {
+      return this.markerPanelOpen;
+    }
+    if (kind === 'split') {
+      return this.splitOn;
+    }
+    return false;
+  }
+
+  private hudFineTopEnabled(kind: string): boolean {
+    return kind === 'gear' ? (!this.recording && !this.stopPending) : true;
+  }
+
+  private hudFineTopA11y(kind: string): string {
+    if (kind === 'gear') {
+      return '设置';
+    }
+    if (kind === 'skill') {
+      return '选择技';
+    }
+    if (kind === 'stance') {
+      return 'AI 站位';
+    }
+    if (kind === 'marker') {
+      return '站位指示线';
+    }
+    return '分屏';
+  }
+
+  private hudFineTopA11yDesc(kind: string): string {
+    if (kind === 'skill') {
+      return this.skillSelectedCount > 0 ? `已选 ${this.skillSelectedCount} 项` : '未选择技';
+    }
+    return '';
+  }
+
+  private onHudTopActionTap(kind: string): void {
+    if (kind === 'skill') {
+      this.skillPickerOpen = true;
+      return;
+    }
+    if (kind === 'stance') {
+      this.stanceGuideOpen = true;
+      return;
+    }
+    if (kind === 'marker') {
+      this.toggleMarkerPanel();
+      return;
+    }
+    if (kind === 'split') {
+      if (this.recording || this.stopPending) {
+        this.message = '录制中不可切换分屏';
+        return;
+      }
+      this.toggleSplit();
+      return;
+    }
+    if (kind === 'gear') {
+      this.openSettingsPage();
+    }
+  }
+
   /** 条目 id → 动作（`P<n>` = 控件，`H<n>` = 读数） */
   private onHudEntryTap(id: string): void {
     const entry: HudEntry | undefined = HudEntry.fromId(id);
@@ -4898,6 +5200,7 @@ struct CameraPage {
         )
         .position({ x: 0, y: 0 })
 
+      if (!this.hudFineActive()) {
       // 顶栏（待机：SIZE · STORAGE；录制/停止：计时或状态文案）
       Row() {
         HudTopZone({
@@ -5075,6 +5378,140 @@ struct CameraPage {
         this.hudBottomW = area.width as number;
         this.hudBottomH = area.height as number;
       })
+      } else {
+        // 细网格模式（hud_layout 含 `;G`/`;K`/`;A`）：整页 GCD 自由排布
+        if (this.recording || this.stopPending) {
+          Row() {
+            HudTopZone({
+              sizeText: this.hudSizeText(),
+              sizeVisible: false,
+              storageText: this.hudStorageText(),
+              storageVisible: false,
+              storageWarn: this.hudStorageWarn(),
+              recording: this.recording,
+              stopPending: this.stopPending,
+              elapsedText: this.hudElapsedText(),
+              brightScene: this.brightTop,
+              onSizeTap: (): void => {
+                this.openPill('size', this.pillIdOf(CamPill.SIZE));
+              },
+              onStorageTap: (): void => {
+                this.openPill('storage', this.pillIdOf(CamPill.STORAGE));
+              }
+            })
+          }
+          .constraintSize({ maxWidth: Math.max(120, this.winWvp - this.safeLeft - this.safeRight - 2 * Hzt.EDGE_PAD) })
+          .position({ x: this.hudTopX(), y: this.hudTopY() })
+          .onAreaChange((_old: Area, area: Area): void => {
+            this.hudTopW = area.width as number;
+            this.hudTopH = area.height as number;
+          })
+        }
+
+        ForEach(this.hudFineEntries(), (item: FineEntryRender): void => {
+          if (!item.isTopInfo || (!this.recording && !this.stopPending)) {
+            Row() {
+              if (item.model.icon === 'level' || item.model.icon === 'volume' || item.model.icon === 'bt') {
+                this.hudDockSpecial(item.model.icon, item.model.id)
+              } else if (item.model.icon === 'refline' || item.model.icon === 'flashOff'
+                || item.model.icon === 'flashOn' || item.model.icon === 'flashAuto'
+                || item.model.icon === 'flashTorch') {
+                HudIconButton({
+                  kind: item.model.icon,
+                  selected: item.model.selected,
+                  chipEnabled: item.model.enabled,
+                  brightScene: this.hudFineBright(item),
+                  buttonSize: item.model.icon === 'refline' ? Hzt.REFLINE_BTN : Hzt.ICON_BTN,
+                  glyph: item.model.icon === 'refline' ? Hzt.REFLINE_GLYPH : Hzt.ICON_GLYPH,
+                  onTap: (): void => {
+                    this.onHudEntryTap(item.model.id);
+                  }
+                })
+              } else {
+                HudChip({
+                  main: item.model.main,
+                  secondary: item.model.secondary,
+                  selected: item.model.selected,
+                  chipEnabled: item.model.enabled,
+                  brightScene: this.hudFineBright(item),
+                  padH: item.model.standard ? Hzt.CHIP_PAD_H_STD : Hzt.CHIP_PAD_H_DOCK,
+                  onTap: (): void => {
+                    this.onHudEntryTap(item.model.id);
+                  }
+                })
+              }
+            }
+            .width(item.width)
+            .height(item.height)
+            .justifyContent(FlexAlign.Center)
+            .alignItems(VerticalAlign.Center)
+            .id(item.id)
+            .position({ x: item.x, y: item.y })
+            .gesture(
+              LongPressGesture({ repeat: false, duration: 400 })
+                .onAction((_e: GestureEvent): void => {
+                  this.onHudEntryLongPress(item.id);
+                })
+            )
+          }
+        }, (item: FineEntryRender): string => item.key())
+
+        ForEach(this.hudFineTopButtons(), (item: FineTopBtnRender): void => {
+          Stack({ alignContent: Alignment.Center }) {
+            HudTopActionButton({
+              kind: item.kind,
+              selected: this.hudFineTopSelected(item.kind),
+              btnEnabled: this.hudFineTopEnabled(item.kind),
+              brightScene: this.brightChrome,
+              a11yText: this.hudFineTopA11y(item.kind),
+              a11yDesc: this.hudFineTopA11yDesc(item.kind),
+              btnId: item.btnId,
+              onTap: (): void => {
+                this.onHudTopActionTap(item.kind);
+              }
+            })
+          }
+          .width(item.width)
+          .height(item.height)
+          .position({ x: item.x, y: item.y })
+        }, (item: FineTopBtnRender): string => item.key())
+
+        Row() {
+          HudBottomZone({
+            lensMain: this.hudLensMain(),
+            lensEnabled: !this.recording && !this.stopPending,
+            recording: this.recording,
+            stopPending: this.stopPending,
+            shutterEnabled: !this.stopPending && this.glFatal === '',
+            thumbEnabled: !this.recording && !this.stopPending,
+            brightScene: this.brightBottom,
+            visible: this.pageVisible,
+            showLens: this.hudFineDock().showLens,
+            rotationDeg: this.hudFineDock().rotationDeg,
+            onThumbTap: (): void => {
+              this.openGalleryPage();
+            },
+            onShutterTap: (): void => {
+              this.toggleRecord();
+            },
+            onLensTap: (): void => {
+              this.openPill('lens', this.pillIdOf(CamPill.LENS));
+            },
+            onLensLongPress: (): void => {
+              this.openPill('lens', this.pillIdOf(CamPill.LENS));
+            }
+          })
+        }
+        .width(this.hudFineDock().width)
+        .height(this.hudFineDock().height)
+        .justifyContent(FlexAlign.Center)
+        .alignItems(VerticalAlign.Center)
+        .position({ x: this.hudFineDock().x, y: this.hudFineDock().y })
+        .onAreaChange((_old: Area, area: Area): void => {
+          this.hudBottomW = area.width as number;
+          this.hudBottomH = area.height as number;
+        })
+      }
 
       // 运行时告警 + 等号档实测读数：顶栏下方一行（上游顶栏第二行告警条）
       if (this.lowFpsNote !== '' || (this.segNearCap && this.recording) || this.approxManual ||

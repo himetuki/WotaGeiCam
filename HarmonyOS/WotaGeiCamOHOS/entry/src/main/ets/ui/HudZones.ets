@@ -706,66 +706,121 @@ export struct HudBottomZone {
   @Prop brightScene: boolean = false;
   @Prop starRing: boolean = true;
   @Prop visible: boolean = true;
+  /** 镜头槽是否包含在底栏内（镜头拖出底栏独立摆放时为 false） */
+  @Prop showLens: boolean = true;
+  /** 底栏旋转角：0/90/180/270（竖向时按列排布） */
+  @Prop rotationDeg: number = 0;
   onThumbTap: () => void = (): void => {};
   onShutterTap: () => void = (): void => {};
   onLensTap: () => void = (): void => {};
   onLensLongPress: () => void = (): void => {};
 
-  build() {
-    Row({ space: Hzt.DOCK_SLOT_GAP }) {
-      Stack({ alignContent: Alignment.Center }) {
-        HudIcon({ kind: 'gallery',
-          color: this.brightScene ? '#B3141414' : Hzt.CHIP_TEXT_LO, glyphSize: 20 })
-      }
-      .width(Hzt.THUMB)
-      .height(Hzt.THUMB)
-      .borderRadius(Hzt.THUMB_RADIUS)
-      .backgroundColor(this.brightScene ? '#CCFFFFFF' : Hzt.CHIP_BG)
-      .border({ width: this.brightScene ? 1 : 0, color: this.brightScene ? '#33000000' : '#00000000' })
-      .opacity(this.thumbEnabled ? 1 : Hzt.DISABLED_ALPHA)
-      .accessibilityText('媒体库')
-      .onClick((): void => {
-        if (this.thumbEnabled) {
-          this.onThumbTap();
-        }
-      })
-      HudShutter({
-        recording: this.recording,
-        stopPending: this.stopPending,
-        shutterEnabled: this.shutterEnabled,
-        starRing: this.starRing,
-        visible: this.visible,
-        onTap: (): void => {
-          this.onShutterTap();
-        }
-      })
-      Row() {
-        HudChip({
-          main: this.lensMain,
-          padH: Hzt.CHIP_PAD_H_STD,
-          chipEnabled: this.lensEnabled,
-          brightScene: this.brightScene,
-          onTap: (): void => {
-            this.onLensTap();
-          }
-        })
-      }
-      .constraintSize({ minWidth: Hzt.DOCK_SLOT_MIN })
-      .justifyContent(FlexAlign.End)
-      .alignItems(VerticalAlign.Center)
-      .gesture(
-        LongPressGesture({ repeat: false, duration: 500 })
-          .onAction((): void => {
-            this.onLensLongPress();
-          })
-      )
+  @Builder
+  thumbSlot() {
+    Stack({ alignContent: Alignment.Center }) {
+      HudIcon({ kind: 'gallery',
+        color: this.brightScene ? '#B3141414' : Hzt.CHIP_TEXT_LO, glyphSize: 20 })
     }
+    .width(Hzt.THUMB)
+    .height(Hzt.THUMB)
+    .borderRadius(Hzt.THUMB_RADIUS)
+    .backgroundColor(this.brightScene ? '#CCFFFFFF' : Hzt.CHIP_BG)
+    .border({ width: this.brightScene ? 1 : 0, color: this.brightScene ? '#33000000' : '#00000000' })
+    .opacity(this.thumbEnabled ? 1 : Hzt.DISABLED_ALPHA)
+    .accessibilityText('媒体库')
+    .onClick((): void => {
+      if (this.thumbEnabled) {
+        this.onThumbTap();
+      }
+    })
+  }
+
+  @Builder
+  shutterSlot() {
+    HudShutter({
+      recording: this.recording,
+      stopPending: this.stopPending,
+      shutterEnabled: this.shutterEnabled,
+      starRing: this.starRing,
+      visible: this.visible,
+      onTap: (): void => {
+        this.onShutterTap();
+      }
+    })
+  }
+
+  @Builder
+  lensSlot() {
+    Row() {
+      HudChip({
+        main: this.lensMain,
+        padH: Hzt.CHIP_PAD_H_STD,
+        chipEnabled: this.lensEnabled,
+        brightScene: this.brightScene,
+        onTap: (): void => {
+          this.onLensTap();
+        }
+      })
+    }
+    .constraintSize({ minWidth: Hzt.DOCK_SLOT_MIN })
+    .justifyContent(FlexAlign.End)
     .alignItems(VerticalAlign.Center)
-    .padding({ left: Hzt.DOCK_PAD_H, right: Hzt.DOCK_PAD_H,
-      top: Hzt.DOCK_PAD_V, bottom: Hzt.DOCK_PAD_V })
-    .borderRadius(Hzt.DOCK_HEIGHT_FALLBACK / 2)
-    .border({ width: 1, color: this.brightScene ? '#33000000' : Hzt.BOARD_BORDER })
-    .backgroundColor(this.brightScene ? '#CCFFFFFF' : Hzt.BOARD_BG)
+    .gesture(
+      LongPressGesture({ repeat: false, duration: 500 })
+        .onAction((): void => {
+          this.onLensLongPress();
+        })
+    )
+  }
+
+  build() {
+    Stack() {
+      if (this.rotationDeg === 90 || this.rotationDeg === 270) {
+        Column({ space: Hzt.DOCK_SLOT_GAP }) {
+          if (this.rotationDeg === 90) {
+            if (this.showLens) {
+              this.lensSlot()
+            }
+            this.shutterSlot()
+            this.thumbSlot()
+          } else {
+            this.thumbSlot()
+            this.shutterSlot()
+            if (this.showLens) {
+              this.lensSlot()
+            }
+          }
+        }
+        .alignItems(HorizontalAlign.Center)
+        .padding({ left: Hzt.DOCK_PAD_V, right: Hzt.DOCK_PAD_V,
+          top: Hzt.DOCK_PAD_H, bottom: Hzt.DOCK_PAD_H })
+        .borderRadius(Hzt.DOCK_HEIGHT_FALLBACK / 2)
+        .border({ width: 1, color: this.brightScene ? '#33000000' : Hzt.BOARD_BORDER })
+        .backgroundColor(this.brightScene ? '#CCFFFFFF' : Hzt.BOARD_BG)
+      } else {
+        Row({ space: Hzt.DOCK_SLOT_GAP }) {
+          if (this.rotationDeg === 180) {
+            if (this.showLens) {
+              this.lensSlot()
+            }
+            this.shutterSlot()
+            this.thumbSlot()
+          } else {
+            this.thumbSlot()
+            this.shutterSlot()
+            if (this.showLens) {
+              this.lensSlot()
+            }
+          }
+        }
+        .alignItems(VerticalAlign.Center)
+        .padding({ left: Hzt.DOCK_PAD_H, right: Hzt.DOCK_PAD_H,
+          top: Hzt.DOCK_PAD_V, bottom: Hzt.DOCK_PAD_V })
+        .borderRadius(Hzt.DOCK_HEIGHT_FALLBACK / 2)
+        .border({ width: 1, color: this.brightScene ? '#33000000' : Hzt.BOARD_BORDER })
+        .backgroundColor(this.brightScene ? '#CCFFFFFF' : Hzt.BOARD_BG)
+      }
+    }
     .id('hud_board_bottom')
   }
 }
@@ -910,5 +965,52 @@ export struct HudTopChrome {
     }
     .alignItems(VerticalAlign.Center)
     .padding({ left: Hzt.DOCK_PAD_H, right: Hzt.DOCK_PAD_H, top: Hzt.TOP_TOP_PAD, bottom: 2 })
+  }
+}
+
+/** 单颗顶部功能圆钮（细网格自由布局下右上可编辑按钮/固定设置钮复用） */
+@Component
+export struct HudTopActionButton {
+  @Prop kind: string = 'gear';
+  @Prop selected: boolean = false;
+  @Prop btnEnabled: boolean = true;
+  @Prop brightScene: boolean = false;
+  @Prop a11yText: string = '';
+  @Prop a11yDesc: string = '';
+  btnId: string = '';
+  onTap: () => void = (): void => {};
+
+  private iconColor(): string {
+    if (this.selected) {
+      return '#FFFFFFFF';
+    }
+    return this.brightScene ? '#FF141414' : '#FFFFFFFF';
+  }
+
+  private buttonBg(): string {
+    if (this.selected) {
+      return Hzt.CHIP_BG_SELECTED;
+    }
+    return this.brightScene ? '#CCFFFFFF' : Hzt.CHIP_BG;
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.Center }) {
+      HudIcon({ kind: this.kind, color: this.iconColor(), glyphSize: 20 })
+    }
+    .width(Hzt.CHROME_ICON)
+    .height(Hzt.CHROME_ICON)
+    .borderRadius(Hzt.CHROME_ICON / 2)
+    .backgroundColor(this.buttonBg())
+    .border({ width: this.brightScene && !this.selected ? 1 : 0, color: '#33000000' })
+    .opacity(this.btnEnabled ? 1 : Hzt.DISABLED_ALPHA)
+    .accessibilityText(this.a11yText)
+    .accessibilityDescription(this.a11yDesc)
+    .id(this.btnId)
+    .onClick((): void => {
+      if (this.btnEnabled) {
+        this.onTap();
+      }
+    })
   }
 }

@@ -394,6 +394,95 @@ export function combinedGridSpan(spans: Array<GridSpan>): GridSpan {
   return new GridSpan(cols, rows);
 }
 
+/**
+ * 一颗条目在**整页细网格**里的坐标（列 / 行，都从 0 起；页格原点 = 安全区左上角）。
+ *
+ * 与 [GridCell] 不是同一个坐标空间（Dock 内格原点在那枚底板，页格原点恒在安全区左上角）。
+ * [DEFAULT] 是哨兵，语义＝"这颗没在整页细网格上被摆过"；[token] 给 v3 `G`/`K`/`A` 段复用
+ * （`<col>.<row>`，哨兵写 `-`，与 [GridCell.token] 同语法）。
+ */
+export class HudPageCell {
+  readonly col: number;
+  readonly row: number;
+
+  constructor(col: number, row: number) {
+    this.col = col;
+    this.row = row;
+  }
+
+  /** 两轴都是哨兵 = 没被摆过 */
+  get isDefault(): boolean {
+    return this.col < 0 && this.row < 0;
+  }
+
+  /** 持久化 token（`0.2`）；哨兵写成 `-`（与 [GridCell.token] 同语法） */
+  get token(): string {
+    return this.isDefault ? '-' : `${this.col}.${this.row}`;
+  }
+
+  equals(other: HudPageCell): boolean {
+    return this.col === other.col && this.row === other.row;
+  }
+
+  static readonly DEFAULT: HudPageCell = new HudPageCell(-1, -1);
+}
+
+/** 细网格持久化列/行护栏（与安卓 `FinePageGridColCap` / `FinePageGridRowCap` 同值） */
+export const FINE_PAGE_GRID_COL_CAP: number = 240;
+export const FINE_PAGE_GRID_ROW_CAP: number = 160;
+
+/** 可作为独立细网格拖放控件的右上角顶部功能按钮（设置按钮固定不可移动，不进枚举）。 */
+export enum HudTopAction {
+  SKILL = 'SKILL',
+  STANCE = 'STANCE',
+  MARKER = 'MARKER',
+  SPLIT = 'SPLIT'
+}
+
+/** 顶部可编辑功能按钮声明序（= 编码 `A` 段顺序 = 上游 `HudTopAction.ALL`） */
+export const HUD_TOP_ACTIONS: Array<HudTopAction> = [
+  HudTopAction.SKILL, HudTopAction.STANCE, HudTopAction.MARKER, HudTopAction.SPLIT
+];
+
+/** 持久化里顶部按钮的键（与枚举值同一串） */
+export function hudTopActionKey(action: HudTopAction): string {
+  return action;
+}
+
+/** 坏键 / 未知按钮返回 undefined（调用方忽略该 token 而不是抛） */
+export function hudTopActionFromKey(raw: string | undefined): HudTopAction | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  for (const action of HUD_TOP_ACTIONS) {
+    if (hudTopActionKey(action) === raw) {
+      return action;
+    }
+  }
+  return undefined;
+}
+
+/** 把任意角度规整到最近的 0/90/180/270（与安卓 `withDockRotationDeg` 同口径） */
+export function normalizeDockRotationDeg(deg: number): number {
+  if (!Number.isFinite(deg)) {
+    return 0;
+  }
+  const d: number = Math.trunc(deg);
+  return Math.floor((((d % 360) + 360) % 360 + 45) / 90) * 90 % 360;
+}
+
+/** 细网格坐标钳入存储护栏 `[0, COL_CAP-1]`×`[0, ROW_CAP-1]`；哨兵原样放行 */
+export function clampFinePageCell(cell: HudPageCell): HudPageCell {
+  if (cell.isDefault) {
+    return HudPageCell.DEFAULT;
+  }
+  const col: number = cell.col < 0 ? 0
+    : (cell.col > FINE_PAGE_GRID_COL_CAP - 1 ? FINE_PAGE_GRID_COL_CAP - 1 : cell.col);
+  const row: number = cell.row < 0 ? 0
+    : (cell.row > FINE_PAGE_GRID_ROW_CAP - 1 ? FINE_PAGE_GRID_ROW_CAP - 1 : cell.row);
+  return new HudPageCell(col, row);
+}
+
 /** 一枚容器的完整状态。 */
 export class ZoneState {
   readonly pos: ZonePlacement;
@@ -425,10 +514,113 @@ export class HudLayoutTable {
   readonly version: number;
   /** 键 = [hudZoneKey]（`'T'`/`'L'`/…），不是对象——ArkTS 的 Map 键必须是原始值 */
   readonly zones: Map<string, ZoneState>;
+  /** 整页细网格自由落位（键 = 条目 id，只存摆过的，默认格不落表） */
+  readonly pageCells: Map<string, HudPageCell>;
+  /** 底栏 Dock 在整页细网格的落位；[HudPageCell.DEFAULT] = 默认居中贴底 */
+  readonly dockPageCell: HudPageCell;
+  /** 底栏 Dock 旋转角（规整到 0/90/180/270） */
+  readonly dockRotationDeg: number;
+  /** 右上角可编辑顶部按钮在整页细网格的落位（键 = [hudTopActionKey]） */
+  readonly topActionCells: Map<string, HudPageCell>;
 
-  constructor(version: number, zones: Map<string, ZoneState>) {
+  constructor(
+    version: number,
+    zones: Map<string, ZoneState>,
+    pageCells: Map<string, HudPageCell> = new Map<string, HudPageCell>(),
+    dockPageCell: HudPageCell = HudPageCell.DEFAULT,
+    dockRotationDeg: number = 0,
+    topActionCells: Map<string, HudPageCell> = new Map<string, HudPageCell>()
+  ) {
     this.version = version;
     this.zones = zones;
+    this.pageCells = pageCells;
+    this.dockPageCell = dockPageCell;
+    this.dockRotationDeg = dockRotationDeg;
+    this.topActionCells = topActionCells;
+  }
+
+  /** 该条目被用户摆到整页细网格的坐标（没摆过或哨兵返回 undefined） */
+  pageCellOf(entry: HudEntry): HudPageCell | undefined {
+    const cell: HudPageCell | undefined = this.pageCells.get(entry.id);
+    return cell === undefined || cell.isDefault ? undefined : cell;
+  }
+
+  /** 底栏 Dock 在整页细网格的坐标（默认居中贴底时返回 undefined） */
+  dockPageCellOf(): HudPageCell | undefined {
+    return this.dockPageCell.isDefault ? undefined : this.dockPageCell;
+  }
+
+  /** 顶部功能按钮在整页细网格的坐标（没摆过或哨兵返回 undefined） */
+  topActionCellOf(action: HudTopAction): HudPageCell | undefined {
+    const cell: HudPageCell | undefined = this.topActionCells.get(hudTopActionKey(action));
+    return cell === undefined || cell.isDefault ? undefined : cell;
+  }
+
+  /** 是否存在任何非默认细网格/旋转状态（默认表为 false） */
+  hasFineLayout(): boolean {
+    if (!this.dockPageCell.isDefault || this.dockRotationDeg !== 0) {
+      return true;
+    }
+    if (this.topActionCells.size > 0) {
+      return true;
+    }
+    let found: boolean = false;
+    this.pageCells.forEach((cell: HudPageCell): void => {
+      if (!cell.isDefault) {
+        found = true;
+      }
+    });
+    return found;
+  }
+
+  /** 把单颗控件自由落位到整页细网格 [cell]（传 DEFAULT 则收回原容器）。 */
+  withPageCell(entry: HudEntry, cell: HudPageCell): HudLayoutTable {
+    const next: Map<string, HudPageCell> = new Map<string, HudPageCell>();
+    this.pageCells.forEach((c: HudPageCell, id: string): void => {
+      next.set(id, c);
+    });
+    if (cell.isDefault) {
+      next.delete(entry.id);
+    } else {
+      next.set(entry.id, clampFinePageCell(cell));
+    }
+    return new HudLayoutTable(this.version, this.zones, next,
+      this.dockPageCell, this.dockRotationDeg, this.topActionCells).normalize();
+  }
+
+  /** 把底栏 Dock 自由落位到整页细网格 [cell]（传 DEFAULT 恢复默认居中贴底）。 */
+  withDockPageCell(cell: HudPageCell): HudLayoutTable {
+    const next: HudPageCell = cell.isDefault ? HudPageCell.DEFAULT : clampFinePageCell(cell);
+    return new HudLayoutTable(this.version, this.zones, this.pageCells,
+      next, this.dockRotationDeg, this.topActionCells).normalize();
+  }
+
+  /** 设置底栏 Dock 旋转角度（规整到最近的 0/90/180/270 度）。 */
+  withDockRotationDeg(deg: number): HudLayoutTable {
+    const norm: number = normalizeDockRotationDeg(deg);
+    return new HudLayoutTable(this.version, this.zones, this.pageCells,
+      this.dockPageCell, norm, this.topActionCells).normalize();
+  }
+
+  /** 底栏 Dock 旋转 90°（0→90→180→270→0）。 */
+  rotateDockCcw90(): HudLayoutTable {
+    return this.withDockRotationDeg(this.dockRotationDeg + 90);
+  }
+
+  /** 把右上角可编辑功能按钮 [action] 落位到整页细网格 [cell]（传 DEFAULT 恢复默认位）。 */
+  withTopActionCell(action: HudTopAction, cell: HudPageCell): HudLayoutTable {
+    const next: Map<string, HudPageCell> = new Map<string, HudPageCell>();
+    this.topActionCells.forEach((c: HudPageCell, key: string): void => {
+      next.set(key, c);
+    });
+    const key: string = hudTopActionKey(action);
+    if (cell.isDefault) {
+      next.delete(key);
+    } else {
+      next.set(key, clampFinePageCell(cell));
+    }
+    return new HudLayoutTable(this.version, this.zones, this.pageCells,
+      this.dockPageCell, this.dockRotationDeg, next).normalize();
   }
 
   posOf(zone: HudZone): ZonePlacement {
@@ -468,7 +660,8 @@ export class HudLayoutTable {
       ? new ZoneState(ZonePlacement.DEFAULT, [], new Map<string, GridCell>())
       : cur;
     next.set(key, new ZoneState(new ZonePlacement(xDp, yDp), state.order, state.cells));
-    return new HudLayoutTable(this.version, next);
+    return new HudLayoutTable(this.version, next, this.pageCells,
+      this.dockPageCell, this.dockRotationDeg, this.topActionCells);
   }
 
   /**
@@ -489,7 +682,8 @@ export class HudLayoutTable {
       ? new ZoneState(ZonePlacement.DEFAULT, [], new Map<string, GridCell>())
       : cur;
     next.set(key, new ZoneState(state.pos, order.slice(), state.cells));
-    return new HudLayoutTable(this.version, next).normalize();
+    return new HudLayoutTable(this.version, next, this.pageCells,
+      this.dockPageCell, this.dockRotationDeg, this.topActionCells).normalize();
   }
 
   /** 该容器里**被用户摆过**的格子（键 = 条目 id；缺席或哨兵＝用推导格）；返回副本 */
@@ -646,7 +840,8 @@ export class HudLayoutTable {
       ? new ZoneState(ZonePlacement.DEFAULT, HudLayoutTable.defaultOrderOf(zone), new Map<string, GridCell>())
       : cur;
     next.set(key, new ZoneState(state.pos, state.order, cells));
-    return new HudLayoutTable(this.version, next);
+    return new HudLayoutTable(this.version, next, this.pageCells,
+      this.dockPageCell, this.dockRotationDeg, this.topActionCells);
   }
 
   /**
@@ -725,7 +920,14 @@ export class HudLayoutTable {
       nextZones.set(key, new ZoneState(base.pos,
         order === undefined ? [] : order, cells));
     }
-    return new HudLayoutTable(this.version, nextZones).normalize();
+    const nextPageCells: Map<string, HudPageCell> = new Map<string, HudPageCell>();
+    pinnedTable.pageCells.forEach((c: HudPageCell, id: string): void => {
+      if (id !== entry.id) {
+        nextPageCells.set(id, c);
+      }
+    });
+    return new HudLayoutTable(this.version, nextZones, nextPageCells,
+      pinnedTable.dockPageCell, pinnedTable.dockRotationDeg, pinnedTable.topActionCells).normalize();
   }
 
   /**
@@ -817,7 +1019,26 @@ export class HudLayoutTable {
         order === undefined ? [] : order,
         cells === undefined ? new Map<string, GridCell>() : cells));
     }
-    return new HudLayoutTable(this.version, nextZones);
+    const validPageCells: Map<string, HudPageCell> = new Map<string, HudPageCell>();
+    this.pageCells.forEach((cell: HudPageCell, id: string): void => {
+      const entry: HudEntry | undefined = HudEntry.fromId(id);
+      if (entry !== undefined && seen.has(entry.id) && !cell.isDefault) {
+        validPageCells.set(entry.id, clampFinePageCell(cell));
+      }
+    });
+    const validDockCell: HudPageCell = this.dockPageCell.isDefault
+      ? HudPageCell.DEFAULT
+      : clampFinePageCell(this.dockPageCell);
+    const validDockRotation: number = normalizeDockRotationDeg(this.dockRotationDeg);
+    const validTopActionCells: Map<string, HudPageCell> = new Map<string, HudPageCell>();
+    for (const action of HUD_TOP_ACTIONS) {
+      const cell: HudPageCell | undefined = this.topActionCells.get(hudTopActionKey(action));
+      if (cell !== undefined && !cell.isDefault) {
+        validTopActionCells.set(hudTopActionKey(action), clampFinePageCell(cell));
+      }
+    }
+    return new HudLayoutTable(this.version, nextZones, validPageCells,
+      validDockCell, validDockRotation, validTopActionCells);
   }
 
   /**
@@ -860,6 +1081,26 @@ export class HudLayoutTable {
         if (grid) {
           const cell: GridCell | undefined = cells.get(entry.id);
           out += ':' + (cell === undefined ? GridCell.DEFAULT.token : cell.token);
+        }
+      }
+    }
+    if (this.pageCells.size > 0) {
+      out += ';G';
+      this.pageCells.forEach((cell: HudPageCell, id: string): void => {
+        if (!cell.isDefault) {
+          out += ',' + id + ':' + cell.token;
+        }
+      });
+    }
+    if (!this.dockPageCell.isDefault || this.dockRotationDeg !== 0) {
+      out += ';K,' + this.dockPageCell.token + ',' + this.dockRotationDeg;
+    }
+    if (this.topActionCells.size > 0) {
+      out += ';A';
+      for (const action of HUD_TOP_ACTIONS) {
+        const cell: HudPageCell | undefined = this.topActionCells.get(hudTopActionKey(action));
+        if (cell !== undefined && !cell.isDefault) {
+          out += ',' + hudTopActionKey(action) + ':' + cell.token;
         }
       }
     }
@@ -951,8 +1192,65 @@ export class HudLayoutTable {
     // v2 → v3：列坐标乘 3（旧每列 ≈ 3 格），行不换算
     const colScale: number = version <= 2 ? 3 : 1;
     const zones: Map<string, ZoneState> = new Map<string, ZoneState>();
+    const decodedPageCells: Map<string, HudPageCell> = new Map<string, HudPageCell>();
+    let decodedDockCell: HudPageCell = HudPageCell.DEFAULT;
+    let decodedDockRot: number = 0;
+    const decodedTopActions: Map<string, HudPageCell> = new Map<string, HudPageCell>();
     for (let i = 1; i < parts.length; i++) {
       const fields: Array<string> = parts[i].split(',');
+      const segKey: string = fields.length > 0 ? fields[0] : '';
+      if (segKey === 'G') {
+        for (let t = 1; t < fields.length; t++) {
+          const rawToken: string = fields[t];
+          const colon: number = rawToken.indexOf(':');
+          const head: string = colon < 0 ? rawToken : rawToken.substring(0, colon);
+          const entry: HudEntry | undefined = HudEntry.fromId(head);
+          if (entry === undefined) {
+            continue;
+          }
+          const suffix: string = colon < 0 ? '' : rawToken.substring(colon + 1);
+          if (suffix === '' || suffix === '-') {
+            continue;
+          }
+          const cell: GridCell | undefined = HudLayoutTable.parseCell(suffix);
+          if (cell !== undefined) {
+            decodedPageCells.set(entry.id, clampFinePageCell(new HudPageCell(cell.col, cell.row)));
+          }
+        }
+        continue;
+      }
+      if (segKey === 'K') {
+        const rawTok: string = fields.length > 1 ? fields[1] : '';
+        if (rawTok !== '-' && rawTok !== '') {
+          const cell: GridCell | undefined = HudLayoutTable.parseCell(rawTok);
+          if (cell !== undefined) {
+            decodedDockCell = clampFinePageCell(new HudPageCell(cell.col, cell.row));
+          }
+        }
+        const rotRaw: number | undefined = intOrUndefined(fields.length > 2 ? fields[2] : undefined);
+        decodedDockRot = rotRaw === undefined ? 0 : rotRaw;
+        continue;
+      }
+      if (segKey === 'A') {
+        for (let t = 1; t < fields.length; t++) {
+          const rawToken: string = fields[t];
+          const colon: number = rawToken.indexOf(':');
+          const head: string = colon < 0 ? rawToken : rawToken.substring(0, colon);
+          const action: HudTopAction | undefined = hudTopActionFromKey(head);
+          if (action === undefined) {
+            continue;
+          }
+          const suffix: string = colon < 0 ? '' : rawToken.substring(colon + 1);
+          if (suffix === '' || suffix === '-') {
+            continue;
+          }
+          const cell: GridCell | undefined = HudLayoutTable.parseCell(suffix);
+          if (cell !== undefined) {
+            decodedTopActions.set(hudTopActionKey(action), clampFinePageCell(new HudPageCell(cell.col, cell.row)));
+          }
+        }
+        continue;
+      }
       const zone: HudZone | undefined = hudZoneFromKey(fields.length > 0 ? fields[0] : undefined);
       if (zone === undefined) {
         continue;
@@ -986,7 +1284,8 @@ export class HudLayoutTable {
       }
       zones.set(hudZoneKey(zone), new ZoneState(new ZonePlacement(x, y), order, cells));
     }
-    return new HudLayoutTable(HudLayoutTable.CURRENT_VERSION, zones).normalize();
+    return new HudLayoutTable(HudLayoutTable.CURRENT_VERSION, zones,
+      decodedPageCells, decodedDockCell, decodedDockRot, decodedTopActions).normalize();
   }
 
   /** `0.2` → [GridCell]；缺列、非数字、负数一律 undefined（调用方把那颗按"没摆过"处理） */

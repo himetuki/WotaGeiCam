@@ -118,6 +118,35 @@
 > 与 `SHA256SUMS` 消费。两项待设计问题当时的结论：① redirect 无等价物 → 放弃段 3，不手写跟随；
 > ② hap 无系统安装器等价物 → 应用内只保证「下对、下全、没被换」，安装交给系统安装器。
 
+## 交付批（HUD-FINE-GRID：整页 GCD 细网格自由编排 + v3 `;G`/`;K`/`;A` 持久化 + 旋转底栏 Dock，2026-12-30）
+
+对齐上游整页细网格 HUD 自由编排（GCD 14dp/21dp 格距、底部 Dock 旋转与镜头脱镜磁吸），
+并保持默认表逐字节零回归：
+
+- **`core/HudLayout.ets`**：`HudPageCell`/`HudTopAction`/`HUD_TOP_ACTIONS`/`hudTopActionKey`/`hudTopActionFromKey`、
+  `FINE_PAGE_GRID_COL_CAP=240`/`FINE_PAGE_GRID_ROW_CAP=160`、`normalizeDockRotationDeg`；
+  `HudLayoutTable` 新增页格/顶部动作/Dock 页格/旋转角四字段与 `pageCellOf`/`dockPageCellOf`/`topActionCellOf`/
+  `hasFineLayout`/`withPageCell`/`withDockPageCell`/`withDockRotationDeg`/`rotateDockCcw90`/`withTopActionCell`，
+  v3 编码追加 `;G`/`;K`/`;A` 段（默认表不输出，默认编码串逐字节不变）。
+- **`core/HudPageGrid.ets`**：移植整页 GCD 细网格函数族（`finePageCellPx`/`finePageGridOriginPx`/`finePageGridBoxOf`/
+  `finePageCellOffsetPx`/`fineNearestCellForTopLeftPx`/`finePageSpanOf`/`fineDockSpanOf`/`effectiveDockFineCell`/
+  `fineBlockDropOf`/`finePageDropOf`/`effectiveFinePageCells`/`fineSettingsReservedCells`/`fixedSettingsCellOf`/
+  `effectiveTopActionCells`/`isLensInDockMagnet`/`resolveDockRotateButtonOffsetPx`），保留既有页格旧函数；
+  re-export `HudPageCell`/`HudTopAction`/`HudPointPx`。
+- **`pages/HudEditor.ets`**：新增整页细网格画布（细网格线与主网格线、独立控件/顶部动作/固定设置禁区/Dock/旋转按钮瓦片、
+  拖拽预览与镜头 Dock 双向磁滞、底栏旋转钮防裁切避让 3s 显示）；保留既有顺序编辑模式（`layoutMode=false`）与跨区（⇄）/↑↓ 按钮。
+- **`ui/HudZones.ets`**：`HudBottomZone` 新增 `showLens`（镜头脱出时隐藏镜头槽）与 `rotationDeg`（0/180 横排、90/270 竖排），
+  并以单一 `Stack` 包裹互斥分支仅保留一处 `.id('hud_board_bottom')` 消除重复 id 警告；新增单钮 `HudTopActionButton`。
+- **`pages/Camera.ets`**：`readoutTable().hasFineLayout()` 为真时进入细网格渲染分支（否则原五容器零回归）：
+  录制/停止态顶部计时条、独立细网格控件 `ForEach`（special/图标钮/胶囊 + 长按手势）、顶部 4 动作 + 固定设置钮 `ForEach`、
+  旋转/脱镜底栏 Dock 定位；`pollLumaGrid` 亮度采样同步取 `hudFineBottom*`。
+- **平台适配**：OHOS 全部以 vp 坐标（`density = 1`）对齐安卓 dp 语义，横竖屏均落安全区；默认表不触发细网格。
+- **测试**：新增 `test/pure/hud-fine-grid.test.ets`（v3 GKA 往返/默认串零变更、GCD 14/21 span 整除、origin/box 不越界、
+  固定设置禁区与顶部动作避让、Dock 旋转 span/默认落位、默认细网格不重叠、冲突就近吸附、镜头双向磁滞、
+  旋转钮防裁切、编辑器与录制页/底栏接线守卫）。
+- **回归**：pure-test 119 files / 1128 tests 全绿；`devecocli build --build-mode debug` BUILD SUCCESSFUL（产物 `entry-default-unsigned.hap`）。
+- **设备走查**：`devecocli device list` 无在线设备，真机安装与交互走查跳过。
+
 ## 交付批（DIAG：设置页诊断区块 UI 入口，2026-10-24）
 
 上游 `SettingsScreen.BlockDiag`（总开关默认关 + 详细档层级置灰闸 + 清除 + 一键导出）。
