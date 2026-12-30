@@ -61,10 +61,14 @@ class RbuildWiringGuardTest {
 
     /** workflow 侧判据 */
     private fun missingWorkflowWires(text: String): List<String> = listOf(
+        text.contains("^[0-9]+\\.[0-9]+\\.[0-9]+\\.([0-9]{2})$") to
+            "必须支持四段新格式 tag（v0.2.3.01）提取检查点号的正则",
+        text.contains("BASH_REMATCH[1]") to
+            "必须从四段新格式 tag 提取两位检查点号（BASH_REMATCH[1]）",
         text.contains("*-r*)") to
-            "tag r 段提取的 case 模式（*-r*）必须在位",
+            "旧格式兼容分支的 case 模式（*-r*）必须在位",
         text.contains("\${GITHUB_REF_NAME##*-r}") to
-            "必须从 ref_name 截出 r 段（\${GITHUB_REF_NAME##*-r}）",
+            "旧格式兼容分支必须从 ref_name 截出 r 段（\${GITHUB_REF_NAME##*-r}）",
         text.contains("EXTRA_PROPS=-Prbuild=") to
             "必须构造 EXTRA_PROPS=-Prbuild=<r>（非空才透传，向后兼容旧行为）",
         text.contains("rbuild:") to
@@ -74,23 +78,23 @@ class RbuildWiringGuardTest {
             listOf("两遍构建命令都必须引用 \$EXTRA_PROPS（分包/不分包各一处），现在只有 ${countOf(text, "\$EXTRA_PROPS")} 处")
         else emptyList()
 
-    /** flavor 双包命名契约（r05 首推踩坑：cp 重复插 flavor → 双段名 → Publish 定位不到 → 空哈希） */
+    /** flavor 双包命名契约（new-gui 产物带 -Android-ng.apk 后缀） */
     private fun missingFlavorNamingWires(text: String): List<String> = listOf(
-        text.contains("apk-out/*-full-universal-release-Android.apk") to
-            "Publish 必须按单段名定位 full universal 包（apk-out/*-full-universal-release-Android.apk）",
-        text.contains("apk-out/*-lite-universal-release-Android.apk") to
-            "Publish 必须按单段名定位 lite universal 包（apk-out/*-lite-universal-release-Android.apk）",
+        text.contains("apk-out/*-full-universal-release-Android-ng.apk") to
+            "Publish 必须按单段名定位 full universal 包（apk-out/*-full-universal-release-Android-ng.apk）",
+        text.contains("apk-out/*-lite-universal-release-Android-ng.apk") to
+            "Publish 必须按单段名定位 lite universal 包（apk-out/*-lite-universal-release-Android-ng.apk）",
         text.contains("universal APK 定位失败") to
             "定位失败必须硬失败（不许空哈希静默进 Release 正文）",
-        text.contains("apk-out/*-\$flavor-*-Android.apk") to
-            "Verify 计数 glob 必须允许 flavor 与 -Android 之间的 release 段（*-<flavor>-*-Android.apk）",
+        text.contains("apk-out/*-\$flavor-*-Android-ng.apk") to
+            "Verify 计数 glob 必须允许 flavor 与 -Android-ng 之间的 release 段（*-<flavor>-*-Android-ng.apk）",
         // 9 枚口径（2026-11-09 用户裁决）：full4 + lite4 + compat1（旧版无 flavor 更新器的唯一入口）
         text.contains("Stage legacy-compat APK") to
             "compat 兼容包步骤必须在位（内容=lite，名字字母序最前，旧版必选中它）",
         text.contains("expected 9 staged APKs") to
             "staged APK 总数必须校验为 9（full4 + lite4 + compat1）",
         text.contains("-compat-universal-") to
-            "compat 包名必须是 -compat-universal-release-Android.apk（字母序 'c' < 'f' < 'l'）",
+            "compat 包名必须是 -compat-universal-release-Android-ng.apk（字母序 'c' < 'f' < 'l'）",
         text.contains("SHA256-full: %s") to
             "正文必须回填 SHA256-full 专用行（full 变体只认这行）",
         text.contains("\"\${compat_files[@]}\"") to
@@ -148,7 +152,7 @@ class RbuildWiringGuardTest {
         )
         // flavor 命名契约的突变体：恢复"cp 追加 -$d"与旧的死模式 ls
         val flavorMutant = workflowYml
-            .replace("apk-out/*-full-universal-release-Android.apk", "apk-out/*full*universal-release-Android.apk")
+            .replace("apk-out/*-full-universal-release-Android-ng.apk", "apk-out/*full*universal-release-Android-ng.apk")
             .replace("cp \"\$f\" \"../../apk-out/\"", "cp \"\$f\" \"../../apk-out/\${b}-\$d.apk\"")
         assertTrue(
             "恢复双段名/死模式后尺子必须红（否则 flavor 判据空转）",

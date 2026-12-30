@@ -1,9 +1,10 @@
 # 打包安卓四件套（monorepo 版，Gradle 根在 Android/WotaGeiCamApp/）
-# 产物：WotaGeiCam-v<版本>[-r<NN>]-release-Android.apk / -universal-release-Android.apk /
-#       -arm64-v8a-release-Android.apk / -armeabi-v7a-release-Android.apk
-#       （版本号取自 versionName；扩展名前平台后缀 -Android，与鸿蒙的 -Harmony 资产区分）
-# r 号：tag 格式 v<版本>-r<检查点>（如 v0.0.7-r08）时，r 段经 -Prbuild 传给 Gradle，
-#   产物名与设置页"版本"显示携带 r 号；无 -r 后缀或不填 dispatch input 则不传。
+# 产物：WotaGeiCam-v<版本>[-r<NN>]-release-Android-ng.apk / -universal-release-Android-ng.apk /
+#       -arm64-v8a-release-Android-ng.apk / -armeabi-v7a-release-Android-ng.apk
+#       （版本号取自 versionName；扩展名前平台后缀 -Android-ng，与鸿蒙的 -Harmony-ng 资产区分）
+# 检查点号：新格式 tag v<主版本>.<检查点NN>（如 v0.2.3.01）优先提取两位检查点号；旧格式
+#   v<版本>-r<检查点>（如 v0.0.7-r08）兼容保留。经 -Prbuild 传给 Gradle，
+#   产物名与设置页"版本"显示携带检查点号；无后缀或不填 dispatch input 则不传。
 # 触发：推送 v* 标签（与 build-hap.yml 共用同一个 tag，两条流水线并行，资产进同一个 Release）；
 #   也可在 Actions 页手动触发（可选输入 rbuild）。
 # 签名：keystore 与密码不进 git，启动时从 Actions Secrets 还原——
@@ -19,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       rbuild:
-        description: "r 检查点号（如 08；留空=版本名不带 r 后缀）"
+        description: "检查点号（两位，如 01；留空=版本名不带检查点后缀）"
         required: false
         default: ""
         type: string
@@ -83,9 +84,15 @@ jobs:
         run: |
           RBUILD=""
           if [ "${GITHUB_REF_TYPE:-branch}" = "tag" ]; then
-            case "$GITHUB_REF_NAME" in
-              *-r*) RBUILD="${GITHUB_REF_NAME##*-r}" ;;
-            esac
+            TAG_NO_V="${GITHUB_REF_NAME#v}"
+            TAG_NO_V="${TAG_NO_V#V}"
+            if [[ "$TAG_NO_V" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.([0-9]{2})$ ]]; then
+              RBUILD="${BASH_REMATCH[1]}"
+            else
+              case "$GITHUB_REF_NAME" in
+                *-r*) RBUILD="${GITHUB_REF_NAME##*-r}" ;;
+              esac
+            fi
           else
             RBUILD="$RBUILD_INPUT"
           fi
@@ -125,8 +132,8 @@ jobs:
             done
           done
 
-      # 统一改名（产物最终名）：WotaGeiCam-v0.0.11-r01-release.apk → WotaGeiCam-v0.0.11-r01-release-Android.apk。
-      # 剥 WotaGeiCam- 暂存前缀、在 .apk 前插平台后缀 -Android；Gradle 侧 apkBaseName 保持不动。
+      # 统一改名（产物最终名）：WotaGeiCam-v0.2.3.01-release.apk → WotaGeiCam-v0.2.3.01-release-Android-ng.apk。
+      # 剥 WotaGeiCam- 暂存前缀、在 .apk 前插平台后缀 -Android-ng；Gradle 侧 apkBaseName 保持不动。
       - name: Rename APKs to platform-suffixed names
         run: |
           set -euo pipefail
@@ -135,7 +142,7 @@ jobs:
           for f in apk-out/WotaGeiCam-v*.apk; do
             base="${f##*/}"
             base="${base#WotaGeiCam-}"
-            mv "$f" "apk-out/WotaGeiCam-${base%.apk}-Android.apk"
+            mv "$f" "apk-out/WotaGeiCam-${base%.apk}-Android-ng.apk"
             renamed=$((renamed + 1))
           done
           echo "renamed $renamed APK(s)"
@@ -150,7 +157,7 @@ jobs:
       - name: Stage legacy-compat APK (content = lite)
         run: |
           set -euo pipefail
-          src=$(ls apk-out/WotaGeiCam-v*-lite-universal-release-Android.apk 2>/dev/null | head -n 1)
+          src=$(ls apk-out/WotaGeiCam-v*-lite-universal-release-Android-ng.apk 2>/dev/null | head -n 1)
           if [ -z "$src" ]; then
             echo "::error::lite universal APK 缺失，无法生成旧版兼容包"
             ls -la apk-out
@@ -167,18 +174,18 @@ jobs:
           ls -la apk-out
           # 9 枚口径（2026-11-09 用户裁决）：full 四件套 + lite 四件套 + 旧版兼容 compat 一枚。
           # docs/plan/33：各 flavor 的 split 三件套 + plain 一枚 = 4；
-          # 名形 -<flavor>[-<abi>]-release-Android.apk → flavor 后还有 release 段，
-          # 故 glob 必须用 *-$flavor-*-Android.apk（r05 复推踩过：旧双段名恰好让
-          # *-$flavor-Android.apk 命中尾部 flavor，单段名后该模式恒 0 枚）。
+          # 名形 -<flavor>[-<abi>]-release-Android-ng.apk → flavor 后还有 release 段，
+          # 故 glob 必须用 *-$flavor-*-Android-ng.apk（r05 复推踩过：旧双段名恰好让
+          # *-$flavor-Android-ng.apk 命中尾部 flavor，单段名后该模式恒 0 枚）。
           for flavor in full lite; do
-            count=$(ls apk-out/*-$flavor-*-Android.apk 2>/dev/null | wc -l)
+            count=$(ls apk-out/*-$flavor-*-Android-ng.apk 2>/dev/null | wc -l)
             if [ "$count" -ne 4 ]; then
               echo "::error::expected 4 $flavor APKs, got $count"
               exit 1
             fi
           done
           # 旧版兼容单枚（内容=lite，名字字母序最前：-compat- < -full- < -lite-）
-          compat=$(ls apk-out/*-compat-universal-release-Android.apk 2>/dev/null | wc -l)
+          compat=$(ls apk-out/*-compat-universal-release-Android-ng.apk 2>/dev/null | wc -l)
           if [ "$compat" -ne 1 ]; then
             echo "::error::expected 1 compat APK, got $compat"
             ls -la apk-out
@@ -190,8 +197,8 @@ jobs:
             ls -la apk-out
             exit 1
           fi
-          # 最终名必须是 WotaGeiCam-v*-Android.apk（项目名是 10-25 用户裁决，不许再丢）
-          bad=$(ls apk-out/*.apk | grep -Ev '/WotaGeiCam-v[^/]*-Android\.apk$' || true)
+          # 最终名必须是 WotaGeiCam-v*-Android-ng.apk（项目名是 10-25 用户裁决，new-gui 产物带 -ng 后缀）
+          bad=$(ls apk-out/*.apk | grep -Ev '/WotaGeiCam-v[^/]*-Android-ng\.apk$' || true)
           if [ -n "$bad" ]; then
             echo "::error::non-conforming APK name(s): $bad"
             exit 1
@@ -301,12 +308,12 @@ jobs:
           #   SHA256-full: <full universal 哈希>——full 变体专用行（只认本行，不回退通用行）。
           #   SHA256-lite: <lite universal 哈希>——lite 变体专用行（只认本行）。
           # 回填逻辑：以手写说明（若有）或现有 body 为底 → 去掉旧哈希行 → 追加逐资产 9 行 + 旧三行。
-          # 资产名形态：WotaGeiCam-v<tag>-<flavor|compat>[-<abi>]-release-Android.apk。
+          # 资产名形态：WotaGeiCam-v<tag>-<flavor|compat>[-<abi>]-release-Android-ng.apk。
           # 定位不到或不一致就硬失败——绝不让空哈希/错配哈希进 Release 正文
           # （r05 首推踩过：模式写死单段名却匹配不到双段名，sha256sum '' 静默产出空行）。
-          FULL_UNI=$(ls apk-out/*-full-universal-release-Android.apk 2>/dev/null | head -n 1)
-          LITE_UNI=$(ls apk-out/*-lite-universal-release-Android.apk 2>/dev/null | head -n 1)
-          COMPAT_UNI=$(ls apk-out/*-compat-universal-release-Android.apk 2>/dev/null | head -n 1)
+          FULL_UNI=$(ls apk-out/*-full-universal-release-Android-ng.apk 2>/dev/null | head -n 1)
+          LITE_UNI=$(ls apk-out/*-lite-universal-release-Android-ng.apk 2>/dev/null | head -n 1)
+          COMPAT_UNI=$(ls apk-out/*-compat-universal-release-Android-ng.apk 2>/dev/null | head -n 1)
           if [ -z "$FULL_UNI" ] || [ -z "$LITE_UNI" ] || [ -z "$COMPAT_UNI" ]; then
             echo "::error::universal APK 定位失败（full='$FULL_UNI' lite='$LITE_UNI' compat='$COMPAT_UNI'），哈希无法回填"
             ls -la apk-out

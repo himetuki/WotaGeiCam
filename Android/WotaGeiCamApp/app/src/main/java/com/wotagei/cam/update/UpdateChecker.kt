@@ -97,7 +97,7 @@ object UpdateConfig {
 }
 
 /**
- * 资产名里的 ABI 段（CI 命名：`WotaGeiCam-<tag>-<flavor|compat>[-<abi>]-release-Android.apk`）。
+ * 资产名里的 ABI 段（CI 命名：`WotaGeiCam-<tag>-<flavor|compat>[-<abi>]-release-Android-ng.apk`）。
  *
  * Y44 的根因是「选到 ABI 分包、却拿 universal 的摘要去校验」；把资产名解析成枚举后，摘要与
  * ABI 都跟具体资产名绑定，而不是跟 flavor 绑死。[UNKNOWN] 表示出现了本工程不认识的 ABI 段，
@@ -765,14 +765,14 @@ object RedirectProbe {
 
     /**
      * 段 3 无 JSON 资产列表，universal 包名从 tag 推导。命名以 CI workflow（build-apk.yml 产物）
-     * 为准：资产名 = `WotaGeiCam-<tag>-<flavor>-universal-release-Android.apk`（双包）或
-     * `WotaGeiCam-<tag>-universal-release-Android.apk`（单包旧版）——**项目名前缀（2026-10-25 用户
-     * 裁决：资产名必须带项目名）+ v 前缀、扩展名前平台后缀 -Android、flavor 段只有一个**。
+     * 为准：资产名 = `WotaGeiCam-<tag>-<flavor>-universal-release-Android-ng.apk`（双包）或
+     * `WotaGeiCam-<tag>-universal-release-Android-ng.apk`（单包旧版）——**项目名前缀（2026-10-25 用户
+     * 裁决：资产名必须带项目名）+ v 前缀、扩展名前平台后缀 -Android-ng、flavor 段只有一个**。
      * （旧版资产 ≤0.0.10-r05 不带项目名——更新器只匹配最新 release，新版上线自然切换，无兼容逻辑。）
      */
     fun guessUniversalAssetName(tag: String, flavor: String? = null): String =
-        if (flavor == "full" || flavor == "lite") "WotaGeiCam-$tag-$flavor-universal-release-Android.apk"
-        else "WotaGeiCam-$tag-universal-release-Android.apk"
+        if (flavor == "full" || flavor == "lite") "WotaGeiCam-$tag-$flavor-universal-release-Android-ng.apk"
+        else "WotaGeiCam-$tag-universal-release-Android-ng.apk"
 }
 
 /** 探测结论：UI 只消费这个，不再自己比版本 */

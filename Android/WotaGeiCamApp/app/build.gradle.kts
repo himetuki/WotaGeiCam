@@ -16,8 +16,8 @@ plugins {
 // 拼接进 appVersionName → versionName / BuildConfig.VERSION_NAME（设置页显示）/ archivesName
 // （产物名 WotaGeiCam-v0.2.2.01-full-release.apk）全部连锁携带。versionCode 不含检查点。
 // 旧 v0.0.x-rNN 分发格式停止用于新包；更新器同时兼容旧 tag（旧本机 → 新远端判定为新版）。
-val appVersionCode = 12
-val appVersionBase = "0.2.2"
+val appVersionCode = 13
+val appVersionBase = "0.2.3"
 val rbuildProp = (project.findProperty("rbuild") as? String)?.trim().orEmpty().removePrefix("r")
     .let { raw -> if (raw.isEmpty()) "" else raw.toIntOrNull()?.let { "%02d".format(it) } ?: raw }
 val rSuffix = if (rbuildProp.isEmpty()) "" else ".$rbuildProp"

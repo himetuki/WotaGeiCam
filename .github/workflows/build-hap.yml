@@ -1,4 +1,4 @@
-# 打包 HarmonyOS HAP（monorepo 版）
+# 打包 HarmonyOS HAP（monorepo 版，new-gui 产物带 -ng 后缀：v0.2.3.01-unsigned-Harmony-ng.hap）
 #
 # 工具链：华为 DevEco **Linux 命令行工具** commandline-tools-linux-x64-6.1.1.280.zip
 # （2.14GB，解压 6.5GB），内置 HarmonyOS 6.1.1 SDK / API 24（openharmony + hms）、
@@ -8,7 +8,7 @@
 # 触发：推送 v* 标签（与 build-apk.yml 共用同一个 tag，两条流水线并行，资产进同一个 Release）；
 #   也可在 Actions 页手动触发。日常提交不跑 HAP（工具链 2GB，按需/发版时跑）。
 #
-# 产物：<tag>-unsigned-Harmony.hap + SHA256SUMS（手动触发为 <branch>-<sha7>-unsigned-Harmony.hap）
+# 产物：<tag>-unsigned-Harmony-ng.hap + SHA256SUMS（手动触发为 <branch>-<sha7>-unsigned-Harmony-ng.hap）
 #   配置签名 Secrets 后额外产出 <tag>-signed-Harmony.hap（profile 含设备 UDID 时真机可装）；
 #   扩展名前平台后缀 -Harmony，与安卓的 -Android 资产区分。
 #
@@ -55,8 +55,9 @@ jobs:
         with:
           persist-credentials: false
 
-      # tag 是版本的单一来源：v0.0.10-r05 → versionName=0.0.10、versionCode=1001005。
-      # HarmonyOS 打包工具只接受 <数字.数字.数字> 形式的 versionName（不接受 -r05 后缀），
+      # tag 是版本的单一来源：新格式 v0.2.3.01 → versionName=0.2.3、versionCode=1002301；
+      # 旧格式 v0.0.10-r05 → versionName=0.0.10、versionCode=1001005。
+      # HarmonyOS 打包工具只接受 <数字.数字.数字> 形式的 versionName（不接受 -r05 或四位后缀），
       # 所以 r 号进 versionCode；versionCode 公式 1000000 + major*1e6 + minor*1e4 + patch*100 + r
       # 保证跨版本递增（patch<100、r<100）。tag 不合规时警告并保持 app.json5 原值。
       - name: Inject version from tag
@@ -65,9 +66,16 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME#v}"
-          BASE="${TAG%%-r*}"
+          TAG="${TAG#V}"
+          BASE=""
           R=""
-          case "$TAG" in *-r*) R="${TAG##*-r}" ;; esac
+          if [[ "$TAG" =~ ^([0-9]+\.[0-9]+\.[0-9]+)\.([0-9]{2})$ ]]; then
+            BASE="${BASH_REMATCH[1]}"
+            R="${BASH_REMATCH[2]}"
+          else
+            BASE="${TAG%%-r*}"
+            case "$TAG" in *-r*) R="${TAG##*-r}" ;; esac
+          fi
           if ! [[ "$BASE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { [ -n "$R" ] && ! [[ "$R" =~ ^[0-9]+$ ]]; }; then
             echo "::warning::tag $GITHUB_REF_NAME 不符合 v<major>.<minor>.<patch>[-rNN]；保持 app.json5 内的版本"
             exit 0
@@ -152,9 +160,9 @@ jobs:
             exit 1
           fi
           mkdir -p ../../dist
-          cp "$HAP" "../../dist/${HAP_NAME}-unsigned-Harmony.hap"
+          cp "$HAP" "../../dist/${HAP_NAME}-unsigned-Harmony-ng.hap"
           echo "HAP_NAME=${HAP_NAME}" >> "$GITHUB_ENV"
-          echo "HAP_PATH=dist/${HAP_NAME}-unsigned-Harmony.hap" >> "$GITHUB_ENV"
+          echo "HAP_PATH=dist/${HAP_NAME}-unsigned-Harmony-ng.hap" >> "$GITHUB_ENV"
 
       # 四件套齐全才签名；任一缺失就只交付 unsigned。
       - name: Sign HAP (only when signing secrets are configured)
@@ -168,7 +176,7 @@ jobs:
           printf '%s' "$HAP_PROFILE_BASE64" | base64 -d > "$TMP/profile.p7b"
           JAR="$DEVECO_SDK_HOME/default/openharmony/toolchains/lib/hap-sign-tool.jar"
           ALIAS="${HAP_KEY_ALIAS:-debugKey}"
-          OUT="dist/${HAP_NAME}-signed-Harmony.hap"
+          OUT="dist/${HAP_NAME}-signed-Harmony-ng.hap"
           java -jar "$JAR" sign-app \
             -keyAlias "$ALIAS" \
             -signAlg "SHA256withECDSA" \

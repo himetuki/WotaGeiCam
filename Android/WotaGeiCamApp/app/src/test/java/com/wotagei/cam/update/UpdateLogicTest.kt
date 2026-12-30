@@ -465,22 +465,30 @@ class UpdateLogicTest {
         // build-apk.yml 头部注释的产物名：WotaGeiCam-v0.0.11-r01-universal-release-Android.apk
         // （项目名前缀 + tag + 扩展名前平台后缀 -Android；10-25 用户裁决）
         assertEquals(
-            "WotaGeiCam-v0.0.8-r01-universal-release-Android.apk",
+            "WotaGeiCam-v0.0.8-r01-universal-release-Android-ng.apk",
             RedirectProbe.guessUniversalAssetName("v0.0.8-r01")
+        )
+        assertEquals(
+            "WotaGeiCam-v0.2.3.01-full-universal-release-Android-ng.apk",
+            RedirectProbe.guessUniversalAssetName("v0.2.3.01", "full")
+        )
+        assertEquals(
+            "WotaGeiCam-v0.2.3.01-lite-universal-release-Android-ng.apk",
+            RedirectProbe.guessUniversalAssetName("v0.2.3.01", "lite")
         )
         // 直连下载 URL 拼接
         assertEquals(
-            "https://github.com/himetuki/WotaGeiCam/releases/download/v0.0.8-r01/WotaGeiCam-v0.0.8-r01-universal-release-Android.apk",
-            UpdateConfig.directDownloadUrl("v0.0.8-r01", "WotaGeiCam-v0.0.8-r01-universal-release-Android.apk")
+            "https://github.com/himetuki/WotaGeiCam/releases/download/v0.0.8-r01/WotaGeiCam-v0.0.8-r01-universal-release-Android-ng.apk",
+            UpdateConfig.directDownloadUrl("v0.0.8-r01", "WotaGeiCam-v0.0.8-r01-universal-release-Android-ng.apk")
         )
         // 双包 flavor 分支：flavor 段唯一 + 保留 universal（r05 首推此处曾漏 universal，
         // 段 3 兜底 URL 会 404；CI 实际资产名 WotaGeiCam-v0.0.12-r05-full-universal-release-Android.apk）
         assertEquals(
-            "WotaGeiCam-v0.0.12-r05-full-universal-release-Android.apk",
+            "WotaGeiCam-v0.0.12-r05-full-universal-release-Android-ng.apk",
             RedirectProbe.guessUniversalAssetName("v0.0.12-r05", "full")
         )
         assertEquals(
-            "WotaGeiCam-v0.0.12-r05-lite-universal-release-Android.apk",
+            "WotaGeiCam-v0.0.12-r05-lite-universal-release-Android-ng.apk",
             RedirectProbe.guessUniversalAssetName("v0.0.12-r05", "lite")
         )
     }
@@ -572,11 +580,11 @@ class UpdateLogicTest {
         )
         val avail = result as ProbeResult.UpdateAvailable
         assertEquals("v0.0.8-r01", avail.latestTag)
-        assertEquals("WotaGeiCam-v0.0.8-r01-universal-release-Android.apk", avail.assetName)
+        assertEquals("WotaGeiCam-v0.0.8-r01-universal-release-Android-ng.apk", avail.assetName)
         // 段 3 无 size → null（下载时用 Content-Length）
         assertNull(avail.sizeBytes)
         assertEquals(
-            "https://github.com/himetuki/WotaGeiCam/releases/download/v0.0.8-r01/WotaGeiCam-v0.0.8-r01-universal-release-Android.apk",
+            "https://github.com/himetuki/WotaGeiCam/releases/download/v0.0.8-r01/WotaGeiCam-v0.0.8-r01-universal-release-Android-ng.apk",
             avail.downloadUrl
         )
     }

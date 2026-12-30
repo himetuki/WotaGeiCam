@@ -9,7 +9,7 @@
 # CODE_SIGNING_ALLOWED=NO，不需要任何签名 Secrets。
 # 结构检查（经典 pbxproj / plist / Android 源映射）在 ubuntu 上先行通过才上 macOS。
 #
-# 产物：<tag 或 branch-sha7>-unsigned-iOS-WotaGeiCam-{Full,Lite}-Modern.ipa，
+# 产物：<tag 或 branch-sha7>-unsigned-iOS-WotaGeiCam-{Full,Lite}-Modern-ng.ipa，
 #       连同同次 archive 的 .app 与 .xcarchive 一起上传为 Actions artifact。
 name: Build unsigned IPA (iOS)
 
@@ -95,7 +95,7 @@ jobs:
           APP="$ARCHIVE/Products/Applications/WotaGeiCam.app"
           bash iOS/scripts/package_unsigned_ipa.sh \
             --app "$APP" \
-            --output "iOS/.build/unsigned/${PREFIX}-unsigned-iOS-WotaGeiCam-${{ matrix.label }}.ipa"
+            --output "iOS/.build/unsigned/${PREFIX}-unsigned-iOS-WotaGeiCam-${{ matrix.label }}-ng.ipa"
 
       - name: Collect SHA-256 sums
         env:
@@ -103,7 +103,7 @@ jobs:
         run: |
           set -euo pipefail
           OUT_DIR="iOS/.build/unsigned"
-          IPA="$OUT_DIR/${PREFIX}-unsigned-iOS-WotaGeiCam-${{ matrix.label }}.ipa"
+          IPA="$OUT_DIR/${PREFIX}-unsigned-iOS-WotaGeiCam-${{ matrix.label }}-ng.ipa"
           APP_DIR="$OUT_DIR/WotaGeiCam-${{ matrix.label }}.app"
           cp -R "iOS/.build/Archives/${{ matrix.scheme }}-${{ matrix.configuration }}.xcarchive/Products/Applications/WotaGeiCam.app" "$APP_DIR"
           EXEC_NAME="$(plutil -extract CFBundleExecutable raw "$APP_DIR/Info.plist")"
