@@ -149,4 +149,13 @@ class SettingsDefaultsTest {
         assertEquals("diag_enabled", WotaSettings.KEY_DIAG_ENABLED)
         assertEquals("diag_verbose", WotaSettings.KEY_DIAG_VERBOSE)
     }
+
+    @Test
+    fun `水平俯仰仪0度震动默认关闭且可显式开启`() {
+        val prefs = FakePrefs()
+        assertFalse("缺键时震动默认关闭", WotaSettings.levelBuzzEnabled(prefs))
+        assertTrue("水平仪显示默认仍开启", WotaSettings.levelEnabled(prefs))
+        prefs.edit().putBoolean(WotaSettings.KEY_LEVEL_BUZZ, true).apply()
+        assertTrue("用户显式开启后应返回 true", WotaSettings.levelBuzzEnabled(prefs))
+    }
 }

@@ -92,6 +92,27 @@ data class HudRailSpec(
             pitch = 43.dp,
             labelLineHeight = 9.sp,
         )
+
+        /**
+         * 录制页与编辑页共享的精密对称轨规格（唯一真源）：
+         * - 平板大屏（[tallScreen] = true）：[Standard]（40dp 圆钮，步距 63dp = 3 × 21dp）；
+         * - 手机横屏（[tallScreen] = false）：29dp 圆钮 + 1.5dp 间隙 + 9.5sp 标签 + 2dp 项间距 = 精确 42dp 步距（3 × 14dp），
+         *   确保俯仰仪下方 6 颗圆钮全部完整可见不裁切，且与 GCD 细网格主格（3×3）零误差对齐。
+         */
+        fun unifiedFor(tallScreen: Boolean): HudRailSpec = if (tallScreen) {
+            Standard
+        } else {
+            HudRailSpec(
+                button = 29.dp,
+                icon = 14.dp,
+                label = 8.sp,
+                dotGap = 1.5.dp,
+                itemGap = 2.dp,
+                edgeInset = 14.dp,
+                pitch = 42.dp,
+                labelLineHeight = 9.5.sp,
+            )
+        }
     }
 }
 
@@ -191,7 +212,24 @@ data class HudReadoutSpec(
     val itemCount: Int = 6,
     val labelColor: Color = HudP1Colors.textMid,
     val valueColor: Color = WotaColor.textHi,
-)
+) {
+    companion object {
+        /** 录制页与编辑页 GCD 细网格共享的读数字号规格（手机横屏总高 ≤ 28dp = 2×14dp；平板 ≤ 42dp = 2×21dp）。 */
+        fun unifiedFor(tallScreen: Boolean): HudReadoutSpec = if (tallScreen) {
+            HudReadoutSpec()
+        } else {
+            HudReadoutSpec(
+                label = 8.5.sp,
+                labelLineHeight = 10.5.sp,
+                value = 12.5.sp,
+                valueLineHeight = 15.sp,
+                labelToValueGap = 1.5.dp,
+                rowGap = 7.dp,
+                rowPitch = 28.dp,
+            )
+        }
+    }
+}
 
 /**
  * Dock 侧槽（画布 05 §1.5）：64×48 r24，白 10% 底 + 白 16% 1vp 边；槽内主标 10sp 白、副标 7sp #A6A6A6。

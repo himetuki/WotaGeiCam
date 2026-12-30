@@ -482,7 +482,8 @@ fun PillSlider(
     // 原先数值颜色只读外层 enabled：梯不足两点（空梯）时滑杆已经禁拖，读数却还是亮色，
     // 看着像"能调却没反应"。判据抽成纯函数（JVM 用例见 PillSliderDisabledGuardTest）。
     val interactive = pillSliderInteractive(enabled, usable, ticks?.size, ladderOnly)
-    val (emberState, emberInteraction) = rememberEmberSliderInteraction(enabled = interactive)
+    val emberEnabled = isEmberSliderEnabled()
+    val (emberState, emberInteraction) = rememberEmberSliderInteraction(enabled = interactive && emberEnabled)
     val tickRange = if (ticks != null) 0f..(ticks.size - 1).toFloat() else if (usable) lo..hi else 0f..1f
     // 当前值不在梯上（旧版本持久化恢复）时滑杆停在最近刻度，读数仍显示真实值；首次拖动后落梯
     val sliderValue = if (ticks != null) nearestLadderIndex(shown, ticks).toFloat() else shown
@@ -510,7 +511,8 @@ fun PillSlider(
             Box(
                 Modifier
                     .weight(1f)
-                    .height(34.dp),
+                    .height(34.dp)
+                    .observeEmberDragPointer(enabled = interactive && emberEnabled, state = emberState),
                 contentAlignment = Alignment.Center
             ) {
                 val span = tickRange.endInclusive - tickRange.start
@@ -533,29 +535,46 @@ fun PillSlider(
                     val tickFractions = if (ticks != null && ticks.size >= 2) {
                         List(ticks.size) { i -> i.toFloat() / (ticks.size - 1).toFloat() }
                     } else null
-                    // 燃薪拖动视觉：暗红→暖橙炭火激活轨 + 暖橙微芯推子 + 拖动期微弱炭烬火星
-                    drawEmberTrackAndThumb(
-                        startX = x0,
-                        endX = x0 + trackLen,
-                        thumbX = thumbX,
-                        cy = cy,
-                        trackHeightPx = 3.dp.toPx(),
-                        thumbRadiusPx = 6.dp.toPx(),
-                        idleTrackColor = trackIdle,
-                        activeEnabled = interactive,
-                        heat = emberState.heat,
-                        phase = emberState.phase,
-                        dragDir = emberState.dragDir,
-                        thumbStyle = EmberThumbStyle.DUAL_RING,
-                        tickFractions = tickFractions,
-                        idleTickColor = Color.White.copy(alpha = 0.30f),
-                        activeTickColor = Color.White.copy(alpha = 0.62f)
-                    )
+                    if (emberEnabled) {
+                        // 燃薪拖动视觉：暗红→暖橙炭火激活轨 + 暖橙微芯推子 + 短焰尾 + 微弱炭烬火星
+                        drawEmberTrackAndThumb(
+                            startX = x0,
+                            endX = x0 + trackLen,
+                            thumbX = thumbX,
+                            cy = cy,
+                            trackHeightPx = 3.dp.toPx(),
+                            thumbRadiusPx = 6.dp.toPx(),
+                            idleTrackColor = trackIdle,
+                            activeEnabled = interactive,
+                            heat = emberState.heat,
+                            phase = emberState.phase,
+                            dragDir = emberState.dragDir,
+                            thumbStyle = EmberThumbStyle.DUAL_RING,
+                            tickFractions = tickFractions,
+                            idleTickColor = Color.White.copy(alpha = 0.30f),
+                            activeTickColor = Color.White.copy(alpha = 0.62f),
+                            tailEnergy = emberState.tailEnergy,
+                            tailDir = emberState.tailDir
+                        )
+                    } else {
+                        // 无动画模式：恢复原版电影蓝→冰蓝光学条与双环蓝芯推子
+                        drawLegacyPillSliderTrackAndThumb(
+                            startX = x0,
+                            endX = x0 + trackLen,
+                            thumbX = thumbX,
+                            cy = cy,
+                            trackHeightPx = 3.dp.toPx(),
+                            thumbRadiusPx = 6.dp.toPx(),
+                            idleTrackColor = trackIdle,
+                            activeEnabled = interactive,
+                            tickFractions = tickFractions
+                        )
+                    }
                 }
                 Slider(
                     value = sliderValue,
                     onValueChange = { raw ->
-                        if (span > 0f) {
+                        if (emberEnabled && span > 0f) {
                             val rawFrac = ((raw.coerceIn(tickRange.start, tickRange.endInclusive) - tickRange.start) / span)
                                 .coerceIn(0f, 1f)
                             emberState.onValueChanged(rawFrac)

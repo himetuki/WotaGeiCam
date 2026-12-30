@@ -109,6 +109,7 @@ import com.wotagei.cam.ui.design.NoticeTone
 import com.wotagei.cam.ui.design.PillSlider
 import com.wotagei.cam.ui.design.WotaColor
 import com.wotagei.cam.ui.design.WotaGlass
+import com.wotagei.cam.ui.design.WotaGlassDialog
 import com.wotagei.cam.ui.design.WotaHit
 import com.wotagei.cam.ui.design.WotaInlineNote
 import com.wotagei.cam.ui.design.WotaPillPopup
@@ -533,7 +534,7 @@ object WotaSettings {
 
     fun defaultRefLines(prefs: SharedPreferences) = prefs.getInt(KEY_DEFAULT_REF_LINES, 0)
     fun levelEnabled(prefs: SharedPreferences) = prefs.getBoolean(KEY_LEVEL_ENABLED, true)
-    fun levelBuzzEnabled(prefs: SharedPreferences) = prefs.getBoolean(KEY_LEVEL_BUZZ, true)
+    fun levelBuzzEnabled(prefs: SharedPreferences) = prefs.getBoolean(KEY_LEVEL_BUZZ, false)
     fun hudItems(prefs: SharedPreferences) = prefs.getInt(KEY_HUD_ITEMS, HudItem.DEFAULT_MASK)
 
     /**
@@ -1352,20 +1353,21 @@ private fun BlockHud(prefs: SharedPreferences, onOpenHudEditor: () -> Unit) {
         val curLayout = WotaSettings.hudLayout(prefs)
         if (curLayout.pageCells.isNotEmpty()) {
             val tall = minOf(cfg.screenWidthDp, cfg.screenHeightDp) >= 800
-            val pitchDp = if (tall) 63f else 50f
-            val cellPx = railGridCellPx(pitchDp, density.density)
-            // 按横屏录制画幅计算屏幕网格（宽取大边、高取小边）
+            val cellPx = finePageCellPx(tall, density.density)
+            // 按横屏录制画幅计算 GCD 细网格盒与基准原点（宽取大边、高取小边）
             val wPx = with(density) { maxOf(cfg.screenWidthDp, cfg.screenHeightDp).dp.roundToPx() }
             val hPx = with(density) { minOf(cfg.screenWidthDp, cfg.screenHeightDp).dp.roundToPx() }
-            val box = pageGridBoxOf(wPx, hPx, cellPx)
+            val leftInsetPx = with(density) { HudEdgePad.roundToPx() }
+            val origin = finePageGridOriginPx(wPx, hPx, leftInsetPx, cellPx)
+            val box = pageGridBoxOf(wPx, hPx, cellPx, origin.x, origin.y)
             val vis = hudVisibleEntriesFor(
                 pillMask = nextPillMask,
                 hudMask = nextHudMask,
                 levelEnabled = WotaSettings.levelEnabled(prefs),
                 advancedOn = WotaSettings.advanced(prefs),
-                isDefaultLayout = false
+                isDefaultLayout = isP1DefaultRailsAndReadout(curLayout)
             )
-            val deployed = autoDeployNewHudEntry(curLayout, entry, vis, box)
+            val deployed = autoDeployNewHudEntryFine(curLayout, entry, vis, box, tallScreen = tall, isLandscape = true)
             if (deployed != curLayout) {
                 WotaSettings.setHudLayout(prefs, deployed)
             }
@@ -1439,6 +1441,7 @@ private fun BlockHud(prefs: SharedPreferences, onOpenHudEditor: () -> Unit) {
         NavRow(
             label = stringResource(R.string.set_hud_editor),
             value = "",
+            infoGuide = SettingVisualGuide.HUD_LAYOUT_EDITOR,
             onClick = onOpenHudEditor
         )
         Line()
@@ -2570,8 +2573,10 @@ private fun NavRow(
     modifier: Modifier = Modifier,
     valueColor: Color = Color(0xFF94A3B8),
     sub: String? = null,
+    infoGuide: SettingVisualGuide? = null,
     onClick: () -> Unit
 ) {
+    val openGuide = LocalSettingGuideOpener.current
     val motion = LocalMotion.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -2610,6 +2615,9 @@ private fun NavRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             RowLabel(text = label, sub = sub, modifier = Modifier.weight(1f))
+            if (infoGuide != null) {
+                SettingInfoIconButton(guide = infoGuide, onClick = { openGuide(infoGuide) })
+            }
             Spacer(Modifier.width(WotaSpace.s))
             if (value.isNotEmpty()) {
                 Text(
@@ -3071,67 +3079,52 @@ private fun UpdatePromptDialog(
     onDownload: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    WotaGlassDialog(
+        onDismiss = onDismiss,
+        minWidth = 264.dp,
+        maxWidth = 332.dp
     ) {
-        Box(
-            Modifier.fillMaxWidth().padding(horizontal = WotaSpace.xl),
-            contentAlignment = Alignment.Center
-        ) {
-            BoxWithConstraints(Modifier.widthIn(max = 380.dp).fillMaxWidth()) {
-                // 说明区限高：最多占窗口高度 40%（上限 260dp）——横屏小窗 + 上百行说明也不把按钮顶出屏幕
-                val notesMaxHeight = minOf(maxHeight * 0.4f, 260.dp)
-                GlassSurface(
-                    modifier = Modifier.fillMaxWidth(),
-                    tier = WotaGlass.regular,
-                    corner = 20.dp,
-                    tint = Color(0xFF131720),
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                        UpdateDialogHeader(
-                            title = stringResource(R.string.set_update_available_title),
-                            meta = tag,
-                            titleColor = WotaColor.textHi,
-                            onClose = onDismiss
-                        )
-                        Spacer(Modifier.height(WotaSpace.xs))
-                        UpdateDialogDivider()
-                        Spacer(Modifier.height(WotaSpace.m))
-                        Text(
-                            text = stringResource(R.string.set_update_available_body, tag, sizeText),
-                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.5.sp, lineHeight = 15.sp),
-                            color = WotaColor.textHi
-                        )
-                        val notesText = remember(notes) { ReleaseNotes.forDisplay(notes) }
-                        if (notesText != null) {
-                            Spacer(Modifier.height(WotaSpace.m))
-                            Text(
-                                text = stringResource(R.string.set_update_notes_title),
-                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
-                                color = WotaColor.textMid
-                            )
-                            Spacer(Modifier.height(WotaSpace.xs))
-                            Text(
-                                text = notesText,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp, lineHeight = 15.sp),
-                                color = WotaColor.textMid,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = notesMaxHeight)
-                                    .verticalScroll(rememberScrollState())
-                            )
-                        }
-                        Spacer(Modifier.height(18.dp))
-                        UpdateDialogActions(
-                            listOf(
-                                stringResource(R.string.set_update_cancel) to onDismiss,
-                                stringResource(R.string.set_update_download) to onDownload
-                            )
-                        )
-                    }
-                }
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            UpdateDialogHeader(
+                title = stringResource(R.string.set_update_available_title),
+                meta = tag,
+                titleColor = WotaColor.textHi,
+                onClose = onDismiss
+            )
+            Spacer(Modifier.height(WotaSpace.xs))
+            UpdateDialogDivider()
+            Spacer(Modifier.height(WotaSpace.s))
+            Text(
+                text = stringResource(R.string.set_update_available_body, tag, sizeText),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.5.sp, lineHeight = 15.sp),
+                color = WotaColor.textHi
+            )
+            val notesText = remember(notes) { ReleaseNotes.forDisplay(notes) }
+            if (notesText != null) {
+                Spacer(Modifier.height(WotaSpace.s))
+                Text(
+                    text = stringResource(R.string.set_update_notes_title),
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
+                    color = WotaColor.textMid
+                )
+                Spacer(Modifier.height(WotaSpace.xs))
+                Text(
+                    text = notesText,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp, lineHeight = 15.sp),
+                    color = WotaColor.textMid,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 180.dp)
+                        .verticalScroll(rememberScrollState())
+                )
             }
+            Spacer(Modifier.height(14.dp))
+            UpdateDialogActions(
+                listOf(
+                    stringResource(R.string.set_update_cancel) to onDismiss,
+                    stringResource(R.string.set_update_download) to onDownload
+                )
+            )
         }
     }
 }
@@ -3208,123 +3201,112 @@ private fun UpdateDownloadDialog(
     // 修复轮 P3-1：下载中外部点击/返回键不再触发取消（误触会丢掉整个下载），
     // onDismissRequest 置空，取消只走显式「取消」钮；完成/失败态保留外部关闭
     val closable = state.done || state.failed || state.installFailure != null
-    Dialog(
-        onDismissRequest = { if (state.done || state.failed || state.installFailure != null) onClose() },
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    WotaGlassDialog(
+        onDismiss = { if (closable) onClose() },
+        minWidth = 264.dp,
+        maxWidth = 332.dp,
+        dismissOnClickOutside = closable,
+        dismissOnBackPress = closable
     ) {
-        Box(
-            Modifier.fillMaxWidth().padding(horizontal = WotaSpace.xl),
-            contentAlignment = Alignment.Center
-        ) {
-            BoxWithConstraints(Modifier.widthIn(max = 380.dp).fillMaxWidth()) {
-                GlassSurface(
-                    modifier = Modifier.fillMaxWidth(),
-                    tier = WotaGlass.regular,
-                    corner = 20.dp,
-                    tint = Color(0xFF131720),
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                        // Y46：安装启动失败先于 done 判定——两态不再可能同时渲染成「下载完成」。
-                        val title = when (updateDialogPhase(
-                            installFailurePresent = state.installFailure != null,
-                            measuring = state.measuring,
-                            done = state.done,
-                            failed = state.failed
-                        )) {
-                            UpdateDialogPhase.INSTALL_FAILED -> stringResource(R.string.set_update_install_failed)
-                            UpdateDialogPhase.MEASURING -> stringResource(R.string.set_update_selecting_channel)
-                            UpdateDialogPhase.DONE -> stringResource(R.string.set_update_ready_to_install)
-                            UpdateDialogPhase.FAILED -> stringResource(R.string.set_update_download_failed)
-                            UpdateDialogPhase.DOWNLOADING -> stringResource(R.string.set_update_downloading)
-                        }
-                        val total = state.totalBytes
-                        val pct = if (total > 0) {
-                            ((state.bytesRead * 100) / total).toInt().coerceIn(0, 100)
-                        } else {
-                            null
-                        }
-                        val meta = when {
-                            state.done -> downloadedMb(if (state.totalBytes > 0) state.totalBytes else state.bytesRead)
-                            state.measuring || state.failed || state.installFailure != null -> null
-                            pct != null -> "$pct%"
-                            else -> null
-                        }
-                        UpdateDialogHeader(
-                            title = title,
-                            meta = meta,
-                            titleColor = if (state.failed || state.installFailure != null) WotaColor.warning else WotaColor.textHi,
-                            onClose = if (closable) onClose else null
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            // Y46：安装启动失败先于 done 判定——两态不再可能同时渲染成「下载完成」。
+            val title = when (updateDialogPhase(
+                installFailurePresent = state.installFailure != null,
+                measuring = state.measuring,
+                done = state.done,
+                failed = state.failed
+            )) {
+                UpdateDialogPhase.INSTALL_FAILED -> stringResource(R.string.set_update_install_failed)
+                UpdateDialogPhase.MEASURING -> stringResource(R.string.set_update_selecting_channel)
+                UpdateDialogPhase.DONE -> stringResource(R.string.set_update_ready_to_install)
+                UpdateDialogPhase.FAILED -> stringResource(R.string.set_update_download_failed)
+                UpdateDialogPhase.DOWNLOADING -> stringResource(R.string.set_update_downloading)
+            }
+            val total = state.totalBytes
+            val pct = if (total > 0) {
+                ((state.bytesRead * 100) / total).toInt().coerceIn(0, 100)
+            } else {
+                null
+            }
+            val meta = when {
+                state.done -> downloadedMb(if (state.totalBytes > 0) state.totalBytes else state.bytesRead)
+                state.measuring || state.failed || state.installFailure != null -> null
+                pct != null -> "$pct%"
+                else -> null
+            }
+            UpdateDialogHeader(
+                title = title,
+                meta = meta,
+                titleColor = if (state.failed || state.installFailure != null) WotaColor.warning else WotaColor.textHi,
+                onClose = if (closable) onClose else null
+            )
+            Spacer(Modifier.height(WotaSpace.xs))
+            UpdateDialogDivider()
+            Spacer(Modifier.height(WotaSpace.s))
+            when {
+                state.installFailure != null -> {
+                    // 明确原因 + 重试入口：不是「下载完成」，而是安装闸拒绝/启动失败。
+                    Text(
+                        text = stringResource(installFailureText(state.installFailure.reason)),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.5.sp, lineHeight = 15.sp),
+                        color = WotaColor.warning
+                    )
+                    Spacer(Modifier.height(WotaSpace.m))
+                    UpdateDialogActions(
+                        listOf(
+                            stringResource(R.string.set_update_close) to onClose,
+                            stringResource(R.string.set_update_install_retry) to onRetryInstall
                         )
-                        Spacer(Modifier.height(WotaSpace.xs))
-                        UpdateDialogDivider()
-                        Spacer(Modifier.height(WotaSpace.m))
-                        when {
-                            state.installFailure != null -> {
-                                // 明确原因 + 重试入口：不是「下载完成」，而是安装闸拒绝/启动失败。
-                                Text(
-                                    text = stringResource(installFailureText(state.installFailure.reason)),
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.5.sp, lineHeight = 15.sp),
-                                    color = WotaColor.warning
-                                )
-                                Spacer(Modifier.height(WotaSpace.m))
-                                UpdateDialogActions(
-                                    listOf(
-                                        stringResource(R.string.set_update_close) to onClose,
-                                        stringResource(R.string.set_update_install_retry) to onRetryInstall
-                                    )
-                                )
-                            }
-                            state.measuring -> {
-                                // 测速选路：各渠道并发采样（每路至多 256KiB / 共约 1~6s），还没有可报的进度
-                                LinearProgressIndicator(
-                                    modifier = Modifier.fillMaxWidth().height(6.dp),
-                                    color = WotaColor.accent,
-                                    trackColor = WotaColor.layer
-                                )
-                                Spacer(Modifier.height(WotaSpace.m))
-                                UpdateDialogActions(
-                                    listOf(stringResource(R.string.set_update_cancel) to onCancel)
-                                )
-                            }
-                            state.done -> {
-                                UpdateDialogActions(
-                                    listOf(stringResource(R.string.set_update_install) to onInstall)
-                                )
-                            }
-                            state.failed -> {
-                                UpdateDialogActions(
-                                    listOf(stringResource(R.string.set_update_close) to onClose)
-                                )
-                            }
-                            else -> {
-                                Text(
-                                    text = if (pct != null) {
-                                        stringResource(
-                                            R.string.set_update_progress,
-                                            pct, downloadedMb(state.bytesRead), downloadedMb(total)
-                                        )
-                                    } else {
-                                        stringResource(R.string.set_update_progress_unknown, downloadedMb(state.bytesRead))
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.5.sp, lineHeight = 15.sp),
-                                    color = WotaColor.textHi
-                                )
-                                Spacer(Modifier.height(WotaSpace.s))
-                                if (total > 0) {
-                                    LinearProgressIndicator(
-                                        progress = { (state.bytesRead.toFloat() / total.toFloat()).coerceIn(0f, 1f) },
-                                        modifier = Modifier.fillMaxWidth().height(6.dp),
-                                        color = WotaColor.accent,
-                                        trackColor = WotaColor.layer
-                                    )
-                                }
-                                Spacer(Modifier.height(WotaSpace.m))
-                                UpdateDialogActions(
-                                    listOf(stringResource(R.string.set_update_cancel) to onCancel)
-                                )
-                            }
-                        }
+                    )
+                }
+                state.measuring -> {
+                    // 测速选路：各渠道并发采样（每路至多 256KiB / 共约 1~6s），还没有可报的进度
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(6.dp),
+                        color = WotaColor.accent,
+                        trackColor = WotaColor.layer
+                    )
+                    Spacer(Modifier.height(WotaSpace.m))
+                    UpdateDialogActions(
+                        listOf(stringResource(R.string.set_update_cancel) to onCancel)
+                    )
+                }
+                state.done -> {
+                    UpdateDialogActions(
+                        listOf(stringResource(R.string.set_update_install) to onInstall)
+                    )
+                }
+                state.failed -> {
+                    UpdateDialogActions(
+                        listOf(stringResource(R.string.set_update_close) to onClose)
+                    )
+                }
+                else -> {
+                    Text(
+                        text = if (pct != null) {
+                            stringResource(
+                                R.string.set_update_progress,
+                                pct, downloadedMb(state.bytesRead), downloadedMb(total)
+                            )
+                        } else {
+                            stringResource(R.string.set_update_progress_unknown, downloadedMb(state.bytesRead))
+                        },
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.5.sp, lineHeight = 15.sp),
+                        color = WotaColor.textHi
+                    )
+                    Spacer(Modifier.height(WotaSpace.s))
+                    if (total > 0) {
+                        LinearProgressIndicator(
+                            progress = { (state.bytesRead.toFloat() / total.toFloat()).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(6.dp),
+                            color = WotaColor.accent,
+                            trackColor = WotaColor.layer
+                        )
                     }
+                    Spacer(Modifier.height(WotaSpace.m))
+                    UpdateDialogActions(
+                        listOf(stringResource(R.string.set_update_cancel) to onCancel)
+                    )
                 }
             }
         }

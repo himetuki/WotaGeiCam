@@ -231,13 +231,20 @@ internal object StalePendingSweep {
     }
 
     /**
-     * 是不是我们自己产的成片名（`VID_<时间戳>` 或带转换前缀的 `XXftoXXf_VID_…`）。
+     * 是不是我们自己产的成片名（`VID_<时间戳>`、带转换前缀的 `XXftoXXf_VID_…`，或带技名前缀的
+     * `雷蛇→天照_VID_…` / `雷蛇→天照_30fto24f_VID_…`）。
      * **不认 marker 形态**（前缀里带 `.pending-<数字>-` 段的都判 false）——Q6 后这是"不可播残片
      * 保持原状就不会被补入库趟洗白"的承重判据，单独表测在 StalePendingSweepTest（故 internal）。
      */
-    internal fun isOurClipName(name: String): Boolean =
-        name.endsWith(".mp4") && name.contains("VID_") &&
-            name.substringBefore("VID_").let { it.isEmpty() || it.matches(Regex("[0-9]+fto[0-9]+f_")) }
+    internal fun isOurClipName(name: String): Boolean {
+        if (!name.endsWith(".mp4") || !name.contains("VID_")) return false
+        val prefix = name.substringBefore("VID_")
+        if (prefix.isEmpty()) return true
+        if (prefix.matches(Regex("[0-9]+fto[0-9]+f_"))) return true
+        if (PendingName.hasPendingSeg(prefix)) return false
+        if (prefix.startsWith(".") || prefix.contains('/') || prefix.contains('\\')) return false
+        return prefix.endsWith("_")
+    }
 
     /**
      * 本目录下的行快照：只在**主外部卷**上查（[PRIMARY_VIDEO_URI]）。聚合集合上按

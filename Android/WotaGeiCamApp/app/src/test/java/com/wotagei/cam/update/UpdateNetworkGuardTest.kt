@@ -125,17 +125,52 @@ class UpdateNetworkGuardTest {
         return issues
     }
 
-    /** 网络符号只许住在 update/ 包。返回违规的 (文件, 符号) 列表 */
+    /** 网络符号只许住在 update/ 包（及白名单的 skill/WikiCategoryFetcher.kt）。返回违规的 (文件, 符号) 列表 */
     private fun networkSymbolViolations(sources: Map<String, String>): List<String> =
         sources.flatMap { (path, masked) ->
             val symbols = listOf("HttpURLConnection", "openConnection", "java.net.")
                 .filter { masked.contains(it) }
-            if (symbols.isNotEmpty() && !path.contains("update")) {
-                listOf("$path 含网络符号 $symbols——网络代码只允许在 update/ 包")
+            val normalized = path.replace('\\', '/')
+            val allowed = normalized.contains("update") || normalized == "skill/WikiCategoryFetcher.kt"
+            if (symbols.isNotEmpty() && !allowed) {
+                listOf("$path 含网络符号 $symbols——网络代码只允许在 update/ 包与 skill/WikiCategoryFetcher.kt")
             } else {
                 emptyList()
             }
         }
+
+    /** skill 包（数据/网络/持久化层）不许挂生命周期观察者或自动触发 */
+    private fun skillNetworkBoundaryIssues(sources: Map<String, String>): List<String> {
+        val out = ArrayList<String>()
+        sources.forEach { (path, masked) ->
+            val normalized = path.replace('\\', '/')
+            if (!normalized.startsWith("skill/")) return@forEach
+            for (token in listOf("Lifecycle", "DisposableEffect", "LaunchedEffect", "ON_RESUME", "collectAsState")) {
+                if (masked.contains(token)) {
+                    out.add("$path 含生命周期/自动触发符号 $token——skill 数据/网络层不许挂自动触发")
+                }
+            }
+        }
+        return out
+    }
+
+    /** Wiki 拉取器 URL 白名单检查（作用在原文上，因为 codeOnly 会把字符串字面量遮蔽为空） */
+    private fun skillFetcherUrlIssues(rawText: String): List<String> {
+        val out = ArrayList<String>()
+        if (rawText.contains("http://")) {
+            out.add("WikiCategoryFetcher 出现明文 http://——只允许 https://wotagei.huijiwiki.com")
+        }
+        val urls = Regex("https://[^\\s\"'`)]+").findAll(rawText).map { it.value }.toList()
+        if (urls.isEmpty()) {
+            out.add("WikiCategoryFetcher 未出现任何 https URL——守卫失去输入")
+        }
+        urls.forEach { u ->
+            if (!u.startsWith("https://wotagei.huijiwiki.com")) {
+                out.add("WikiCategoryFetcher 出现非白名单域名 $u——只允许 wotagei.huijiwiki.com")
+            }
+        }
+        return out
+    }
 
     /** 更新符号（入口函数/类名）只许 update/ 包与 SettingsScreen 引用——防别的页面挂自动检查 */
     private fun updateSymbolViolations(sources: Map<String, String>): List<String> =
@@ -162,6 +197,28 @@ class UpdateNetworkGuardTest {
     fun `网络符号只出现在update包`() {
         val violations = networkSymbolViolations(walkMaskedSources())
         assertEquals("网络代码越界：\n${violations.joinToString("\n")}", emptyList<String>(), violations)
+    }
+
+    @Test
+    fun `skill包不挂生命周期且Wiki拉取仅限白名单域名`() {
+        val masked = walkMaskedSources()
+        val issues = skillNetworkBoundaryIssues(masked)
+        assertEquals("skill 自动触发边界被破坏：\n${issues.joinToString("\n")}", emptyList<String>(), issues)
+        val rawFetcher = KotlinSourceScan.mainSourceText("skill/WikiCategoryFetcher.kt")
+        val urlIssues = skillFetcherUrlIssues(rawFetcher)
+        assertEquals("Wiki 拉取 URL 白名单被破坏：\n${urlIssues.joinToString("\n")}", emptyList<String>(), urlIssues)
+    }
+
+    @Test
+    fun `尺子自己能红_skill越界自动触发或外域必报红`() {
+        val badAuto = mapOf("skill/SkillRepository.kt" to "val x = LaunchedEffect(Unit) {}")
+        assertTrue("skill 包挂 LaunchedEffect 后尺子必须红", skillNetworkBoundaryIssues(badAuto).isNotEmpty())
+        val badHost = "val u = \"https://evil.example.com/api.php\""
+        assertTrue("skill 拉取外域后尺子必须红", skillFetcherUrlIssues(badHost).isNotEmpty())
+        val badHttp = "val u = \"http://wotagei.huijiwiki.com/api.php\""
+        assertTrue("明文 http 必须红", skillFetcherUrlIssues(badHttp).isNotEmpty())
+        val good = "val u = \"https://wotagei.huijiwiki.com/api.php\""
+        assertTrue("白名单域名应放行", skillFetcherUrlIssues(good).isEmpty())
     }
 
     @Test

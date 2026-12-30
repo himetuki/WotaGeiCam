@@ -1,5 +1,6 @@
 package com.wotagei.cam.ui
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -65,7 +67,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.wotagei.cam.ui.anim.LocalMotion
+import com.wotagei.cam.ui.design.menuMotionParamsFor
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -75,7 +80,10 @@ import com.wotagei.cam.player.computeFrameScrubSparkles
 import com.wotagei.cam.ui.design.EmberPalette
 import com.wotagei.cam.ui.design.GlassSurface
 import com.wotagei.cam.ui.design.WotaGlass
+import com.wotagei.cam.ui.design.drawEmberFlameTailGlow
+import com.wotagei.cam.ui.design.drawEmberFlameTailStreaks
 import com.wotagei.cam.ui.design.drawEmberSparkles
+import com.wotagei.cam.ui.design.isEmberSliderEnabled
 import com.wotagei.cam.ui.design.wotaGlass
 import com.wotagei.cam.ui.theme.MonoStyle
 import kotlin.math.PI
@@ -158,10 +166,16 @@ enum class SettingVisualGuide(
         summary = "仅在高速挥棒的帧间 0.5~3px 细缝用前后高光微桥焊合，不改速度与曝光。",
         modeOptions = listOf("开启焊缝", "关闭原帧"),
         defaultMode = 0
+    ),
+    HUD_LAYOUT_EDITOR(
+        title = "编辑控件位置",
+        summary = "细网格独立拖拽不连坐，支持顶栏自定、设置锁位、底栏移位旋转与镜头磁吸。",
+        modeOptions = listOf("细网格与锁钮", "底栏旋转磁吸"),
+        defaultMode = 0
     )
 }
 
-/** 供 JVM 单测校验：所有 12 项需要视觉演示的设置入口清单。 */
+/** 供 JVM 单测校验：所有 13 项需要视觉演示的设置入口清单。 */
 internal fun allVisualGuides(): List<SettingVisualGuide> = SettingVisualGuide.entries
 
 /**
@@ -213,27 +227,50 @@ internal fun SettingVisualGuideDialog(
     currentRefLinesMask: Int,
     onDismiss: () -> Unit
 ) {
+    val motion = LocalMotion.current
+    val motionParams = remember(motion) { menuMotionParamsFor(motion) }
+    val slidePx = with(LocalDensity.current) { motionParams.riseDp.dp.toPx() }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        val shape = RoundedCornerShape(18.dp)
-        var selectedMode by remember(guide) { mutableIntStateOf(guide.defaultMode) }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color(0xFF04060A).copy(alpha = 0.72f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss
-                )
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
+        CompositionLocalProvider(LocalMotion provides motion) {
+            val appear = remember(motion.mode, motionParams.animateEntrance) {
+                Animatable(if (motionParams.animateEntrance) 0f else 1f)
+            }
+            LaunchedEffect(motion.mode, motionParams.animateEntrance) {
+                if (motionParams.animateEntrance) {
+                    appear.animateTo(1f, motion.float)
+                } else {
+                    appear.snapTo(1f)
+                }
+            }
+            val shape = RoundedCornerShape(18.dp)
+            var selectedMode by remember(guide) { mutableIntStateOf(guide.defaultMode) }
+            Box(
                 modifier = Modifier
-                    .widthIn(min = 320.dp, max = 468.dp)
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = appear.value.coerceIn(0f, 1f) }
+                    .background(Color(0xFF04060A).copy(alpha = 0.72f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss
+                    )
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier
+                        .graphicsLayer {
+                            val p = appear.value
+                            alpha = p.coerceIn(0f, 1f)
+                            translationY = (1f - p) * slidePx
+                            val s = motionParams.initialScale + (1f - motionParams.initialScale) * p
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .widthIn(min = 320.dp, max = 468.dp)
                     .fillMaxWidth()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -317,6 +354,7 @@ internal fun SettingVisualGuideDialog(
                     SettingVisualGuide.LEVEL_ATTITUDE -> LevelAttitudeSim()
                     SettingVisualGuide.COMPARE_TICK -> CompareTickSim(mode = selectedMode)
                     SettingVisualGuide.ARC_WELD -> ArcWeldSim(mode = selectedMode)
+                    SettingVisualGuide.HUD_LAYOUT_EDITOR -> HudLayoutEditorSim(mode = selectedMode)
                 }
 
                 Text(
@@ -331,6 +369,7 @@ internal fun SettingVisualGuideDialog(
                     modifier = Modifier.padding(horizontal = 2.dp)
                 )
             }
+        }
         }
     }
 }
@@ -1726,6 +1765,7 @@ private fun HudFrostBlurSim(mode: Int) {
 
 @Composable
 private fun SliderContinuousSim() {
+    val emberEnabled = isEmberSliderEnabled()
     val phase = rememberLoopPhase(periodMs = 3600L)
     val sweep = 0.5f - 0.5f * cos(phase * 2f * PI.toFloat())
     val stops = listOf(0f, 0.333f, 0.666f, 1f)
@@ -1834,45 +1874,77 @@ private fun SliderContinuousSim() {
                     drawCircle(Color.White.copy(alpha = 0.28f), radius = 8.dp.toPx(), center = Offset(t1, y1))
                     drawCircle(Color.White, radius = 5.5.dp.toPx(), center = Offset(t1, y1))
 
-                    // 下轨：连续微调（燃薪暗红→暖橙炭火 + 微弱炭烬火星）
+                    // 下轨：连续微调（开启动效时展示燃薪暗红→暖橙 + 短焰尾 + 微弱炭烬火星；无动画档恢复原版亮蓝滑轨）
                     val y2 = size.height * 0.74f
-                    val heat = 0.58f + 0.42f * (0.5f + 0.5f * sin(phase * 6f * PI.toFloat()))
                     drawLine(Color.White.copy(alpha = 0.20f), Offset(x0, y2), Offset(x1, y2), strokeWidth = 3.5.dp.toPx(), cap = StrokeCap.Round)
                     val t2 = x0 + span * sweep
-                    drawLine(
-                        color = EmberPalette.glowColor(alpha = 0.24f * heat),
-                        start = Offset(x0, y2),
-                        end = Offset(t2, y2),
-                        strokeWidth = 6.2.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        brush = Brush.horizontalGradient(
-                            EmberPalette.trackColors(heat),
+                    if (!emberEnabled) {
+                        drawLine(Color(0xFF60A5FA), Offset(x0, y2), Offset(t2, y2), strokeWidth = 3.5.dp.toPx(), cap = StrokeCap.Round)
+                        drawCircle(Color(0xFF60A5FA).copy(alpha = 0.30f), radius = 8.5.dp.toPx(), center = Offset(t2, y2))
+                        drawCircle(Color(0xFFE0F2FE), radius = 5.5.dp.toPx(), center = Offset(t2, y2))
+                    } else {
+                        val heat = 0.58f + 0.42f * (0.5f + 0.5f * sin(phase * 6f * PI.toFloat()))
+                        // sweep = 0.5 - 0.5 cos(2π·phase) 的真实瞬时速度正比于 sin(2π·phase)：两端折返停顿时短焰尾自然收短归零
+                        val vel = sin(phase * 2f * PI.toFloat())
+                        val dragDir = if (vel >= 0f) 1f else -1f
+                        val tailEnergy = kotlin.math.abs(vel).coerceIn(0f, 1f)
+                        drawLine(
+                            color = EmberPalette.glowColor(alpha = 0.24f * heat),
+                            start = Offset(x0, y2),
+                            end = Offset(t2, y2),
+                            strokeWidth = 6.2.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            brush = Brush.horizontalGradient(
+                                EmberPalette.trackColors(heat),
+                                startX = x0,
+                                endX = t2.coerceAtLeast(x0 + 1f)
+                            ),
+                            start = Offset(x0, y2),
+                            end = Offset(t2, y2),
+                            strokeWidth = 3.5.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        drawEmberFlameTailGlow(
+                            thumbCenter = Offset(t2, y2),
                             startX = x0,
-                            endX = t2.coerceAtLeast(x0 + 1f)
-                        ),
-                        start = Offset(x0, y2),
-                        end = Offset(t2, y2),
-                        strokeWidth = 3.5.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                    drawCircle(EmberPalette.glowColor(alpha = 0.28f * heat), radius = 10.5.dp.toPx(), center = Offset(t2, y2))
-                    drawCircle(
-                        Color(EmberPalette.pearlArgb(heat, blend = 0.5f)),
-                        radius = 5.5.dp.toPx(),
-                        center = Offset(t2, y2)
-                    )
-                    drawCircle(EmberPalette.thumbCoreColor(heat), radius = 2.0.dp.toPx(), center = Offset(t2, y2))
-                    drawEmberSparkles(
-                        thumbCenter = Offset(t2, y2),
-                        startX = x0,
-                        endX = x1,
-                        heat = heat,
-                        phase = phase,
-                        dragDir = if (cos(phase * 2f * PI.toFloat()) >= 0f) 1f else -1f,
-                        wideSpread = false
-                    )
+                            endX = x1,
+                            trackHeightPx = 3.5.dp.toPx(),
+                            thumbRadiusPx = 5.5.dp.toPx(),
+                            heat = heat,
+                            tailEnergy = tailEnergy,
+                            phase = phase,
+                            dragDir = dragDir,
+                            wideSpread = false
+                        )
+                        drawCircle(EmberPalette.glowColor(alpha = 0.28f * heat), radius = 10.5.dp.toPx(), center = Offset(t2, y2))
+                        drawCircle(
+                            Color(EmberPalette.pearlArgb(heat, blend = 0.5f)),
+                            radius = 5.5.dp.toPx(),
+                            center = Offset(t2, y2)
+                        )
+                        drawCircle(EmberPalette.thumbCoreColor(heat), radius = 2.0.dp.toPx(), center = Offset(t2, y2))
+                        drawEmberFlameTailStreaks(
+                            thumbCenter = Offset(t2, y2),
+                            startX = x0,
+                            endX = x1,
+                            heat = heat,
+                            tailEnergy = tailEnergy,
+                            phase = phase,
+                            dragDir = dragDir,
+                            wideSpread = false
+                        )
+                        drawEmberSparkles(
+                            thumbCenter = Offset(t2, y2),
+                            startX = x0,
+                            endX = x1,
+                            heat = heat,
+                            phase = phase,
+                            dragDir = dragDir,
+                            wideSpread = false
+                        )
+                    }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2408,6 +2480,463 @@ private fun ArcWeldSim(mode: Int) {
         SimCornerBadge(
             if (isWeld) "焊缝开启：高光微桥补齐帧间 0.5~3px 细缝，不改速度与曝光" else "焊缝关闭：放大后可见帧间微小暗裂细缝",
             Modifier.align(Alignment.BottomStart)
+        )
+    }
+}
+
+@Composable
+private fun HudLayoutEditorSim(mode: Int) {
+    val phase = rememberLoopPhase(periodMs = 3600L, key = mode)
+    val gridStep = 14.dp
+    SimViewport {
+        SimBackdrop(
+            resId = R.drawable.guide_bg_viewfinder,
+            dimAlpha = 0.24f,
+            saturate = 0.88f
+        )
+        // 左上模式角标
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(7.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(Color(0xFF0B1628).copy(alpha = 0.78f))
+                .border(0.6.dp, Color(0xFF60A5FA).copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = if (mode == 0) "细网格与锁钮" else "底栏旋转磁吸",
+                style = TextStyle(fontSize = 8.2.sp, fontWeight = FontWeight.SemiBold),
+                color = Color(0xFFBFDBFE),
+                maxLines = 1
+            )
+        }
+
+        if (mode == 0) {
+            // 细网格线（横跨视口）
+            Canvas(Modifier.fillMaxSize()) {
+                val step = gridStep.toPx()
+                val lineColor = Color.White.copy(alpha = 0.11f)
+                val majorColor = Color(0xFF60A5FA).copy(alpha = 0.14f)
+                var x = 0f
+                var idx = 0
+                while (x <= size.width) {
+                    drawLine(
+                        color = if (idx % 3 == 0) majorColor else lineColor,
+                        start = Offset(x, 0f),
+                        end = Offset(x, size.height),
+                        strokeWidth = 0.6.dp.toPx()
+                    )
+                    x += step
+                    idx++
+                }
+                var y = 0f
+                idx = 0
+                while (y <= size.height) {
+                    drawLine(
+                        color = if (idx % 3 == 0) majorColor else lineColor,
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = 0.6.dp.toPx()
+                    )
+                    y += step
+                    idx++
+                }
+            }
+
+            // 拖拽单颗控件（其余左侧两颗保持绝对原位）
+            val dragP = ((sin(phase * 2f * PI.toFloat()) + 1f) * 0.5f).coerceIn(0f, 1f)
+            val col = (1f + dragP * 4.4f)
+            val row = (3f + sin(phase * 2f * PI.toFloat() * 2f) * 0.28f).coerceIn(0f, 2f)
+            // 目标蓝色吸附格
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = (4f + 4f * 14f).dp, top = 42.dp)
+                    .size(34.dp)
+                    .border(1.2.dp, Color(0xFF60A5FA).copy(alpha = 0.85f), RoundedCornerShape(8.dp))
+            )
+            // 左侧固定不动的两颗控件
+            for (fixedRow in listOf(1.05f, 2.55f)) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 9.dp, top = (fixedRow * 34f + 18f).dp)
+                        .size(30.dp)
+                        .wotaGlass(
+                            tier = WotaGlass.thin,
+                            shape = CircleShape,
+                            tint = Color(0xFF0E131D),
+                            tintAlpha = 0.72f,
+                            borderColor = Color.White,
+                            borderAlpha = 0.24f
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (fixedRow < 2f) "降噪" else "防抖",
+                        style = TextStyle(fontSize = 6.4.sp, fontWeight = FontWeight.Medium),
+                        color = Color(0xFFE2E8F0),
+                        maxLines = 1
+                    )
+                }
+            }
+            // 被拖动的控件
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(
+                        start = (9.dp) + (col * 14f).dp * 0.56f,
+                        top = (34.dp) + (row * 14f).dp * 0.52f
+                    )
+                    .size(32.dp)
+                    .wotaGlass(
+                        tier = WotaGlass.thin,
+                        shape = CircleShape,
+                        tint = Color(0xFF3B82F6),
+                        tintAlpha = 0.34f,
+                        borderColor = Color(0xFF93C5FD),
+                        borderAlpha = 0.85f
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "色调",
+                    style = TextStyle(fontSize = 6.8.sp, fontWeight = FontWeight.SemiBold),
+                    color = Color.White,
+                    maxLines = 1
+                )
+            }
+
+            // 右上角 3 颗可拖动功能钮 + 1 颗带锁固定设置钮
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 7.dp, end = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                for (label in listOf("站", "线", "分")) {
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .wotaGlass(
+                                tier = WotaGlass.thin,
+                                shape = RoundedCornerShape(6.dp),
+                                tint = Color(0xFF111827),
+                                tintAlpha = 0.72f,
+                                borderColor = Color.White,
+                                borderAlpha = 0.28f
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = TextStyle(fontSize = 8.sp, fontWeight = FontWeight.SemiBold),
+                            color = Color(0xFFF8FAFC),
+                            maxLines = 1
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .wotaGlass(
+                            tier = WotaGlass.thin,
+                            shape = RoundedCornerShape(6.dp),
+                            tint = Color(0xFF1E293B),
+                            tintAlpha = 0.82f,
+                            borderColor = Color(0xFF93C5FD),
+                            borderAlpha = 0.55f
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "设",
+                        style = TextStyle(fontSize = 8.sp, fontWeight = FontWeight.Bold),
+                        color = Color(0xFFE0F2FE),
+                        maxLines = 1
+                    )
+                    // 右下锁徽章
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .offset(x = 2.dp, y = 2.dp)
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF1D4ED8))
+                            .border(0.5.dp, Color.White.copy(alpha = 0.7f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "L",
+                            style = TextStyle(fontSize = 5.8.sp, fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            // 中下方“其余控件原位不动”标注
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 8.dp, bottom = 32.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(Color(0xFF06101F).copy(alpha = 0.76f))
+                    .padding(horizontal = 5.dp, vertical = 1.5.dp)
+            ) {
+                Text(
+                    text = "蓝框吸附 · 其余不位移",
+                    style = TextStyle(fontSize = 7.2.sp, fontWeight = FontWeight.Medium),
+                    color = Color(0xFF93C5FD),
+                    maxLines = 1
+                )
+            }
+        } else {
+            // 模式 1：前半周期底栏拖动→旋转按钮→逆时针 90° 重算占格；后半周期镜头脱离→蓝环磁吸→回吸 3 槽
+            if (phase < 0.5f) {
+                val local = (phase / 0.5f).coerceIn(0f, 1f)
+                val moveP = (local / 0.34f).coerceIn(0f, 1f)
+                val rotP = ((local - 0.58f) / 0.18f).coerceIn(0f, 1f)
+                val showRotBtn = local in 0.16f..0.92f
+                val rotated = rotP >= 0.5f
+                val dockX = (-78f + 26f * moveP - 22f * rotP)
+                val dockY = (126f - 24f * moveP).coerceAtLeast(40f)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .offset(x = dockX.dp, y = dockY.dp)
+                        .size(width = if (rotated) 44.dp else 116.dp, height = if (rotated) 96.dp else 40.dp)
+                        .wotaGlass(
+                            tier = WotaGlass.regular,
+                            shape = RoundedCornerShape(if (rotated) 10.dp else 20.dp),
+                            tint = Color(0xFF0C1018),
+                            tintAlpha = 0.84f,
+                            borderColor = Color.White,
+                            borderAlpha = 0.26f
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (rotated) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text("长焦", style = TextStyle(fontSize = 7.sp, fontWeight = FontWeight.SemiBold), color = Color.White)
+                            Box(
+                                Modifier
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFE11D48))
+                                    .border(1.2.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+                            )
+                            Text("相册", style = TextStyle(fontSize = 6.8.sp), color = Color(0xFFCBD5E1))
+                        }
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("长焦", style = TextStyle(fontSize = 8.sp, fontWeight = FontWeight.SemiBold), color = Color.White)
+                            Box(
+                                Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFE11D48))
+                                    .border(1.4.dp, Color.White.copy(alpha = 0.86f), CircleShape)
+                            )
+                            Text("相册", style = TextStyle(fontSize = 8.sp), color = Color(0xFFCBD5E1))
+                        }
+                    }
+                }
+                if (showRotBtn) {
+                    // 旋转按钮（逆时针箭头）
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .offset(x = (dockX + if (rotated) 6f else 42f).dp, y = (dockY - 34f).coerceAtLeast(38f).dp)
+                            .size(28.dp)
+                            .wotaGlass(
+                                tier = WotaGlass.thin,
+                                shape = CircleShape,
+                                tint = Color(0xFF1D4ED8),
+                                tintAlpha = 0.45f,
+                                borderColor = Color(0xFF93C5FD),
+                                borderAlpha = 0.88f
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(Modifier.size(13.dp)) {
+                            drawArc(
+                                color = Color.White,
+                                startAngle = -65f,
+                                sweepAngle = 275f,
+                                useCenter = false,
+                                style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+                            )
+                            val ang = Math.toRadians(-115.0)
+                            val cx = size.width * 0.5f
+                            val cy = size.height * 0.5f
+                            val r = size.minDimension * 0.32f
+                            val ax = cx + (cos(ang) * r).toFloat()
+                            val ay = cy + (sin(ang) * r).toFloat()
+                            drawLine(
+                                Color.White,
+                                Offset(ax, ay),
+                                Offset(ax + 4.dp.toPx(), ay - 1.dp.toPx()),
+                                strokeWidth = 1.5.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                            drawLine(
+                                Color.White,
+                                Offset(ax, ay),
+                                Offset(ax + 1.dp.toPx(), ay + 4.dp.toPx()),
+                                strokeWidth = 1.5.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        }
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 42.dp, end = 10.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xFF0A1326).copy(alpha = 0.8f))
+                        .border(0.6.dp, Color(0xFF93C5FD).copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.5.dp)
+                ) {
+                    Text(
+                        text = if (rotated) "逆时针 90° · 占格 13×4 → 4×13" else "拖动底栏 · 3秒自动隐藏旋转钮",
+                        style = TextStyle(fontSize = 8.sp, fontWeight = FontWeight.Medium),
+                        color = Color(0xFFE2E8F0),
+                        maxLines = 1
+                    )
+                }
+            } else {
+                val local = ((phase - 0.5f) / 0.5f).coerceIn(0f, 1f)
+                val detachP = (local / 0.32f).coerceIn(0f, 1f)
+                val attachP = ((local - 0.56f) / 0.24f).coerceAtLeast(0f).coerceAtMost(1f)
+                val reattachP = ((local - 0.80f) / 0.16f).coerceAtLeast(0f).coerceAtMost(1f)
+                val inMagnet = local in 0.60f..0.96f
+                val inside = reattachP >= 0.98f
+                val dockW = if (inside || detachP < 0.08f) 108.dp else 76.dp
+
+                // 底栏（脱离后可等比缩为 2 槽，回吸后恢复 3 槽）
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 98.dp, bottom = 36.dp)
+                        .width(dockW)
+                        .height(38.dp)
+                        .wotaGlass(
+                            tier = WotaGlass.regular,
+                            shape = RoundedCornerShape(19.dp),
+                            tint = Color(0xFF0C1018),
+                            tintAlpha = 0.86f,
+                            borderColor = if (inMagnet) Color(0xFF60A5FA) else Color.White,
+                            borderAlpha = if (inMagnet) 0.86f else 0.26f
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Box(
+                        Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFE11D48))
+                            .border(1.4.dp, Color.White.copy(alpha = 0.86f), CircleShape)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        Modifier
+                            .size(20.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFF334155))
+                            .border(0.8.dp, Color.White.copy(alpha = 0.32f), RoundedCornerShape(6.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("图", style = TextStyle(fontSize = 7.sp), color = Color(0xFFF8FAFC))
+                    }
+                }
+
+                // 镜头胶囊：脱离后向外漂移，进入磁吸区时靠近底栏发蓝光环
+                val lensX = 18f + 52f * detachP + 30f * attachP
+                val lensY = 112f - 48f * detachP + 26f * attachP
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset(x = lensX.dp, y = lensY.dp)
+                        .size(48.dp, 32.dp)
+                        .wotaGlass(
+                            tier = WotaGlass.thin,
+                            shape = RoundedCornerShape(12.dp),
+                            tint = if (inMagnet) Color(0xFF1D4ED8) else Color(0xFF0C1018),
+                            tintAlpha = if (inMagnet) 0.48f else 0.80f,
+                            borderColor = if (inMagnet) Color(0xFF93C5FD) else Color.White,
+                            borderAlpha = if (inMagnet) 0.92f else 0.28f
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "长焦 27",
+                        style = TextStyle(fontSize = 7.sp, fontWeight = FontWeight.SemiBold),
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                }
+                // 磁吸光环
+                if (inMagnet) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .offset(x = 74.dp, y = 74.dp)
+                            .size(72.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .border(1.1.dp, Color(0xFF60A5FA).copy(alpha = 0.85f), RoundedCornerShape(18.dp))
+                            .background(Color(0xFF2563EB).copy(alpha = 0.18f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "松手吸附回底栏",
+                            style = TextStyle(fontSize = 8.sp, fontWeight = FontWeight.SemiBold),
+                            color = Color(0xFFBFDBFE),
+                            maxLines = 1
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 42.dp, end = 10.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xFF0A1326).copy(alpha = 0.8f))
+                        .border(0.6.dp, Color(0xFF93C5FD).copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.5.dp)
+                ) {
+                    Text(
+                        text = when {
+                            inside -> "吸附完成 · 恢复 3 槽底栏"
+                            inMagnet -> "进入磁吸区 · 触发回吸"
+                            else -> "镜头拖出底栏 · 缩为 2 槽"
+                        },
+                        style = TextStyle(fontSize = 8.sp, fontWeight = FontWeight.Medium),
+                        color = Color(0xFFE2E8F0),
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        SimCornerBadge(
+            text = if (mode == 0) {
+                "细网格独立拖拽：其余控件原位不动，右上设置钮固定带锁"
+            } else {
+                "拖动底栏显旋转钮3秒隐藏；镜头拖近底栏自动磁吸回位"
+            },
+            modifier = Modifier.align(Alignment.BottomStart)
         )
     }
 }

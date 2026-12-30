@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -14,9 +15,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,7 +73,10 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DragIndicator
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Fullscreen
@@ -104,8 +110,10 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -114,6 +122,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -121,7 +130,9 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
@@ -137,7 +148,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.wotagei.cam.R
@@ -154,6 +165,7 @@ import com.wotagei.cam.ui.design.NoticeTone
 import com.wotagei.cam.ui.design.Popups
 import com.wotagei.cam.ui.design.WotaColor
 import com.wotagei.cam.ui.design.WotaGlass
+import com.wotagei.cam.ui.design.WotaGlassDialog
 import com.wotagei.cam.ui.design.WotaHit
 import com.wotagei.cam.ui.design.WotaIconButton
 import com.wotagei.cam.ui.design.WotaMenuEntry
@@ -222,7 +234,7 @@ private const val GALLERY_ENTER_SLIDE_DP = 24
  * 规范 §3 的相册/设置弹窗档位 400–560vp 由 `Popups.paper` 统一持有（`GlassTokensTest` 钉死 440），
  * 这里不改全局档位，只在相册私有弹窗壳使用画布真值（tmp/p1-gallery-spec.md §6-3）。
  */
-private val GalleryDialogWidth = 360.dp
+internal val GalleryDialogWidth = 300.dp
 
 /**
  * 画布 01 多选条 r20 / 画布 17 权限横幅 r14 不在 §0 官方圆角阶梯（2/4/6/8/12/16/24/32）上；
@@ -338,6 +350,13 @@ fun GalleryScreen(
     // 用裸 id 做键会把另一卷的同号行一起选中/一起删。
     var selectedKeys by remember { mutableStateOf(setOf<String>()) }
     var purgeKeys by remember { mutableStateOf(setOf<String>()) }
+    // 标签管理态：单击顶栏「标签管理」进入；再次单击打开批量管理弹窗；长按退出
+    var tagManageMode by remember { mutableStateOf(false) }
+    var showTagBatchDialog by remember { mutableStateOf(false) }
+    var tagRenameTarget by remember { mutableStateOf<String?>(null) }
+    var tagDeleteTargets by remember { mutableStateOf<List<String>?>(null) }
+    // 外层标签管理态与批量管理弹窗共享同一个 6 步历史栈
+    val tagHistory = remember { TagHistoryController(maxDepth = 6) }
 
     LaunchedEffect(filter, scope, mode) { selectedKeys = emptySet() }
 
@@ -348,6 +367,9 @@ fun GalleryScreen(
     // 开着时 BACK 先落进 AlertDialog 自己的窗口（onDismissRequest），走不到这里；万一走到
     // （跨窗口语义变化），也不能替用户把整个媒体库退出去，故维持只清多选态这一档。
     BackHandler(enabled = selectedKeys.isNotEmpty()) { selectedKeys = emptySet() }
+    BackHandler(enabled = tagManageMode && !showTagBatchDialog && selectedKeys.isEmpty()) {
+        tagManageMode = false
+    }
 
     // 这两条 Flow **必须 remember**：`repo.clips(...)` / `repo.customTags()` 每次调用都造一条新的
     // 冷管道，而 `collectAsState` 的 producer 以 **Flow 实例**为 key —— 不 remember 就等于
@@ -357,6 +379,8 @@ fun GalleryScreen(
     val clipsFlow = remember(repo, scope, filter) { repo.clips(scope, filter) }
     val tagsFlow = remember(repo) { repo.customTags() }
     val customTags by tagsFlow.collectState(emptyList())
+    val tagCountsFlow = remember(repo) { repo.tagCounts() }
+    val tagCounts by tagCountsFlow.collectState(emptyMap())
     val tabs = remember(customTags) { GalleryTabs.build(app, customTags) }
     // 自定义 tag 页签随删视频/删 tag 收窄后，选中态 (tabIndex, filter) 会与页签表失配：
     // index 越界时高亮被显示处 coerce 而内容区恒空；index 合法但 filter 指向已删 tag 同样恒空。
@@ -448,6 +472,9 @@ fun GalleryScreen(
     val openMenu: (VideoClip) -> Unit = { clip ->
         menuTargets = SeriesGroup.expandSeriesTargets(listOf(clip), clips)
     }
+    val toggleLike: (VideoClip) -> Unit = { clip ->
+        ops.setLike(clip, !clip.liked)
+    }
 
     // 屏上没有 M3 Surface/Scaffold 兜底，环境色在根上给一次；同时阻尼系统超大字体（≤1.05×）
     // 与全沉浸无顶部黑边（仅横向避让挖孔，顶栏背景与底线贯穿至屏边）。
@@ -461,12 +488,27 @@ fun GalleryScreen(
     ) {
         Box(Modifier.fillMaxSize().background(Color(0xFF0A0C10))) {
             Column(Modifier.fillMaxSize()) {
+                val primaryTabs = remember(tabs) { tabs.take(3) }
+                val tagTabs = remember(tabs) { tabs.drop(3) }
+                val activeTabIndex = tabIndex.coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
                 GalleryTopBar(
                     scope = scope,
                     mode = mode,
                     gridColumns = effectiveGridColumns,
                     maxColumns = galleryMaxCols,
                     cutoutPad = cutoutPad,
+                    filterTabs = primaryTabs,
+                    selectedFilterIndex = if (activeTabIndex < primaryTabs.size) activeTabIndex else -1,
+                    onSelectFilter = { i, tab -> tabIndex = i; filter = tab.filter },
+                    tagManageMode = tagManageMode,
+                    onTagManageClick = {
+                        if (!tagManageMode) {
+                            tagManageMode = true
+                        } else {
+                            showTagBatchDialog = true
+                        }
+                    },
+                    onTagManageLongClick = { tagManageMode = false },
                     onScope = { scope = it },
                     onMode = { mode = it },
                     onColumns = { n ->
@@ -479,12 +521,21 @@ fun GalleryScreen(
                     }
                 )
 
-                GalleryTabStrip(
-                    tabs = tabs,
-                    selected = tabIndex.coerceIn(0, (tabs.size - 1).coerceAtLeast(0)),
-                    cutoutPad = cutoutPad,
-                    onSelect = { i, tab -> tabIndex = i; filter = tab.filter }
-                )
+                // 原「全部/收藏/回收站」行改为条件式 Tag 分类标签行：无自定义标签时不占任何空间。
+                if (tagTabs.isNotEmpty() || tagManageMode) {
+                    GalleryTagStrip(
+                        tabs = tagTabs,
+                        selected = activeTabIndex - primaryTabs.size,
+                        cutoutPad = cutoutPad,
+                        manageMode = tagManageMode,
+                        onSelect = { i, tab -> tabIndex = primaryTabs.size + i; filter = tab.filter },
+                        onReorderTags = { before, after ->
+                            ops.reorderTags(before, after, tagHistory)
+                        },
+                        onRenameTag = { tag -> tagRenameTarget = tag },
+                        onDeleteTag = { tag -> tagDeleteTargets = listOf(tag) }
+                    )
+                }
 
                 // 权限受限但列表仍有内容（自录视频在 NONE/PARTIAL 下依然可见）时，
                 // 空态文案落不到屏上；这条窄横幅把「为什么别家的视频不见了」说清楚（Y26）。
@@ -538,7 +589,8 @@ fun GalleryScreen(
                             listFailure,
                             listLoaded,
                             openRow,
-                            onMenu = openMenu
+                            onMenu = openMenu,
+                            onToggleLike = toggleLike
                         )
                         ListMode.Grid -> ClipGrid(
                             clips = clips,
@@ -551,6 +603,7 @@ fun GalleryScreen(
                             selectedKeys = selectedKeys,
                             onOpen = openRow,
                             onMenu = openMenu,
+                            onToggleLike = toggleLike,
                             onOpenSeries = { sid -> seriesSheet = sid },
                             onToggleSelect = { c ->
                                 val key = rowKeyOf(c)
@@ -622,6 +675,48 @@ fun GalleryScreen(
 
             }
 
+            if (showTagBatchDialog) {
+                TagBatchManageDialog(
+                    tags = customTags,
+                    tagCounts = tagCounts,
+                    history = tagHistory,
+                    ops = ops,
+                    onDismiss = { showTagBatchDialog = false },
+                    onTagRenamed = { oldTag, newTag ->
+                        if (filter == ClipFilter.Tagged(oldTag)) {
+                            filter = ClipFilter.Tagged(newTag)
+                        }
+                    }
+                )
+            }
+            tagRenameTarget?.let { oldTag ->
+                TagRenameDialog(
+                    oldTag = oldTag,
+                    existingTags = customTags,
+                    onDismiss = { tagRenameTarget = null },
+                    onConfirm = { newName ->
+                        val normalized = TagSpace.normalize(newName)
+                        tagRenameTarget = null
+                        if (normalized != null && normalized != oldTag) {
+                            if (filter == ClipFilter.Tagged(oldTag)) {
+                                filter = ClipFilter.Tagged(normalized)
+                            }
+                            ops.renameTag(oldTag, normalized, customTags, tagHistory)
+                        }
+                    }
+                )
+            }
+            tagDeleteTargets?.let { targets ->
+                TagDeleteConfirmDialog(
+                    tags = targets,
+                    onDismiss = { tagDeleteTargets = null },
+                    onConfirm = {
+                        ops.deleteTags(targets, customTags, tagHistory)
+                        tagDeleteTargets = null
+                    }
+                )
+            }
+
             // 操作回执 Toast（画布 82 D / 13/14）：浮在页面顶部安全区内水平居中，不占网格/列表布局
             // 高度；最多 2 条纵向堆叠（间距 8 由 WotaNoticeStack 提供），新到替换最旧；每条独立驻留
             // 2600ms（进出场按当前 MotionMode）。纯展示、不挂点击入口，不拦截触摸；
@@ -651,7 +746,8 @@ fun GalleryScreen(
                 onOpen = openRow,
                 onDismiss = { seriesSheet = null },
                 onPartMenu = { part -> menuTargets = listOf(part) },
-                onGroupMenu = { rep -> menuTargets = SeriesGroup.expandSeriesTargets(listOf(rep), clips) }
+                onGroupMenu = { rep -> menuTargets = SeriesGroup.expandSeriesTargets(listOf(rep), clips) },
+                onToggleLike = toggleLike
             )
         }
         }
@@ -692,6 +788,7 @@ internal fun nextColumnTier(current: Int): Int {
     return if (i < 0) tiers.first() else tiers[(i + 1) % tiers.size]
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GalleryTopBar(
     scope: MediaScope,
@@ -699,6 +796,12 @@ private fun GalleryTopBar(
     gridColumns: Int,
     maxColumns: Int,
     cutoutPad: PaddingValues,
+    filterTabs: List<GalleryTab>,
+    selectedFilterIndex: Int,
+    onSelectFilter: (Int, GalleryTab) -> Unit,
+    tagManageMode: Boolean,
+    onTagManageClick: () -> Unit,
+    onTagManageLongClick: () -> Unit,
     onScope: (MediaScope) -> Unit,
     onMode: (ListMode) -> Unit,
     onColumns: (Int) -> Unit,
@@ -712,6 +815,66 @@ private fun GalleryTopBar(
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.3.sp
     )
+    val groupShape = RoundedCornerShape(10.dp)
+    val filterSegment: @Composable () -> Unit = {
+        // 顶栏筛选项光学分段槽：全部 | 收藏 | 回收站（置于「媒体库」与「本应用」之间）
+        Row(
+            Modifier
+                .height(32.dp)
+                .clip(groupShape)
+                .background(Color(0xFF141822))
+                .border(0.75.dp, Color.White.copy(alpha = 0.10f), groupShape)
+                .padding(3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            filterTabs.forEachIndexed { i, tab ->
+                GallerySegmentItem(
+                    label = tab.label,
+                    selected = i == selectedFilterIndex,
+                    accentSelected = true,
+                    compact = compactChips,
+                    onClick = { onSelectFilter(i, tab) }
+                )
+            }
+        }
+    }
+    val tagManageButton: @Composable () -> Unit = {
+        val shape = RoundedCornerShape(8.dp)
+        val haptics = LocalHapticFeedback.current
+        val bg = if (tagManageMode) Color(0xFF2563EB).copy(alpha = 0.34f) else Color.White.copy(alpha = 0.06f)
+        val edge = if (tagManageMode) Color(0xFF60A5FA).copy(alpha = 0.90f) else Color.White.copy(alpha = 0.14f)
+        val ink = if (tagManageMode) Color(0xFFF8FAFC) else Color(0xFF94A3B8)
+        Box(
+            Modifier
+                .height(32.dp)
+                .clip(shape)
+                .background(bg)
+                .border(0.75.dp, edge, shape)
+                .combinedClickable(
+                    onClick = onTagManageClick,
+                    onLongClick = {
+                        if (tagManageMode) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onTagManageLongClick()
+                        }
+                    }
+                )
+                .padding(horizontal = if (compactChips) 8.dp else 11.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = stringResource(R.string.gallery_tag_manage),
+                style = TextStyle(
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = if (tagManageMode) FontWeight.SemiBold else FontWeight.Medium
+                ),
+                color = ink,
+                maxLines = 1
+            )
+        }
+    }
     val backButton: @Composable () -> Unit = {
         Box(
             Modifier
@@ -840,7 +1003,7 @@ private fun GalleryTopBar(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         backButton()
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(10.dp))
                         Text(
                             text = stringResource(R.string.gallery_title),
                             style = titleStyle,
@@ -849,6 +1012,14 @@ private fun GalleryTopBar(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
+                        Spacer(Modifier.width(8.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            filterSegment()
+                            tagManageButton()
+                        }
                     }
                     Row(
                         Modifier
@@ -871,15 +1042,29 @@ private fun GalleryTopBar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     backButton()
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(10.dp))
                     Text(
                         text = stringResource(R.string.gallery_title),
                         style = titleStyle,
                         color = Color(0xFFF8FAFC),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(Modifier.width(14.dp))
+                    Box(
+                        Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Row(
+                            Modifier.horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            filterSegment()
+                            Spacer(Modifier.width(8.dp))
+                            tagManageButton()
+                        }
+                    }
+                    Spacer(Modifier.width(10.dp))
                     Box(contentAlignment = Alignment.CenterEnd) {
                         Row(
                             Modifier.horizontalScroll(rememberScrollState()),
@@ -949,62 +1134,246 @@ private fun GallerySegmentItem(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun GalleryTabStrip(
+private fun GalleryTagStrip(
     tabs: List<GalleryTab>,
     selected: Int,
     cutoutPad: PaddingValues,
-    onSelect: (Int, GalleryTab) -> Unit
+    manageMode: Boolean,
+    onSelect: (Int, GalleryTab) -> Unit,
+    onReorderTags: (before: List<String>, after: List<String>) -> Unit,
+    onRenameTag: (String) -> Unit,
+    onDeleteTag: (String) -> Unit
 ) {
+    if (manageMode && tabs.isEmpty()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(Color(0xFF0C0F14))
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(cutoutPad)
+                    .height(38.dp)
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.gallery_tag_manage_empty),
+                    style = TextStyle(fontSize = 11.sp, lineHeight = 14.sp),
+                    color = Color(0xFF94A3B8)
+                )
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(0.5.dp)
+                    .background(Color.White.copy(alpha = 0.08f))
+            )
+        }
+        return
+    }
+    val customTags = remember(tabs) { tabs.mapNotNull { (it.filter as? ClipFilter.Tagged)?.tag } }
+    val untaggedLabel = remember(tabs) { tabs.firstOrNull { it.filter is ClipFilter.Untagged }?.label ?: "" }
+    val selectedFilter = remember(tabs, selected) { tabs.getOrNull(selected)?.filter }
+    var draftCustomTags by remember { mutableStateOf(customTags) }
+    var dragTag by remember { mutableStateOf<String?>(null) }
+    var dragOffsetX by remember { mutableStateOf(0f) }
+    val itemWidths = remember { mutableStateMapOf<String, Int>() }
+    val density = LocalDensity.current
+    val spacingPx = remember(density) { with(density) { 8.dp.toPx() } }
+    val latestCustomTags by rememberUpdatedState(customTags)
+    val latestOnReorderTags by rememberUpdatedState(onReorderTags)
+
+    LaunchedEffect(customTags) {
+        if (dragTag == null) draftCustomTags = customTags
+    }
+
+    val displayTabs = remember(draftCustomTags, untaggedLabel) {
+        if (untaggedLabel.isNotEmpty()) GalleryTabs.buildTagTabs(draftCustomTags, untaggedLabel)
+        else draftCustomTags.map { GalleryTab(ClipFilter.Tagged(it), it) }
+    }
     val listState = rememberLazyListState()
-    LaunchedEffect(selected) {
-        val outOfView = listState.layoutInfo.visibleItemsInfo.none { it.index == selected }
-        if (tabs.isNotEmpty() && outOfView) listState.animateScrollToItem(selected.coerceIn(0, tabs.size - 1))
+    LaunchedEffect(selected, displayTabs.size) {
+        if (selected in displayTabs.indices) {
+            val outOfView = listState.layoutInfo.visibleItemsInfo.none { it.index == selected }
+            if (outOfView) listState.animateScrollToItem(selected)
+        }
     }
     Column(
         Modifier
             .fillMaxWidth()
             .background(Color(0xFF0C0F14))
-            .height(SUBTAB_CONTAINER_HEIGHT)
     ) {
         LazyRow(
             state = listState,
-            modifier = Modifier.fillMaxWidth().padding(cutoutPad).weight(1f),
-            contentPadding = PaddingValues(horizontal = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(26.dp),
-            verticalAlignment = Alignment.Bottom
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(cutoutPad)
+                .height(38.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            itemsIndexed(tabs) { i, tab ->
-                val active = i == selected
-                val labelColor = if (active) Color(0xFF60A5FA) else Color(0xFF8B95A5)
-                Column(
+            itemsIndexed(
+                items = displayTabs,
+                key = { _, tab ->
+                    when (val f = tab.filter) {
+                        is ClipFilter.Tagged -> "tag:${f.tag}"
+                        else -> "sys:${tab.label}"
+                    }
+                }
+            ) { i, tab ->
+                val isUntagged = tab.filter is ClipFilter.Untagged
+                val tagName = (tab.filter as? ClipFilter.Tagged)?.tag
+                val active = tab.filter == selectedFilter
+                val isDragging = tagName != null && tagName == dragTag
+                val disabledInManage = manageMode && isUntagged
+                val chipShape = RoundedCornerShape(8.dp)
+                Box(
                     modifier = Modifier
-                        .fillMaxHeight()
-                        .widthIn(max = 140.dp)
-                        .width(IntrinsicSize.Max)
-                        .clickable { onSelect(i, tab) },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Bottom
+                        .height(26.dp)
+                        .widthIn(max = 156.dp)
+                        .zIndex(if (isDragging) 1f else 0f)
+                        .graphicsLayer {
+                            translationX = if (isDragging) dragOffsetX else 0f
+                            scaleX = if (isDragging) 1.04f else 1f
+                            scaleY = if (isDragging) 1.04f else 1f
+                        }
+                        .onSizeChanged { if (tagName != null) itemWidths[tagName] = it.width }
+                        .clip(chipShape)
+                        .background(
+                            when {
+                                isDragging -> Color(0xFF2563EB).copy(alpha = 0.45f)
+                                active -> Color(0xFF2563EB).copy(alpha = 0.28f)
+                                else -> Color.White.copy(alpha = 0.05f)
+                            }
+                        )
+                        .border(
+                            0.75.dp,
+                            when {
+                                isDragging -> Color(0xFF93C5FD)
+                                active -> Color(0xFF60A5FA).copy(alpha = 0.85f)
+                                else -> Color.White.copy(alpha = 0.12f)
+                            },
+                            chipShape
+                        )
+                        .then(
+                            if (disabledInManage) Modifier
+                            else Modifier.combinedClickable(
+                                onClick = {
+                                    if (manageMode) {
+                                        if (tagName != null) onRenameTag(tagName)
+                                    } else {
+                                        onSelect(i, tab)
+                                    }
+                                },
+                                onLongClick = {
+                                    if (manageMode && tagName != null) onDeleteTag(tagName)
+                                }
+                            )
+                        )
+                        .padding(start = if (manageMode && tagName != null) 4.dp else 10.dp, end = 10.dp),
+                    contentAlignment = Alignment.Center
                 ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = if (disabledInManage) Modifier.graphicsLayer { alpha = 0.42f } else Modifier
+                    ) {
+                        if (manageMode && tagName != null) {
+                            Box(
+                                Modifier
+                                    .size(20.dp)
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(Color.White.copy(alpha = 0.08f))
+                                    .pointerInput(tagName) {
+                                        detectDragGestures(
+                                            onDragStart = {
+                                                dragTag = tagName
+                                                dragOffsetX = 0f
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                val currentList = draftCustomTags
+                                                val curIdx = currentList.indexOf(tagName)
+                                                if (curIdx < 0) return@detectDragGestures
+                                                dragOffsetX += dragAmount.x
+                                                val curW = itemWidths[tagName] ?: 200
+                                                if (dragOffsetX > 0f && curIdx < currentList.lastIndex) {
+                                                    val nextTag = currentList[curIdx + 1]
+                                                    val nextW = itemWidths[nextTag] ?: 200
+                                                    val step = ((curW + nextW) / 2f + spacingPx).coerceAtLeast(48f)
+                                                    val threshold = step * 0.55f
+                                                    if (dragOffsetX > threshold) {
+                                                        val mutable = currentList.toMutableList()
+                                                        mutable[curIdx] = nextTag
+                                                        mutable[curIdx + 1] = tagName
+                                                        draftCustomTags = mutable
+                                                        dragOffsetX -= threshold
+                                                    }
+                                                } else if (dragOffsetX < 0f && curIdx > 0) {
+                                                    val prevTag = currentList[curIdx - 1]
+                                                    val prevW = itemWidths[prevTag] ?: 200
+                                                    val step = ((curW + prevW) / 2f + spacingPx).coerceAtLeast(48f)
+                                                    val threshold = step * 0.55f
+                                                    if (dragOffsetX < -threshold) {
+                                                        val mutable = currentList.toMutableList()
+                                                        mutable[curIdx] = prevTag
+                                                        mutable[curIdx - 1] = tagName
+                                                        draftCustomTags = mutable
+                                                        dragOffsetX += threshold
+                                                    }
+                                                }
+                                            },
+                                            onDragEnd = {
+                                                if (draftCustomTags != latestCustomTags) {
+                                                    latestOnReorderTags(latestCustomTags, draftCustomTags)
+                                                }
+                                                dragTag = null
+                                                dragOffsetX = 0f
+                                            },
+                                            onDragCancel = {
+                                                draftCustomTags = latestCustomTags
+                                                dragTag = null
+                                                dragOffsetX = 0f
+                                            }
+                                        )
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.DragIndicator,
+                                    contentDescription = null,
+                                    tint = Color(0xFF94A3B8),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(4.dp))
+                        }
+                        Text(
+                            text = tab.label,
+                            style = TextStyle(
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                fontWeight = if (active || isDragging) FontWeight.SemiBold else FontWeight.Medium
+                            ),
+                            color = if (active || isDragging) Color(0xFFF8FAFC) else Color(0xFF94A3B8),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+            if (manageMode && displayTabs.isNotEmpty()) {
+                item(key = "manage_hint") {
                     Text(
-                        text = tab.label,
-                        style = TextStyle(
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                            letterSpacing = 0.2.sp
-                        ),
-                        color = labelColor,
+                        text = stringResource(R.string.gallery_tag_manage_hint),
+                        style = TextStyle(fontSize = 10.sp, lineHeight = 13.sp),
+                        color = Color(0xFF64748B),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(SUBTAB_LINE_GAP))
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(2.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(if (active) Color(0xFF3B82F6) else Color.Transparent)
+                        modifier = Modifier.padding(start = 4.dp)
                     )
                 }
             }
@@ -1226,7 +1595,8 @@ private fun TimelineList(
     listFailure: MediaListFailure?,
     loaded: Boolean,
     onOpen: (VideoClip) -> Unit,
-    onMenu: (VideoClip) -> Unit
+    onMenu: (VideoClip) -> Unit,
+    onToggleLike: (VideoClip) -> Unit
 ) {
     val app = LocalContext.current.applicationContext
     val listState = rememberLazyListState()
@@ -1328,17 +1698,17 @@ private fun TimelineList(
                                 modifier = Modifier.size(16.dp)
                             )
                         }
-                        if (entry?.rep?.liked == true) {
-                            Icon(
-                                Icons.Filled.Favorite,
-                                contentDescription = stringResource(R.string.gallery_desc_liked),
-                                tint = WotaRec,
-                                modifier = Modifier.size(16.dp)
+                        val likeTarget = entry?.rep ?: clip
+                        LikeHeart(
+                            liked = likeTarget.liked,
+                            onToggle = { onToggleLike(likeTarget) },
+                            contentDescription = stringResource(
+                                if (likeTarget.liked) R.string.gallery_desc_liked else R.string.gallery_desc_unliked
                             )
-                        }
+                        )
                         GalleryRowMenuIcon(
                             description = stringResource(R.string.gallery_desc_menu),
-                            onClick = { onMenu(entry?.rep ?: clip) }
+                            onClick = { onMenu(likeTarget) }
                         )
                     }
                     // 展开：子段内联缩进列出（网格不能套网格，故只有时间线走内联展开）
@@ -1433,6 +1803,7 @@ private fun ClipGrid(
     selectedKeys: Set<String>,
     onOpen: (VideoClip) -> Unit,
     onMenu: (VideoClip) -> Unit,
+    onToggleLike: (VideoClip) -> Unit,
     onOpenSeries: (Long) -> Unit,
     onToggleSelect: (VideoClip) -> Unit
 ) {
@@ -1498,6 +1869,7 @@ private fun ClipGrid(
                         else if (sid != null) onOpenSeries(sid) else onOpen(clip)
                     },
                     onLongClick = { onToggleSelect(clip) },
+                    onToggleLike = { onToggleLike(entry?.rep ?: clip) },
                     onMenu = { onMenu(clip) }
                 )
             }
@@ -1532,6 +1904,7 @@ private fun ClipCard(
     titleMaxLines: Int = 1,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onToggleLike: () -> Unit,
     onMenu: () -> Unit
 ) {
     // 专业监视器风格 16:9 封面卡：利落圆角 + 底部柔和垂直渐隐暗幕（去除生硬横线灰框）+ 微玻璃角标
@@ -1648,23 +2021,10 @@ private fun ClipCard(
                         )
                     }
                 }
-                if (clip.liked) {
-                    Box(
-                        Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF0A0D14).copy(alpha = 0.68f))
-                            .border(0.5.dp, Color.White.copy(alpha = 0.14f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Favorite,
-                            contentDescription = stringResource(R.string.gallery_desc_liked),
-                            tint = Color(0xFFFB7185),
-                            modifier = Modifier.size(12.dp)
-                        )
-                    }
-                }
+                CardLikeButton(
+                    liked = clip.liked,
+                    onToggle = onToggleLike
+                )
                 Box(
                     Modifier
                         .size(24.dp)
@@ -1704,6 +2064,63 @@ private fun ClipCard(
     }
 }
 
+/** 网格卡片右上角即时收藏微玻璃圆钮（紧邻 `...` 菜单左侧，与设置页动画风格联动）。 */
+@Composable
+private fun CardLikeButton(liked: Boolean, onToggle: () -> Unit) {
+    val motion = LocalMotion.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        if (pressed) motion.pressScale else 1f,
+        motion.press,
+        label = "cardLikePress"
+    )
+    val popScale = remember { Animatable(1f) }
+    var prevLiked by remember { mutableStateOf(liked) }
+    LaunchedEffect(liked, motion.mode, motion.magneticEnabled) {
+        if (liked && !prevLiked && motion.mode != MotionMode.PLAIN && motion.magneticEnabled) {
+            popScale.snapTo(0.76f)
+            popScale.animateTo(1f, motion.float)
+        } else if (!liked) {
+            popScale.snapTo(1f)
+        }
+        prevLiked = liked
+    }
+    val likeDesc = stringResource(
+        if (liked) R.string.gallery_desc_liked else R.string.gallery_desc_unliked
+    )
+    Box(
+        Modifier
+            .size(24.dp)
+            .graphicsLayer {
+                val s = pressScale * popScale.value
+                scaleX = s
+                scaleY = s
+            }
+            .clip(CircleShape)
+            .background(Color(0xFF0A0D14).copy(alpha = 0.68f))
+            .border(
+                0.5.dp,
+                if (liked) Color(0xFFFB7185).copy(alpha = 0.50f) else Color.White.copy(alpha = 0.16f),
+                CircleShape
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onToggle
+            )
+            .semantics { contentDescription = likeDesc },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+            contentDescription = null,
+            tint = if (liked) Color(0xFFFB7185) else Color(0xFFE2E8F0),
+            modifier = Modifier.size(13.dp)
+        )
+    }
+}
+
 /**
  * 网格组卡的子段弹层（#5 第 2 轮返修·乙）。容器复用本仓既有的 [BottomPanel]（录制页/对比页同一枚
  * 自绘半模态，不新造）；本函数只管内容：**顶部一行动作是整组操作**，下面每段一行。
@@ -1722,7 +2139,8 @@ private fun SeriesSheet(
     onOpen: (VideoClip) -> Unit,
     onDismiss: () -> Unit,
     onPartMenu: (VideoClip) -> Unit,
-    onGroupMenu: (VideoClip) -> Unit
+    onGroupMenu: (VideoClip) -> Unit,
+    onToggleLike: (VideoClip) -> Unit
 ) {
     val entry = remember(clips, seriesId) { SeriesGroup.galleryEntries(clips).firstOrNull { it.seriesId == seriesId } }
     val count = entry?.seriesCount
@@ -1757,7 +2175,12 @@ private fun SeriesSheet(
             }
             DividerLine()
             entry.parts.forEach { part ->
-                SeriesPartRow(part = part, onOpen = { onOpen(part) }, onMenu = { onPartMenu(part) })
+                SeriesPartRow(
+                    part = part,
+                    onOpen = { onOpen(part) },
+                    onMenu = { onPartMenu(part) },
+                    onToggleLike = { onToggleLike(part) }
+                )
             }
         }
     }
@@ -1765,7 +2188,12 @@ private fun SeriesSheet(
 
 /** 弹层里的子段行：缩略图 / 名字 / 时长 + 这一段自己的 [⋯]（只管这一段，不扇出） */
 @Composable
-private fun SeriesPartRow(part: VideoClip, onOpen: () -> Unit, onMenu: () -> Unit) {
+private fun SeriesPartRow(
+    part: VideoClip,
+    onOpen: () -> Unit,
+    onMenu: () -> Unit,
+    onToggleLike: () -> Unit
+) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -1789,14 +2217,13 @@ private fun SeriesPartRow(part: VideoClip, onOpen: () -> Unit, onMenu: () -> Uni
                 color = WotaColor.textMid
             )
         }
-        if (part.liked) {
-            Icon(
-                Icons.Filled.Favorite,
-                contentDescription = stringResource(R.string.gallery_desc_liked),
-                tint = WotaRec,
-                modifier = Modifier.size(16.dp)
+        LikeHeart(
+            liked = part.liked,
+            onToggle = { onToggleLike() },
+            contentDescription = stringResource(
+                if (part.liked) R.string.gallery_desc_liked else R.string.gallery_desc_unliked
             )
-        }
+        )
         GalleryRowMenuIcon(
             description = stringResource(R.string.gallery_desc_menu),
             onClick = onMenu
@@ -1840,17 +2267,43 @@ private fun CardMenu(targets: List<VideoClip>, ops: MediaOps, onDismiss: () -> U
                 // compare/restore/trash 这组即时生效条目。**不**跟着关的另有两族且是有意的：
                 // share 完留在原页等系统分享面板；tags/rename/purge 要先开二级弹窗——
                 // 这里改由条件移除菜单 Popup（不卸载 CardMenu 状态）实现同样效果。
-                WotaMenuEntry(stringResource(R.string.gallery_menu_like)) { ops.setLike(clip, !clip.liked); onDismiss() },
-                WotaMenuEntry(stringResource(R.string.gallery_menu_compare)) { onDismiss(); onCompare() },
-                WotaMenuEntry(stringResource(R.string.gallery_menu_share)) { ops.share(targets) },
+                WotaMenuEntry(
+                    label = stringResource(R.string.gallery_menu_like),
+                    icon = if (clip.liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                    accent = clip.liked
+                ) { ops.setLike(clip, !clip.liked); onDismiss() },
+                WotaMenuEntry(
+                    label = stringResource(R.string.gallery_menu_compare),
+                    icon = Icons.AutoMirrored.Outlined.CompareArrows
+                ) { onDismiss(); onCompare() },
+                WotaMenuEntry(
+                    label = stringResource(R.string.gallery_menu_share),
+                    icon = Icons.Outlined.Share
+                ) { ops.share(targets) },
                 if (clip.isTrashed) {
-                    WotaMenuEntry(stringResource(R.string.gallery_menu_restore)) { ops.restoreFromTrash(targets); onDismiss() }
+                    WotaMenuEntry(
+                        label = stringResource(R.string.gallery_menu_restore),
+                        icon = Icons.Outlined.Restore
+                    ) { ops.restoreFromTrash(targets); onDismiss() }
                 } else {
-                    WotaMenuEntry(stringResource(R.string.gallery_menu_trash)) { ops.moveToTrash(targets); onDismiss() }
+                    WotaMenuEntry(
+                        label = stringResource(R.string.gallery_menu_trash),
+                        icon = Icons.Outlined.DeleteOutline
+                    ) { ops.moveToTrash(targets); onDismiss() }
                 },
-                WotaMenuEntry(stringResource(R.string.gallery_menu_tags)) { tagDialog = true },
-                WotaMenuEntry(stringResource(R.string.gallery_menu_rename)) { renameDialog = true },
-                WotaMenuEntry(stringResource(R.string.gallery_menu_purge), danger = true) { purgeDialog = true }
+                WotaMenuEntry(
+                    label = stringResource(R.string.gallery_menu_tags),
+                    icon = Icons.Outlined.Tune
+                ) { tagDialog = true },
+                WotaMenuEntry(
+                    label = stringResource(R.string.gallery_menu_rename),
+                    icon = Icons.Outlined.Edit
+                ) { renameDialog = true },
+                WotaMenuEntry(
+                    label = stringResource(R.string.gallery_menu_purge),
+                    danger = true,
+                    icon = Icons.Outlined.DeleteForever
+                ) { purgeDialog = true }
             )
         )
     }
@@ -1886,38 +2339,38 @@ private fun RenameDialog(clip: VideoClip, ops: MediaOps, onDismiss: () -> Unit) 
         ops.rename(clip, text)
         onDismiss()
     }
-    GalleryGlassDialog(onDismiss = onDismiss) {
+    GalleryGlassDialog(onDismiss = onDismiss, minWidth = 248.dp, maxWidth = 296.dp) {
         GalleryDialogHeader(
             title = stringResource(R.string.gallery_rename_title),
             badge = null,
             onClose = onDismiss
         )
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
         val inputShape = RoundedCornerShape(10.dp)
         Box(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Popups.paper.padding)
-                .height(42.dp)
+                .padding(horizontal = 14.dp)
+                .height(38.dp)
                 .clip(inputShape)
-                .background(Color.White.copy(alpha = 0.05f))
-                .border(0.75.dp, Color.White.copy(alpha = 0.14f), inputShape)
-                .padding(horizontal = 12.dp),
+                .background(Color.White.copy(alpha = 0.06f))
+                .border(0.75.dp, Color.White.copy(alpha = 0.16f), inputShape)
+                .padding(horizontal = 11.dp),
             contentAlignment = Alignment.CenterStart
         ) {
             BasicTextField(
                 value = text,
                 onValueChange = { text = it },
                 modifier = Modifier.fillMaxWidth(),
-                textStyle = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp, color = Color(0xFFF8FAFC)),
+                textStyle = TextStyle(fontSize = 12.5.sp, lineHeight = 16.sp, color = Color(0xFFF8FAFC)),
                 singleLine = true,
                 cursorBrush = SolidColor(Color(0xFF60A5FA)),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { submit() })
             )
         }
-        Spacer(Modifier.height(16.dp))
-        GalleryDialogDivider(alpha = 0.10f)
+        Spacer(Modifier.height(10.dp))
+        GalleryDialogDivider()
         GalleryDialogActions(
             onCancel = onDismiss,
             onConfirm = submit
@@ -1925,61 +2378,26 @@ private fun RenameDialog(clip: VideoClip, ops: MediaOps, onDismiss: () -> Unit) 
     }
 }
 
-// region 相册弹窗壳与二级弹窗（专业光学黑玻璃体系）
+// region 相册弹窗壳与二级弹窗（统一液态玻璃小弹窗体系）
 
 @Composable
-private fun GalleryGlassDialog(
+internal fun GalleryGlassDialog(
     onDismiss: () -> Unit,
+    minWidth: Dp = 240.dp,
     maxWidth: Dp = GalleryDialogWidth,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val scrimInteraction = remember { MutableInteractionSource() }
-    val rawDensity = LocalDensity.current
-    val dialogDensity = remember(rawDensity) {
-        Density(rawDensity.density, rawDensity.fontScale.coerceAtMost(1.05f))
-    }
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        CompositionLocalProvider(LocalDensity provides dialogDensity) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.62f))
-                    .clickable(
-                        interactionSource = scrimInteraction,
-                        indication = null,
-                        onClick = onDismiss
-                    )
-                    .imePadding()
-                    .padding(horizontal = 24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                GlassSurface(
-                    modifier = Modifier
-                        .widthIn(max = maxWidth)
-                        .fillMaxWidth()
-                        .pointerInput(Unit) { detectTapGestures(onTap = {}, onLongPress = {}) },
-                    tier = WotaGlass.regular,
-                    corner = 20.dp,
-                    tint = Color(0xFF131720)
-                ) {
-                    Box(
-                        Modifier
-                            .matchParentSize()
-                            .background(Color(0xFF0E1118).copy(alpha = 0.78f))
-                    )
-                    Column(Modifier.fillMaxWidth(), content = content)
-                }
-            }
-        }
-    }
+    WotaGlassDialog(
+        onDismiss = onDismiss,
+        minWidth = minWidth,
+        maxWidth = maxWidth,
+        content = content
+    )
 }
 
-/** 弹窗标题行：14.5sp SemiBold 亮白 + 右侧冰蓝角标 + 小圆底矢量 × + 0.5dp 分隔线 */
+/** 弹窗标题行：13.5sp SemiBold 亮白 + 右侧冰蓝角标 + 小圆底矢量 × + 渐隐发丝分隔线 */
 @Composable
-private fun GalleryDialogHeader(
+internal fun GalleryDialogHeader(
     title: String,
     badge: String?,
     onClose: () -> Unit,
@@ -1989,15 +2407,15 @@ private fun GalleryDialogHeader(
     Row(
         Modifier
             .fillMaxWidth()
-            .height(48.dp)
-            .padding(start = Popups.paper.padding, end = 14.dp),
+            .height(40.dp)
+            .padding(start = 14.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = title,
             style = TextStyle(
-                fontSize = 14.5.sp,
-                lineHeight = 19.sp,
+                fontSize = 13.5.sp,
+                lineHeight = 17.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.2.sp
             ),
@@ -2007,21 +2425,21 @@ private fun GalleryDialogHeader(
             modifier = Modifier.weight(1f)
         )
         if (!badge.isNullOrEmpty()) {
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
             Text(
                 text = badge,
-                style = MonoStyle.copy(fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium),
+                style = MonoStyle.copy(fontSize = 9.5.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium),
                 color = badgeColor,
                 maxLines = 1
             )
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(8.dp))
         Box(
             Modifier
-                .size(28.dp)
+                .size(24.dp)
                 .clip(CircleShape)
                 .background(Color.White.copy(alpha = 0.08f))
-                .border(0.75.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape)
                 .clickable(onClick = onClose)
                 .semantics { contentDescription = closeDesc },
             contentAlignment = Alignment.Center
@@ -2029,52 +2447,82 @@ private fun GalleryDialogHeader(
             Icon(
                 imageVector = Icons.Outlined.Close,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.78f),
-                modifier = Modifier.size(14.dp)
+                tint = Color.White.copy(alpha = 0.80f),
+                modifier = Modifier.size(13.dp)
             )
         }
     }
-    GalleryDialogDivider(alpha = 0.10f)
+    GalleryDialogDivider()
 }
 
 @Composable
-private fun GalleryDialogDivider(alpha: Float) {
+internal fun GalleryDialogDivider(alpha: Float = 0.26f) {
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = Popups.paper.padding)
-            .height(0.5.dp)
-            .background(Color.White.copy(alpha = alpha))
+            .padding(horizontal = 12.dp)
+            .height(0.75.dp)
+            .background(
+                Brush.horizontalGradient(
+                    0.0f to Color.Transparent,
+                    0.12f to Color.White.copy(alpha = alpha),
+                    0.88f to Color.White.copy(alpha = alpha),
+                    1.0f to Color.Transparent
+                )
+            )
     )
 }
 
-/** 弹窗底部按钮行：次级光学玻璃「取消」+ 强调主钮「确定」（彻底删除支持警示红）。 */
+/** 弹窗底部按钮行：次级光学玻璃「取消」+ 强调主钮「确定」（彻底删除支持警示红），接三档按压动效。 */
 @Composable
-private fun GalleryDialogActions(
+internal fun GalleryDialogActions(
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
     confirmEnabled: Boolean = true,
     confirmColor: Color = Color(0xFF2563EB)
 ) {
-    val buttonShape = RoundedCornerShape(10.dp)
+    val motion = LocalMotion.current
+    val cancelInteraction = remember { MutableInteractionSource() }
+    val cancelPressed by cancelInteraction.collectIsPressedAsState()
+    val cancelScale by animateFloatAsState(
+        if (cancelPressed) motion.pressScale else 1f,
+        motion.press,
+        label = "dialogCancelPress"
+    )
+    val confirmInteraction = remember { MutableInteractionSource() }
+    val confirmPressed by confirmInteraction.collectIsPressedAsState()
+    val confirmScale by animateFloatAsState(
+        if (confirmPressed && confirmEnabled) motion.pressScale else 1f,
+        motion.press,
+        label = "dialogConfirmPress"
+    )
+    val buttonShape = RoundedCornerShape(9.dp)
     val confirmEdge = if (confirmColor == Color(0xFFDC2626)) Color(0xFFF87171) else Color(0xFF60A5FA)
     Row(
         Modifier
             .fillMaxWidth()
-            .height(54.dp)
-            .padding(horizontal = Popups.paper.padding),
+            .height(44.dp)
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
     ) {
         Box(
             Modifier
-                .height(34.dp)
-                .widthIn(min = 76.dp)
+                .height(30.dp)
+                .widthIn(min = 66.dp)
+                .graphicsLayer {
+                    scaleX = cancelScale
+                    scaleY = cancelScale
+                }
                 .clip(buttonShape)
-                .background(Color.White.copy(alpha = 0.08f))
-                .border(0.75.dp, Color.White.copy(alpha = 0.16f), buttonShape)
-                .clickable(onClick = onCancel)
-                .padding(horizontal = 16.dp),
+                .background(Color.White.copy(alpha = if (cancelPressed) 0.14f else 0.08f))
+                .border(0.75.dp, Color.White.copy(alpha = 0.18f), buttonShape)
+                .clickable(
+                    interactionSource = cancelInteraction,
+                    indication = null,
+                    onClick = onCancel
+                )
+                .padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -2085,11 +2533,15 @@ private fun GalleryDialogActions(
         }
         Box(
             Modifier
-                .height(34.dp)
-                .widthIn(min = 76.dp)
+                .height(30.dp)
+                .widthIn(min = 66.dp)
+                .graphicsLayer {
+                    scaleX = confirmScale
+                    scaleY = confirmScale
+                }
                 .clip(buttonShape)
                 .background(
-                    if (confirmEnabled) confirmColor.copy(alpha = 0.88f)
+                    if (confirmEnabled) confirmColor.copy(alpha = if (confirmPressed) 1f else 0.90f)
                     else confirmColor.copy(alpha = 0.35f)
                 )
                 .border(
@@ -2097,8 +2549,13 @@ private fun GalleryDialogActions(
                     if (confirmEnabled) confirmEdge else confirmEdge.copy(alpha = 0.30f),
                     buttonShape
                 )
-                .clickable(enabled = confirmEnabled, onClick = onConfirm)
-                .padding(horizontal = 16.dp),
+                .clickable(
+                    enabled = confirmEnabled,
+                    interactionSource = confirmInteraction,
+                    indication = null,
+                    onClick = onConfirm
+                )
+                .padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -2121,7 +2578,7 @@ internal fun PurgeDialog(
     confirmEnabled: Boolean = true,
     confirmColor: Color = Color(0xFFDC2626)
 ) {
-    GalleryGlassDialog(onDismiss = onDismiss) {
+    GalleryGlassDialog(onDismiss = onDismiss, minWidth = 248.dp, maxWidth = 304.dp) {
         GalleryDialogHeader(
             title = title,
             badge = stringResource(R.string.gallery_purge_badge),
@@ -2132,43 +2589,38 @@ internal fun PurgeDialog(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = Popups.paper.padding, vertical = 12.dp),
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = fileName,
-                    style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
+                    style = TextStyle(fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium),
                     color = Color(0xFFF1F5F9),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 if (fileSize != null) {
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(10.dp))
                     Text(
                         text = fileSize,
-                        style = MonoStyle.copy(fontSize = 10.sp, lineHeight = 13.sp),
+                        style = MonoStyle.copy(fontSize = 9.5.sp, lineHeight = 12.sp),
                         color = Color(0xFF8B95A5),
                         maxLines = 1
                     )
                 }
             }
-            GalleryDialogDivider(alpha = 0.08f)
+            GalleryDialogDivider(alpha = 0.16f)
         }
         Text(
             text = stringResource(R.string.gallery_purge_body),
-            style = TextStyle(fontSize = 11.5.sp, lineHeight = 17.sp),
+            style = TextStyle(fontSize = 11.5.sp, lineHeight = 16.sp),
             color = Color(0xFFCBD5E1),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(
-                    start = Popups.paper.padding,
-                    end = Popups.paper.padding,
-                    top = 12.dp,
-                    bottom = 14.dp
-                )
+                .padding(horizontal = 14.dp, vertical = 10.dp)
         )
-        GalleryDialogDivider(alpha = 0.10f)
+        GalleryDialogDivider()
         GalleryDialogActions(
             onCancel = onDismiss,
             onConfirm = onConfirm,
@@ -2194,7 +2646,7 @@ fun MediaTagDialog(clip: VideoClip, ops: MediaOps, onDismiss: () -> Unit) {
         input = ""
     }
     val removeDesc = stringResource(R.string.gallery_tag_remove)
-    GalleryGlassDialog(onDismiss = onDismiss) {
+    GalleryGlassDialog(onDismiss = onDismiss, minWidth = 256.dp, maxWidth = 312.dp) {
         GalleryDialogHeader(
             title = stringResource(R.string.gallery_tag_title),
             badge = stringResource(R.string.gallery_tag_count, custom.size),
@@ -2205,8 +2657,8 @@ fun MediaTagDialog(clip: VideoClip, ops: MediaOps, onDismiss: () -> Unit) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Popups.paper.padding, vertical = 12.dp)
-                .height(38.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .height(36.dp)
                 .clip(inputShape)
                 .background(Color.White.copy(alpha = 0.05f))
                 .border(0.75.dp, Color.White.copy(alpha = 0.14f), inputShape)
@@ -2272,12 +2724,12 @@ fun MediaTagDialog(clip: VideoClip, ops: MediaOps, onDismiss: () -> Unit) {
                 .verticalScroll(rememberScrollState())
         ) {
             if (custom.isEmpty()) {
-                GalleryDialogDivider(alpha = 0.06f)
+                GalleryDialogDivider(alpha = 0.14f)
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .height(GalleryTagRowContentHeight)
-                        .padding(horizontal = Popups.paper.padding),
+                        .padding(horizontal = 14.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
                     Text(
@@ -2289,12 +2741,12 @@ fun MediaTagDialog(clip: VideoClip, ops: MediaOps, onDismiss: () -> Unit) {
                 }
             } else {
                 custom.forEach { tag ->
-                    GalleryDialogDivider(alpha = 0.06f)
+                    GalleryDialogDivider(alpha = 0.14f)
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .height(GalleryTagRowContentHeight)
-                            .padding(start = Popups.paper.padding, end = 12.dp),
+                            .padding(start = 14.dp, end = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
@@ -2478,12 +2930,12 @@ fun ClipPickerDialog(title: String, onPick: (VideoClip) -> Unit, onDismiss: () -
     LaunchedEffect(scrolling) { ThumbLoader.paused = scrolling }
     DisposableEffect(Unit) { onDispose { ThumbLoader.paused = false } }
 
-    GalleryGlassDialog(onDismiss = onDismiss, maxWidth = 440.dp) {
+    GalleryGlassDialog(onDismiss = onDismiss, minWidth = 300.dp, maxWidth = 380.dp) {
         GalleryDialogHeader(title = title, badge = "${clips.size}", onClose = onDismiss)
         Column(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Popups.paper.padding, vertical = 12.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             val groupShape = RoundedCornerShape(10.dp)
             Row(

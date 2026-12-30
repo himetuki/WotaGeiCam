@@ -15,7 +15,7 @@ import org.junit.Test
 
 /**
  * 1. 「预览小窗」开关持久化（默认开启）与内置播放器双模式（小窗 vs 主画面直览）行为测试；
- * 2. 设置页 12 项矢量 Info 图标 + 真实/模拟效果预览弹窗接线与「绝不在开关/配置时自动弹出」守卫。
+ * 2. 设置页 13 项矢量 Info 图标 + 真实/模拟效果预览弹窗接线与「绝不在开关/配置时自动弹出」守卫。
  */
 class SettingVisualGuideAndPreviewPopupTest {
 
@@ -80,14 +80,14 @@ class SettingVisualGuideAndPreviewPopupTest {
     }
 
     @Test
-    fun `全部12项视觉预览均接入设置页且使用矢量Info图标而非emoji字符`() {
+    fun `全部13项视觉预览均接入设置页且使用矢量Info图标而非emoji字符`() {
         val settingsSrc = codeOnly(mainSourceText("ui/SettingsScreen.kt"))
         val rawGuide = mainSourceText("ui/SettingVisualGuideDialog.kt")
         val guideSrc = codeOnly(rawGuide)
         val rawSettings = mainSourceText("ui/SettingsScreen.kt")
 
-        // 1. 全部 12 项 SettingVisualGuide 均在设置页接入
-        assertEquals(12, allVisualGuides().size)
+        // 1. 全部 13 项 SettingVisualGuide 均在设置页接入
+        assertEquals(13, allVisualGuides().size)
         allVisualGuides().forEach { guide ->
             assertTrue(
                 "设置页漏接 SettingVisualGuide.${guide.name}",
@@ -124,7 +124,7 @@ class SettingVisualGuideAndPreviewPopupTest {
     }
 
     @Test
-    fun `全部12项视觉预览接入真实摄影底图与液态玻璃组件守卫`() {
+    fun `全部13项视觉预览接入真实摄影底图与液态玻璃组件守卫`() {
         val rawGuide = mainSourceText("ui/SettingVisualGuideDialog.kt")
         val guideSrc = codeOnly(rawGuide)
         var cursor: File? = mainSourceFile("ui/SettingVisualGuideDialog.kt").parentFile

@@ -789,7 +789,8 @@ fun Modifier.wotaDockShell(collapsedSize: Dp, progress: () -> Float): Modifier {
 fun Modifier.wotaPillHost(
     scene: MergeScene,
     plan: MergePlan,
-    progress: () -> Float
+    progress: () -> Float,
+    vertical: Boolean = false
 ): Modifier {
     val strokeWidthPx = with(LocalDensity.current) { WotaStroke.hairline.toPx() }
     val link = remember { Path() }
@@ -809,10 +810,10 @@ fun Modifier.wotaPillHost(
             link.reset()
             var drew = false
             if (scene.area(MergeScene.THUMB) > 0f) {
-                drew = appendChipLink(link, scene, MergeScene.THUMB, plan, p, rcx, rcy, rRec) || drew
+                drew = appendChipLink(link, scene, MergeScene.THUMB, plan, p, rcx, rcy, rRec, vertical = vertical) || drew
             }
             if (scene.area(MergeScene.LENS) > 0f) {
-                drew = appendChipLink(link, scene, MergeScene.LENS, plan, p, rcx, rcy, rRec) || drew
+                drew = appendChipLink(link, scene, MergeScene.LENS, plan, p, rcx, rcy, rRec, vertical = vertical) || drew
             }
             if (!drew) return@onDrawBehind
             // 两枚液滴的连通体在同一个 Path 的同一个子路径族里，一次 drawPath → 一次混合，重叠处不叠暗缝
@@ -844,15 +845,27 @@ private fun appendChipLink(
     progress: Float,
     recordX: Float,
     recordY: Float,
-    rRecord: Float
-): Boolean = path.appendLiquidLink(
-    chipVisualCx(scene, target, plan, progress),
-    scene.cy(target),
-    chipVisualRadiusPx(scene, target, progress),
-    recordX,
-    recordY,
-    rRecord
-)
+    rRecord: Float,
+    vertical: Boolean = false
+): Boolean {
+    val cx: Float
+    val cy: Float
+    if (vertical) {
+        cx = scene.cx(target)
+        cy = scene.cy(target) + chipTravelPxOf(plan, progress, scene.cy(MergeScene.RECORD) - scene.cy(target))
+    } else {
+        cx = chipVisualCx(scene, target, plan, progress)
+        cy = scene.cy(target)
+    }
+    return path.appendLiquidLink(
+        cx,
+        cy,
+        chipVisualRadiusPx(scene, target, progress),
+        recordX,
+        recordY,
+        rRecord
+    )
+}
 
 /**
  * 把「两圆 + 两条公切贝塞尔」的连通体追加到 [this]：单个闭合子路径，Winding 填充 → 一次混合。

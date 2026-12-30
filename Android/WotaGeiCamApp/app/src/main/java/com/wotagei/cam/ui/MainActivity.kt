@@ -91,6 +91,7 @@ import com.wotagei.cam.ui.anim.MergeDebugHook
 import com.wotagei.cam.ui.anim.MotionMode
 import com.wotagei.cam.ui.anim.WotaMotionProvider
 import com.wotagei.cam.ui.design.WotaGlass
+import com.wotagei.cam.ui.design.WotaGlassDialog
 import com.wotagei.cam.ui.design.WotaType
 import com.wotagei.cam.ui.design.wotaGlass
 import com.wotagei.cam.ui.theme.TextScaleLayer
@@ -670,114 +671,98 @@ private fun WotaRoot() {
     }
 
     if (showPermissionPrompt) {
-        val baseDensity = LocalDensity.current
-        val damped = remember(baseDensity) {
-            Density(baseDensity.density, baseDensity.fontScale.coerceAtMost(1.05f))
-        }
-        Dialog(
-            onDismissRequest = { showPermissionPrompt = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
+        WotaGlassDialog(
+            onDismiss = { showPermissionPrompt = false },
+            minWidth = 256.dp,
+            maxWidth = 312.dp
         ) {
-            CompositionLocalProvider(LocalDensity provides damped) {
-                Column(
-                    Modifier
-                        .widthIn(min = 300.dp, max = 380.dp)
-                        .padding(horizontal = 20.dp)
-                        .wotaGlass(
-                            tier = WotaGlass.thick,
-                            shape = RoundedCornerShape(18.dp),
-                            tint = Color(0xFF131720),
-                            tintAlpha = 0.96f,
-                            borderColor = Color.White,
-                            borderAlpha = 0.16f,
-                        )
-                        .padding(horizontal = 20.dp, vertical = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+            Column(
+                Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Text(
+                        text = stringResource(R.string.cam_perm_title),
+                        style = WotaType.title.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                        color = Color(0xFFF8FAFC),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(
+                        Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .wotaGlass(
+                                tier = WotaGlass.thin,
+                                shape = CircleShape,
+                                tint = Color.White,
+                                tintAlpha = 0.08f,
+                                borderColor = Color.White,
+                                borderAlpha = 0.14f,
+                            )
+                            .clickable { showPermissionPrompt = false },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("×", fontSize = 14.sp, color = Color(0xFF94A3B8))
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.perm_denied_settings),
+                    style = WotaType.label.copy(fontSize = 12.sp, lineHeight = 17.sp),
+                    color = Color(0xFFCBD5E1),
+                )
+                Spacer(Modifier.height(2.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .wotaGlass(
+                                tier = WotaGlass.thin,
+                                shape = RoundedCornerShape(9.dp),
+                                tint = Color.White,
+                                tintAlpha = 0.07f,
+                                borderColor = Color.White,
+                                borderAlpha = 0.14f,
+                            )
+                            .clickable { showPermissionPrompt = false }
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = stringResource(R.string.cam_perm_title),
-                            style = WotaType.title.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                            color = Color(0xFFF8FAFC),
-                            modifier = Modifier.weight(1f),
+                            text = stringResource(R.string.cancel),
+                            style = WotaType.label.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                            color = Color(0xFFCBD5E1),
                         )
-                        Box(
-                            Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .wotaGlass(
-                                    tier = WotaGlass.thin,
-                                    shape = CircleShape,
-                                    tint = Color.White,
-                                    tintAlpha = 0.08f,
-                                    borderColor = Color.White,
-                                    borderAlpha = 0.14f,
-                                )
-                                .clickable { showPermissionPrompt = false },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text("×", fontSize = 15.sp, color = Color(0xFF94A3B8))
-                        }
                     }
-                    Text(
-                        text = stringResource(R.string.perm_denied_settings),
-                        style = WotaType.label.copy(fontSize = 13.sp, lineHeight = 19.sp),
-                        color = Color(0xFFCBD5E1),
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .wotaGlass(
+                                tier = WotaGlass.thin,
+                                shape = RoundedCornerShape(9.dp),
+                                tint = Color(0xFF2563EB),
+                                tintAlpha = 0.28f,
+                                borderColor = Color(0xFF60A5FA),
+                                borderAlpha = 0.85f,
+                            )
+                            .clickable {
+                                showPermissionPrompt = false
+                                context.openAppSettings()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .wotaGlass(
-                                    tier = WotaGlass.thin,
-                                    shape = RoundedCornerShape(10.dp),
-                                    tint = Color.White,
-                                    tintAlpha = 0.07f,
-                                    borderColor = Color.White,
-                                    borderAlpha = 0.14f,
-                                )
-                                .clickable { showPermissionPrompt = false }
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.cancel),
-                                style = WotaType.label.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
-                                color = Color(0xFFCBD5E1),
-                            )
-                        }
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .wotaGlass(
-                                    tier = WotaGlass.thin,
-                                    shape = RoundedCornerShape(10.dp),
-                                    tint = Color(0xFF2563EB),
-                                    tintAlpha = 0.28f,
-                                    borderColor = Color(0xFF60A5FA),
-                                    borderAlpha = 0.85f,
-                                )
-                                .clickable {
-                                    showPermissionPrompt = false
-                                    context.openAppSettings()
-                                }
-                                .padding(horizontal = 18.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.perm_open_settings),
-                                style = WotaType.label.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
-                                color = Color(0xFFE0F2FE),
-                            )
-                        }
+                        Text(
+                            text = stringResource(R.string.perm_open_settings),
+                            style = WotaType.label.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                            color = Color(0xFFE0F2FE),
+                        )
                     }
                 }
             }

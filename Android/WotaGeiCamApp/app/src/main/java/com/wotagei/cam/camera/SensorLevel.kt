@@ -59,9 +59,9 @@ class LevelSensor(context: Context) : SensorEventListener {
     /** 本机没有可用重力源计时为 false，UI 应据此隐藏仪表（[start] 也只打一行日志） */
     val available: Boolean get() = sourceSensor != null
 
-    /** 水平仪/俯仰仪过 0° 是否震动，由设置页 `level_buzz_enabled` 喂入；关掉后两路都不震 */
+    /** 水平仪/俯仰仪过 0° 是否震动，由设置页 `level_buzz_enabled` 喂入；默认关闭，开启后两路才震 */
     @Volatile
-    var buzzEnabled: Boolean = true
+    var buzzEnabled: Boolean = false
 
     private val _roll = MutableStateFlow(0f)
 

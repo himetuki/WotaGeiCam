@@ -229,7 +229,10 @@ import com.wotagei.cam.ui.design.WotaInlineNote
 import com.wotagei.cam.ui.design.WotaPillPopup
 import com.wotagei.cam.ui.design.WotaShape
 import com.wotagei.cam.ui.design.WotaStroke
+import com.wotagei.cam.ui.design.drawEmberFlameTailGlow
+import com.wotagei.cam.ui.design.drawEmberFlameTailStreaks
 import com.wotagei.cam.ui.design.drawEmberSparkles
+import com.wotagei.cam.ui.design.isEmberSliderEnabled
 import com.wotagei.cam.ui.design.pillAnchor
 import com.wotagei.cam.ui.design.rememberEmberSliderState
 import com.wotagei.cam.ui.design.wotaGlass
@@ -4050,6 +4053,7 @@ fun WotaSeekBar(
     var frameScrubbing by remember { mutableStateOf(false) }
     var liftProgress by remember { mutableFloatStateOf(0f) }
     var visualPhase by remember { mutableFloatStateOf(0f) }
+    val emberEnabled = isEmberSliderEnabled()
     val emberState = rememberEmberSliderState()
     var seekBarWinLeft by remember { mutableFloatStateOf(0f) }
     var seekBarWinTop by remember { mutableFloatStateOf(0f) }
@@ -4058,11 +4062,12 @@ fun WotaSeekBar(
     val onDragLatest by rememberUpdatedState(onDrag)
     val onDragEndLatest by rememberUpdatedState(onDragEnd)
     val onFrameScrubLatest by rememberUpdatedState(onFrameScrubChange)
+    val emberEnabledLatest by rememberUpdatedState(emberEnabled)
     val frameEnterPx = with(density) { 28.dp.toPx() }
     val frameExitPx = with(density) { 10.dp.toPx() }
     val pxPerFrame = with(density) { 10.dp.toPx() }
     val supportsFrameScrub = durationMs > 0L && onFrameScrubChange != null
-    val animateVisual = frameScrubbing || (dragging && supportsFrameScrub)
+    val animateVisual = emberEnabled && (frameScrubbing || (dragging && supportsFrameScrub))
     LaunchedEffect(animateVisual, frameScrubbing) {
         if (!animateVisual) {
             visualPhase = 0f
@@ -4097,9 +4102,9 @@ fun WotaSeekBar(
                     dragging = true
                     frameScrubbing = false
                     liftProgress = 0f
-                    emberState.onDragStart()
+                    if (emberEnabledLatest) emberState.onDragStart()
                     onDragLatest(last)
-                    emberState.onValueChanged(last)
+                    if (emberEnabledLatest) emberState.onValueChanged(last)
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.pressed } ?: break
@@ -4114,12 +4119,12 @@ fun WotaSeekBar(
                                 frameScrubbing = true
                                 frameAnchorX = change.position.x
                                 frameAnchorFrac = last
-                                emberState.onDragEnd()
+                                if (emberEnabledLatest) emberState.onDragEnd()
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             } else if (inFrameMode && liftPx <= frameExitPx) {
                                 inFrameMode = false
                                 frameScrubbing = false
-                                emberState.onDragStart()
+                                if (emberEnabledLatest) emberState.onDragStart()
                             }
                         }
                         liftProgress = if (durationMs > 0L && scrubCb != null && !inFrameMode) {
@@ -4137,7 +4142,7 @@ fun WotaSeekBar(
                         } else {
                             ptrFrac
                         }
-                        if (!inFrameMode) {
+                        if (!inFrameMode && emberEnabledLatest) {
                             emberState.onValueChanged(last)
                         }
                         change.consume()
@@ -4147,7 +4152,7 @@ fun WotaSeekBar(
                     dragging = false
                     frameScrubbing = false
                     liftProgress = 0f
-                    emberState.onDragEnd()
+                    if (emberEnabledLatest) emberState.onDragEnd()
                     onFrameScrubLatest?.invoke(false, last, seekBarWinLeft + size.width * last, seekBarWinTop)
                     onDragEndLatest(last)
                 }
@@ -4178,67 +4183,73 @@ fun WotaSeekBar(
             }
             if (f > 0f) {
                 val fillX = (w * f).coerceIn(startX, endX)
-                val scrubBlend = if (!frameScrubbing && supportsFrameScrub) liftProgress.coerceIn(0f, 1f) else 0f
-                val emberFade = if (supportsFrameScrub) (1f - (scrubBlend / 0.72f).coerceIn(0f, 1f)) else 1f
-                val emberWarmth = if (frameScrubbing || !enabled) 0f else emberState.heat * emberFade
-                if (frameScrubbing) {
-                    // 帧步进模式：进度条由白变亮蓝渐变并带轻柔外晕
-                    drawLine(
-                        color = ComposeColor(0xFF38BDF8).copy(alpha = 0.24f),
-                        start = Offset(startX, cy),
-                        end = Offset(fillX, cy),
-                        strokeWidth = trackW + 3.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(ComposeColor(0xFF2563EB), ComposeColor(0xFF38BDF8), ComposeColor(0xFF7DD3FC)),
-                            startX = startX,
-                            endX = fillX.coerceAtLeast(startX + 1f)
-                        ),
-                        start = Offset(startX, cy),
-                        end = Offset(fillX, cy),
-                        strokeWidth = trackW,
-                        cap = StrokeCap.Round
-                    )
+                if (!emberEnabled) {
+                    // 无动画模式：恢复原版干净银白条（帧步进保持亮蓝条），零燃薪渐变与外晕
+                    val legacyColor = if (frameScrubbing) ComposeColor(0xFF60A5FA) else ComposeColor(0xFFE2E8F0)
+                    drawLine(legacyColor, Offset(startX, cy), Offset(fillX, cy), strokeWidth = trackW, cap = StrokeCap.Round)
                 } else {
-                    // 普通播控/普通拖动：激活段暗红→暖橙炭火渐变；上滑趋向帧步进时平滑过渡为冰蓝，避免撞色
-                    val baseEmberColors = EmberPalette.trackColors(emberWarmth)
-                    val trackColors = if (scrubBlend > 0.01f) {
-                        val iceColors = listOf(ComposeColor(0xFF2563EB), ComposeColor(0xFF38BDF8), ComposeColor(0xFF7DD3FC))
-                        listOf(
-                            lerp(baseEmberColors[0], iceColors[0], scrubBlend),
-                            lerp(baseEmberColors[1], iceColors[1], scrubBlend),
-                            lerp(baseEmberColors[2], iceColors[2], scrubBlend)
-                        )
-                    } else {
-                        baseEmberColors
-                    }
-                    if (emberWarmth > 0.02f || scrubBlend > 0.08f) {
-                        val glowColor = if (scrubBlend > 0.05f) {
-                            lerp(EmberPalette.glowColor(0.24f * emberWarmth), ComposeColor(0xFF38BDF8).copy(alpha = 0.24f * scrubBlend), scrubBlend)
-                        } else {
-                            EmberPalette.glowColor(alpha = 0.24f * emberWarmth)
-                        }
+                    val scrubBlend = if (!frameScrubbing && supportsFrameScrub) liftProgress.coerceIn(0f, 1f) else 0f
+                    val emberFade = if (supportsFrameScrub) (1f - (scrubBlend / 0.72f).coerceIn(0f, 1f)) else 1f
+                    val emberWarmth = if (frameScrubbing || !enabled) 0f else emberState.heat * emberFade
+                    if (frameScrubbing) {
+                        // 帧步进模式：进度条由白变亮蓝渐变并带轻柔外晕
                         drawLine(
-                            color = glowColor,
+                            color = ComposeColor(0xFF38BDF8).copy(alpha = 0.24f),
                             start = Offset(startX, cy),
                             end = Offset(fillX, cy),
                             strokeWidth = trackW + 3.dp.toPx(),
                             cap = StrokeCap.Round
                         )
+                        drawLine(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(ComposeColor(0xFF2563EB), ComposeColor(0xFF38BDF8), ComposeColor(0xFF7DD3FC)),
+                                startX = startX,
+                                endX = fillX.coerceAtLeast(startX + 1f)
+                            ),
+                            start = Offset(startX, cy),
+                            end = Offset(fillX, cy),
+                            strokeWidth = trackW,
+                            cap = StrokeCap.Round
+                        )
+                    } else {
+                        // 普通播控/普通拖动：激活段暗红→暖橙炭火渐变；上滑趋向帧步进时平滑过渡为冰蓝，避免撞色
+                        val baseEmberColors = EmberPalette.trackColors(emberWarmth)
+                        val trackColors = if (scrubBlend > 0.01f) {
+                            val iceColors = listOf(ComposeColor(0xFF2563EB), ComposeColor(0xFF38BDF8), ComposeColor(0xFF7DD3FC))
+                            listOf(
+                                lerp(baseEmberColors[0], iceColors[0], scrubBlend),
+                                lerp(baseEmberColors[1], iceColors[1], scrubBlend),
+                                lerp(baseEmberColors[2], iceColors[2], scrubBlend)
+                            )
+                        } else {
+                            baseEmberColors
+                        }
+                        if (emberWarmth > 0.02f || scrubBlend > 0.08f) {
+                            val glowColor = if (scrubBlend > 0.05f) {
+                                lerp(EmberPalette.glowColor(0.24f * emberWarmth), ComposeColor(0xFF38BDF8).copy(alpha = 0.24f * scrubBlend), scrubBlend)
+                            } else {
+                                EmberPalette.glowColor(alpha = 0.24f * emberWarmth)
+                            }
+                            drawLine(
+                                color = glowColor,
+                                start = Offset(startX, cy),
+                                end = Offset(fillX, cy),
+                                strokeWidth = trackW + 3.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        }
+                        drawLine(
+                            brush = Brush.horizontalGradient(
+                                colors = trackColors,
+                                startX = startX,
+                                endX = fillX.coerceAtLeast(startX + 1f)
+                            ),
+                            start = Offset(startX, cy),
+                            end = Offset(fillX, cy),
+                            strokeWidth = trackW,
+                            cap = StrokeCap.Round
+                        )
                     }
-                    drawLine(
-                        brush = Brush.horizontalGradient(
-                            colors = trackColors,
-                            startX = startX,
-                            endX = fillX.coerceAtLeast(startX + 1f)
-                        ),
-                        start = Offset(startX, cy),
-                        end = Offset(fillX, cy),
-                        strokeWidth = trackW,
-                        cap = StrokeCap.Round
-                    )
                 }
             }
             val tickHalf = SeekAbTickHeight.toPx() / 2f
@@ -4253,7 +4264,15 @@ fun WotaSeekBar(
             }
             val thumbR = ((SeekThumbSize / 2) + if (frameScrubbing) 2.5.dp else if (dragging) 1.5.dp else 0.dp).toPx()
             val thumbCenter = Offset(w * f, cy)
-            if (frameScrubbing) {
+            if (!emberEnabled) {
+                // 无动画模式：恢复原版静态蓝珠白芯推子，零粒子零循环
+                drawCircle(
+                    color = if (frameScrubbing) ComposeColor(0xFF60A5FA) else ComposeColor(0xFF3B82F6),
+                    radius = thumbR,
+                    center = thumbCenter
+                )
+                drawCircle(ComposeColor.White, radius = thumbR * 0.45f, center = thumbCenter)
+            } else if (frameScrubbing) {
                 val pulse01 = 0.5f + 0.5f * kotlin.math.sin(visualPhase * 2f * kotlin.math.PI.toFloat())
                 // 帧步进态：冰白蓝边晶珠 + 极微小蓝色星闪与荧光微尘
                 drawCircle(ComposeColor(0xFF38BDF8).copy(alpha = 0.22f + 0.12f * pulse01), radius = thumbR * 1.75f, center = thumbCenter)
@@ -4303,10 +4322,25 @@ fun WotaSeekBar(
                     }
                 }
             } else {
-                // 现代液态银白滑块珠：静止通透克制，拖动时泛暖橙余热晕与微弱火星；上滑趋向帧步进时同步淡出暖晕避免撞色
+                // 现代液态银白滑块珠：静止通透克制，拖动时泛暖橙余热晕、短焰尾与微弱火星；上滑趋向帧步进时同步淡出暖晕避免撞色
                 val scrubBlend = if (supportsFrameScrub) liftProgress.coerceIn(0f, 1f) else 0f
                 val emberFade = 1f - (scrubBlend / 0.72f).coerceIn(0f, 1f)
                 val emberWarmth = if (enabled) emberState.heat * emberFade else 0f
+                val tailEnergyEff = if (enabled) emberState.tailEnergy * emberFade else 0f
+                if (emberWarmth > 0.02f && tailEnergyEff > 0.03f) {
+                    drawEmberFlameTailGlow(
+                        thumbCenter = thumbCenter,
+                        startX = startX,
+                        endX = endX,
+                        trackHeightPx = trackW,
+                        thumbRadiusPx = thumbR,
+                        heat = emberWarmth,
+                        tailEnergy = tailEnergyEff,
+                        phase = emberState.phase,
+                        dragDir = emberState.tailDir,
+                        wideSpread = true
+                    )
+                }
                 if (emberWarmth > 0.015f) {
                     drawCircle(
                         color = EmberPalette.glowColor(alpha = 0.30f * emberWarmth),
@@ -4350,8 +4384,20 @@ fun WotaSeekBar(
                         center = thumbCenter
                     )
                 }
-                // 微弱燃薪炭烬火星（全程收在 24dp 进度条画布与 46dp 胶囊安全边界内）
+                // 短细拉丝焰尾 + 微弱燃薪炭烬火星（全程收在 24dp 进度条画布与 46dp 胶囊安全边界内）
                 if (emberWarmth > 0.02f) {
+                    if (tailEnergyEff > 0.03f) {
+                        drawEmberFlameTailStreaks(
+                            thumbCenter = thumbCenter,
+                            startX = startX,
+                            endX = endX,
+                            heat = emberWarmth,
+                            tailEnergy = tailEnergyEff,
+                            phase = emberState.phase,
+                            dragDir = emberState.tailDir,
+                            wideSpread = true
+                        )
+                    }
                     drawEmberSparkles(
                         thumbCenter = thumbCenter,
                         startX = startX,

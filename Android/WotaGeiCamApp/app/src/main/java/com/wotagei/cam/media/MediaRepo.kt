@@ -217,6 +217,7 @@ class MediaRepo private constructor(private val app: Context) {
     private val tagDao = db.tagDao()
     private val trashDao = db.trashDao()
     private val seriesDao = db.seriesDao()
+    val tagOrderStore = TagOrderStore(app)
 
     /**
      * 权限重验的**旁路**协程（Y26）：同枚举部分授权重选时要重读一次全量可见行，
@@ -601,16 +602,30 @@ class MediaRepo private constructor(private val app: Context) {
         }
     }
 
-    /** 自定义 tag 列表（按首次使用时间） */
+    /** 自定义 tag 列表（优先用户自定义顺序，新增未记录项按首次使用时间追加到末尾） */
     fun customTags(): Flow<List<String>> =
+        combine(tagDao.observeAll(), tagOrderStore.orderFlow) { tags, savedOrder ->
+            val dbTags = tags.filter { TagSpace.isCustom(it.tag) }
+                .sortedBy { it.createdAt }
+                .map { it.tag }
+                .distinct()
+            mergeTagOrder(dbTags, savedOrder)
+        }
+            .flowOn(Dispatchers.IO)
+
+    /** 各自定义标签当前绑定的独立视频数量 */
+    fun tagCounts(): Flow<Map<String, Int>> =
         tagDao.observeAll()
             .map { tags ->
                 tags.filter { TagSpace.isCustom(it.tag) }
-                    .sortedBy { it.createdAt }
-                    .map { it.tag }
-                    .distinct()
+                    .groupBy({ it.tag }, { "${it.mediaId}@${it.path}" })
+                    .mapValues { (_, keys) -> keys.distinct().size }
             }
             .flowOn(Dispatchers.IO)
+
+    fun updateTagOrder(newOrder: List<String>) {
+        tagOrderStore.saveOrder(newOrder)
+    }
 
     fun trashItems(): Flow<List<TrashItem>> = trashDao.observeAll().flowOn(Dispatchers.IO)
 
@@ -861,6 +876,7 @@ class MediaRepo private constructor(private val app: Context) {
             ClipFilter.All -> projected.filter { !it.isTrashed }
             ClipFilter.Like -> projected.filter { !it.isTrashed && it.liked }
             ClipFilter.Trash -> projected.filter { it.isTrashed }
+            ClipFilter.Untagged -> projected.filter { !it.isTrashed && it.tags.none { t -> TagSpace.isCustom(t) } }
             is ClipFilter.Tagged -> projected.filter { !it.isTrashed && filter.tag in it.tags }
         }
     }

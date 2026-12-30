@@ -7,6 +7,33 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /**
+ * 判定左轨、右轨与右下读数块是否仍保持默认容器体系（用于决定画布 05 默认补显与细网格解耦渲染）。
+ * 仅长按底栏 Dock 换栏（改写 BOTTOM 纵坐标）或通过全屏细网格单独拖拽控件（改写 pageCells）
+ * 均不应连坐破坏 L/R/D 既定显隐与解耦结构。
+ */
+internal fun isP1DefaultRailsAndReadout(layout: HudLayoutTable): Boolean =
+    layout.copy(
+        pageCells = emptyMap(),
+        dockPageCell = HudPageCell.DEFAULT,
+        dockRotationDeg = 0,
+        topActionCells = emptyMap()
+    ).withZonePos(HudZone.BOTTOM, ZonePlacement.DEFAULT.xDp, ZonePlacement.DEFAULT.yDp) ==
+        HudLayoutTable.default()
+
+/** 可作为独立细网格拖放控件编辑的右上角顶部功能按钮（设置按钮固定不可移动，不进枚举）。 */
+enum class HudTopAction(val key: String) {
+    SKILL("SKILL"),
+    STANCE("STANCE"),
+    MARKER("MARKER"),
+    SPLIT("SPLIT");
+
+    companion object {
+        val ALL: List<HudTopAction> = values().toList()
+        fun fromKey(raw: String?): HudTopAction? = ALL.firstOrNull { it.key == raw }
+    }
+}
+
+/**
  * 「编辑控件」页与录制页共用的位置模型（docs/plan/13 第 5、8 条 + 任务 #74 的网格格子改造）。
  *
  * ## 两级：容器位置 + 条目格子
@@ -325,10 +352,53 @@ data class ZoneState(
 data class HudLayoutTable(
     val version: Int,
     val zones: Map<HudZone, ZoneState>,
-    val pageCells: Map<HudEntry, HudPageCell> = emptyMap()
+    val pageCells: Map<HudEntry, HudPageCell> = emptyMap(),
+    val dockPageCell: HudPageCell = HudPageCell.DEFAULT,
+    val dockRotationDeg: Int = 0,
+    val topActionCells: Map<HudTopAction, HudPageCell> = emptyMap()
 ) {
 
     fun pageCellOf(entry: HudEntry): HudPageCell? = pageCells[entry]?.takeUnless { it.isDefault }
+
+    fun dockPageCellOf(): HudPageCell? = dockPageCell.takeUnless { it.isDefault }
+
+    fun topActionCellOf(action: HudTopAction): HudPageCell? = topActionCells[action]?.takeUnless { it.isDefault }
+
+    /** 把底 Dock 自由落位到细网格 [cell]（传 DEFAULT 恢复默认居中贴底）。 */
+    fun withDockPageCell(cell: HudPageCell): HudLayoutTable {
+        val next = if (cell.isDefault) {
+            HudPageCell.DEFAULT
+        } else {
+            HudPageCell(
+                cell.col.coerceIn(0, finePageGridColCap() - 1),
+                cell.row.coerceIn(0, finePageGridRowCap() - 1)
+            )
+        }
+        return copy(dockPageCell = next).normalize()
+    }
+
+    /** 设置底 Dock 旋转角度（规整到最近的 0/90/180/270 度）。 */
+    fun withDockRotationDeg(deg: Int): HudLayoutTable {
+        val norm = (((deg % 360) + 360) % 360 + 45) / 90 * 90 % 360
+        return copy(dockRotationDeg = norm).normalize()
+    }
+
+    /** 底 Dock 逆时针旋转 90°（0→90→180→270→0）。 */
+    fun rotateDockCcw90(): HudLayoutTable = withDockRotationDeg(dockRotationDeg + 90)
+
+    /** 把右上角可编辑功能按钮 [action] 落位到细网格 [cell]（传 DEFAULT 恢复默认位）。 */
+    fun withTopActionCell(action: HudTopAction, cell: HudPageCell): HudLayoutTable {
+        val next = topActionCells.toMutableMap()
+        if (cell.isDefault) {
+            next.remove(action)
+        } else {
+            next[action] = HudPageCell(
+                cell.col.coerceIn(0, finePageGridColCap() - 1),
+                cell.row.coerceIn(0, finePageGridRowCap() - 1)
+            )
+        }
+        return copy(topActionCells = next).normalize()
+    }
 
     /** 把单颗控件自由落位到整屏页格 [cell]（传 DEFAULT 则收回原容器）。 */
     fun withPageCell(entry: HudEntry, cell: HudPageCell): HudLayoutTable {
@@ -336,8 +406,8 @@ data class HudLayoutTable(
             pageCells - entry
         } else {
             val clamped = HudPageCell(
-                cell.col.coerceIn(0, pageGridColCap() - 1),
-                cell.row.coerceIn(0, pageGridRowCap() - 1)
+                cell.col.coerceIn(0, finePageGridColCap() - 1),
+                cell.row.coerceIn(0, finePageGridRowCap() - 1)
             )
             pageCells + (entry to clamped)
         }
@@ -559,7 +629,7 @@ data class HudLayoutTable(
             }
             state.copy(order = orders.getValue(z).toList(), cells = cells)
         }
-        return HudLayoutTable(version, nextZones, pageCells - entry).normalize()
+        return copy(zones = nextZones, pageCells = pageCells - entry).normalize()
     }
 
     /**
@@ -615,14 +685,33 @@ data class HudLayoutTable(
             nextZones[z] = ZoneState(normalizedPosOf(z), placed.getValue(z).toList(), placedCells.getValue(z))
         }
         val validPageCells = LinkedHashMap<HudEntry, HudPageCell>()
-        val maxCol = (pageGridColCap() - 1).coerceAtLeast(0)
-        val maxRow = (pageGridRowCap() - 1).coerceAtLeast(0)
+        val maxCol = (finePageGridColCap() - 1).coerceAtLeast(0)
+        val maxRow = (finePageGridRowCap() - 1).coerceAtLeast(0)
         pageCells.forEach { (e, c) ->
             if (e in seen && !c.isDefault) {
                 validPageCells[e] = HudPageCell(c.col.coerceIn(0, maxCol), c.row.coerceIn(0, maxRow))
             }
         }
-        return HudLayoutTable(version, nextZones, validPageCells)
+        val validDockCell = if (dockPageCell.isDefault) {
+            HudPageCell.DEFAULT
+        } else {
+            HudPageCell(dockPageCell.col.coerceIn(0, maxCol), dockPageCell.row.coerceIn(0, maxRow))
+        }
+        val validDockRotation = (((dockRotationDeg % 360) + 360) % 360 + 45) / 90 * 90 % 360
+        val validTopActionCells = LinkedHashMap<HudTopAction, HudPageCell>()
+        topActionCells.forEach { (action, c) ->
+            if (!c.isDefault) {
+                validTopActionCells[action] = HudPageCell(c.col.coerceIn(0, maxCol), c.row.coerceIn(0, maxRow))
+            }
+        }
+        return HudLayoutTable(
+            version = version,
+            zones = nextZones,
+            pageCells = validPageCells,
+            dockPageCell = validDockCell,
+            dockRotationDeg = validDockRotation,
+            topActionCells = validTopActionCells
+        )
     }
 
     /**
@@ -671,6 +760,18 @@ data class HudLayoutTable(
             pageCells.forEach { (e, c) ->
                 if (!c.isDefault) {
                     append(',').append(e.id).append(':').append(c.token)
+                }
+            }
+        }
+        if (!dockPageCell.isDefault || dockRotationDeg != 0) {
+            append(";K,").append(dockPageCell.token).append(',').append(dockRotationDeg)
+        }
+        if (topActionCells.isNotEmpty()) {
+            append(";A")
+            HudTopAction.ALL.forEach { action ->
+                val c = topActionCells[action]
+                if (c != null && !c.isDefault) {
+                    append(',').append(action.key).append(':').append(c.token)
                 }
             }
         }
@@ -758,8 +859,11 @@ data class HudLayoutTable(
             val colScale = if (version <= 2) V2_TO_V3_COL_SCALE else 1
             val zones = LinkedHashMap<HudZone, ZoneState>()
             val decodedPageCells = LinkedHashMap<HudEntry, HudPageCell>()
-            val maxPageCol = (pageGridColCap() - 1).coerceAtLeast(0)
-            val maxPageRow = (pageGridRowCap() - 1).coerceAtLeast(0)
+            var decodedDockCell = HudPageCell.DEFAULT
+            var decodedDockRot = 0
+            val decodedTopActions = LinkedHashMap<HudTopAction, HudPageCell>()
+            val maxPageCol = (finePageGridColCap() - 1).coerceAtLeast(0)
+            val maxPageRow = (finePageGridRowCap() - 1).coerceAtLeast(0)
             for (seg in parts.drop(1)) {
                 val f = seg.split(',')
                 if (f.getOrNull(0) == "G") {
@@ -770,6 +874,34 @@ data class HudLayoutTable(
                         if (suffix.isEmpty() || suffix == "-") continue
                         parseCell(suffix)?.let {
                             decodedPageCells[entry] = HudPageCell(
+                                it.col.coerceIn(0, maxPageCol),
+                                it.row.coerceIn(0, maxPageRow)
+                            )
+                        }
+                    }
+                    continue
+                }
+                if (f.getOrNull(0) == "K") {
+                    val rawTok = f.getOrNull(1).orEmpty()
+                    if (rawTok != "-" && rawTok.isNotEmpty()) {
+                        parseCell(rawTok)?.let {
+                            decodedDockCell = HudPageCell(
+                                it.col.coerceIn(0, maxPageCol),
+                                it.row.coerceIn(0, maxPageRow)
+                            )
+                        }
+                    }
+                    decodedDockRot = f.getOrNull(2)?.toIntOrNull() ?: 0
+                    continue
+                }
+                if (f.getOrNull(0) == "A") {
+                    for (rawToken in f.drop(1)) {
+                        val head = rawToken.substringBefore(':')
+                        val action = HudTopAction.fromKey(head) ?: continue
+                        val suffix = rawToken.substringAfter(':', "")
+                        if (suffix.isEmpty() || suffix == "-") continue
+                        parseCell(suffix)?.let {
+                            decodedTopActions[action] = HudPageCell(
                                 it.col.coerceIn(0, maxPageCol),
                                 it.row.coerceIn(0, maxPageRow)
                             )
@@ -795,7 +927,14 @@ data class HudLayoutTable(
                 }
                 zones[zone] = ZoneState(ZonePlacement(x, y), order, cells)
             }
-            return HudLayoutTable(CURRENT_VERSION, zones, decodedPageCells).normalize()
+            return HudLayoutTable(
+                version = CURRENT_VERSION,
+                zones = zones,
+                pageCells = decodedPageCells,
+                dockPageCell = decodedDockCell,
+                dockRotationDeg = decodedDockRot,
+                topActionCells = decodedTopActions
+            ).normalize()
         }
 
         /** `0.2` → [GridCell]；缺列、非数字、负数一律 null（调用方把那颗按"没摆过"处理） */

@@ -41,6 +41,7 @@ sealed class ClipFilter {
     object All : ClipFilter()
     object Like : ClipFilter()
     object Trash : ClipFilter()
+    object Untagged : ClipFilter()
     data class Tagged(val tag: String) : ClipFilter()
 }
 
@@ -54,7 +55,18 @@ object GalleryTabs {
         ClipFilter.All -> context.getString(R.string.gallery_tab_all)
         ClipFilter.Like -> context.getString(R.string.gallery_tab_like)
         ClipFilter.Trash -> context.getString(R.string.gallery_tab_trash)
+        ClipFilter.Untagged -> context.getString(R.string.gallery_tab_untagged)
         is ClipFilter.Tagged -> filter.tag
+    }
+
+    /** 仅在存在自定义标签时构建标签行条目：`无标签` + 各自定义标签；无自定义标签时返回空表（不占空间）。 */
+    fun buildTagTabs(customTags: List<String>, untaggedLabel: String): List<GalleryTab> {
+        val valid = customTags.filter { TagSpace.isCustom(it) }
+        if (valid.isEmpty()) return emptyList()
+        val out = ArrayList<GalleryTab>(valid.size + 1)
+        out += GalleryTab(ClipFilter.Untagged, untaggedLabel)
+        valid.forEach { tag -> out += GalleryTab(ClipFilter.Tagged(tag), tag) }
+        return out
     }
 
     fun build(context: Context, customTags: List<String>): List<GalleryTab> {
@@ -63,9 +75,7 @@ object GalleryTabs {
             GalleryTab(ClipFilter.Like, labelFor(context, ClipFilter.Like)),
             GalleryTab(ClipFilter.Trash, labelFor(context, ClipFilter.Trash))
         )
-        customTags.filter { TagSpace.isCustom(it) }.forEach {
-            tabs += GalleryTab(ClipFilter.Tagged(it), labelFor(context, ClipFilter.Tagged(it)))
-        }
+        tabs += buildTagTabs(customTags, labelFor(context, ClipFilter.Untagged))
         return tabs
     }
 

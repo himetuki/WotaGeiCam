@@ -2,12 +2,18 @@ package com.wotagei.cam.ui.anim
 
 import android.provider.Settings
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.InfiniteRepeatableSpec
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.platform.LocalContext
@@ -289,6 +295,12 @@ class MotionSpec(val mode: MotionMode, private val timeScale: Float, private val
     val permBreathEnabled: Boolean = mode != MotionMode.PLAIN && !reduced
 
     /**
+     * 滑块燃薪拖动特效总闸：PLAIN（无动画）与系统 reduced 一律关闭，恢复原滑块样式。
+     * 后续接入「性能模式」设置项时只需在此处收口，全站滑块自动统一切回原样式。
+     */
+    val emberSliderEnabled: Boolean = mode != MotionMode.PLAIN && !reduced
+
+    /**
      * Dock 随内容数平滑变化宽高用（10-01 布局批，例外 #2 见类 KDoc）。
      * 各档**统一** INTERACT_MS + S 曲线——用户要的"平滑变化"不按档降级，PLAIN 档也是这段平滑
      * （与 float/offset 的"PLAIN=线性无动画降级"口径刻意不同）；reduced 时 0 时长直达，
@@ -327,6 +339,18 @@ class MotionSpec(val mode: MotionMode, private val timeScale: Float, private val
         MotionMode.PLAIN -> scaled(PLAIN_MS)
         MotionMode.FLUENT -> scaled(COMMIT_MS)
         MotionMode.LIQUID -> scaled(LIQUID_MS)
+    }
+
+    /** 多选管理卡片轻微抖动是否开启：无动画档（PLAIN）与系统减少动效档一律关闭 */
+    val wiggleEnabled: Boolean = mode != MotionMode.PLAIN && !reduced
+
+    /** 多选卡片抖动单程规格：半程时长经 timeScale 与 reduced 缩放（只允许本文件直调 tween） */
+    fun wiggleSpec(): InfiniteRepeatableSpec<Float> {
+        val dur = scaled(120).coerceAtLeast(1)
+        return infiniteRepeatable(
+            animation = tween(dur, easing = fluentEasing),
+            repeatMode = RepeatMode.Reverse
+        )
     }
 
     companion object {
@@ -375,4 +399,21 @@ fun WotaMotionProvider(mode: MotionMode, content: @Composable () -> Unit) {
     val reduced = rememberReducedMotionPreferred()
     val spec = remember(mode, timeScale, reduced) { MotionSpec(mode, timeScale, reduced) }
     CompositionLocalProvider(LocalMotion provides spec, content = content)
+}
+
+/**
+ * 多选管理态卡片轻微抖动角度（度）：仅在 [active] 且当前 [MotionSpec.wiggleEnabled] 时运行无限往返；
+ * PLAIN（无动画）或系统减少动效直接返回 0f，不启动任何动画协程。
+ */
+@Composable
+fun rememberWiggleDegrees(active: Boolean, phaseSeed: Int = 0): Float {
+    val motion = LocalMotion.current
+    if (!active || !motion.wiggleEnabled) return 0f
+    val transition = rememberInfiniteTransition()
+    val degrees by transition.animateFloat(
+        initialValue = -1.6f,
+        targetValue = 1.6f,
+        animationSpec = motion.wiggleSpec()
+    )
+    return if (phaseSeed % 2 == 0) degrees else -degrees
 }

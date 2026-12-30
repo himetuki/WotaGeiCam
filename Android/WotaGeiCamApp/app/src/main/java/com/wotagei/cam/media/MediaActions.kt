@@ -104,6 +104,129 @@ class MediaActions private constructor(
 
     // endregion
 
+    // region 标签管理（排序 / 重命名 / 删除 / 6步可逆撤消重做）
+
+    suspend fun reorderTags(
+        beforeOrder: List<String>,
+        afterOrder: List<String>,
+        history: TagHistoryController
+    ): TagOpResult {
+        val cleanBefore = beforeOrder.filter { TagSpace.isCustom(it) }.distinct()
+        val cleanAfter = afterOrder.filter { TagSpace.isCustom(it) }.distinct()
+        if (cleanAfter == cleanBefore) return TagOpResult.NoChange
+        withContext(Dispatchers.IO) {
+            repo.updateTagOrder(cleanAfter)
+        }
+        history.record(TagHistoryOp.Reorder(beforeOrder = cleanBefore, afterOrder = cleanAfter))
+        repo.invalidate()
+        return TagOpResult.Ok
+    }
+
+    suspend fun renameTag(
+        oldTag: String,
+        rawNewTag: String,
+        currentOrder: List<String>,
+        history: TagHistoryController
+    ): TagOpResult {
+        if (!TagSpace.isCustom(oldTag)) return TagOpResult.Error(R.string.media_tag_invalid)
+        val newTag = TagSpace.normalize(rawNewTag) ?: return TagOpResult.Error(R.string.media_tag_invalid)
+        if (newTag == oldTag) return TagOpResult.NoChange
+        val cleanBefore = currentOrder.filter { TagSpace.isCustom(it) }.distinct()
+        if (newTag in cleanBefore) return TagOpResult.Error(R.string.gallery_tag_exists)
+        val cleanAfter = cleanBefore.map { if (it == oldTag) newTag else it }
+        val updated = withContext(Dispatchers.IO) {
+            val count = repo.db().withTransaction {
+                dao.renameTagEverywhere(oldTag, newTag)
+            }
+            repo.updateTagOrder(cleanAfter)
+            count
+        }
+        if (updated > 0) {
+            history.record(
+                TagHistoryOp.Rename(
+                    oldTag = oldTag,
+                    newTag = newTag,
+                    beforeOrder = cleanBefore,
+                    afterOrder = cleanAfter
+                )
+            )
+        }
+        repo.invalidate()
+        return if (updated > 0) TagOpResult.Ok else TagOpResult.NoChange
+    }
+
+    suspend fun deleteTags(
+        tagsToDelete: List<String>,
+        currentOrder: List<String>,
+        history: TagHistoryController
+    ): TagOpResult {
+        val targets = tagsToDelete.filter { TagSpace.isCustom(it) }.distinct()
+        if (targets.isEmpty()) return TagOpResult.NoChange
+        val cleanBefore = currentOrder.filter { TagSpace.isCustom(it) }.distinct()
+        val targetSet = targets.toSet()
+        val cleanAfter = cleanBefore.filter { it !in targetSet }
+        val savedRows = withContext(Dispatchers.IO) {
+            repo.db().withTransaction {
+                val rows = dao.rowsByTags(targets).map {
+                    TagRowSnapshot(mediaId = it.mediaId, path = it.path, tag = it.tag, createdAt = it.createdAt)
+                }
+                dao.deleteTagsEverywhere(targets)
+                repo.updateTagOrder(cleanAfter)
+                rows
+            }
+        }
+        history.record(
+            TagHistoryOp.Delete(
+                deletedTags = targets,
+                savedRows = savedRows,
+                beforeOrder = cleanBefore,
+                afterOrder = cleanAfter
+            )
+        )
+        repo.invalidate()
+        return TagOpResult.Ok
+    }
+
+    suspend fun undoTagOp(history: TagHistoryController): TagOpResult {
+        val op = history.peekUndo() ?: return TagOpResult.NoChange
+        withContext(Dispatchers.IO) {
+            repo.db().withTransaction {
+                when (op) {
+                    is TagHistoryOp.Reorder -> Unit
+                    is TagHistoryOp.Rename -> dao.renameTagEverywhere(op.newTag, op.oldTag)
+                    is TagHistoryOp.Delete -> dao.insertAllIgnore(
+                        op.savedRows.map {
+                            MediaTag(mediaId = it.mediaId, path = it.path, tag = it.tag, createdAt = it.createdAt)
+                        }
+                    )
+                }
+            }
+            repo.updateTagOrder(op.beforeOrder)
+        }
+        history.commitUndo()
+        repo.invalidate()
+        return TagOpResult.Ok
+    }
+
+    suspend fun redoTagOp(history: TagHistoryController): TagOpResult {
+        val op = history.peekRedo() ?: return TagOpResult.NoChange
+        withContext(Dispatchers.IO) {
+            repo.db().withTransaction {
+                when (op) {
+                    is TagHistoryOp.Reorder -> Unit
+                    is TagHistoryOp.Rename -> dao.renameTagEverywhere(op.oldTag, op.newTag)
+                    is TagHistoryOp.Delete -> dao.deleteTagsEverywhere(op.deletedTags)
+                }
+            }
+            repo.updateTagOrder(op.afterOrder)
+        }
+        history.commitRedo()
+        repo.invalidate()
+        return TagOpResult.Ok
+    }
+
+    // endregion
+
     // region 重命名
 
     suspend fun rename(clip: VideoClip, rawName: String): MediaOp {
@@ -465,6 +588,12 @@ sealed class MediaOp {
     data class Message(val textRes: Int) : MediaOp()
 }
 
+sealed interface TagOpResult {
+    object Ok : TagOpResult
+    object NoChange : TagOpResult
+    data class Error(val messageRes: Int) : TagOpResult
+}
+
 /**
  * UI 门面：非挂起方法，屏内直接调用即可。
  * 由 [rememberMediaOps] 创建。
@@ -481,6 +610,53 @@ class MediaOps internal constructor(
     fun setLike(clip: VideoClip, liked: Boolean) = launchOp { actions.setLike(clip, liked) }
     fun addTag(clip: VideoClip, tag: String) = launchOp { actions.addTag(clip, tag) }
     fun removeTag(clip: VideoClip, tag: String) = launchOp { actions.removeTag(clip, tag) }
+
+    fun reorderTags(
+        beforeOrder: List<String>,
+        afterOrder: List<String>,
+        history: TagHistoryController,
+        onResult: (TagOpResult) -> Unit = {}
+    ) = launchTagOp({ actions.reorderTags(beforeOrder, afterOrder, history) }, onResult)
+
+    fun renameTag(
+        oldTag: String,
+        newTag: String,
+        currentOrder: List<String>,
+        history: TagHistoryController,
+        onResult: (TagOpResult) -> Unit = {}
+    ) = launchTagOp({ actions.renameTag(oldTag, newTag, currentOrder, history) }, onResult)
+
+    fun deleteTags(
+        tags: List<String>,
+        currentOrder: List<String>,
+        history: TagHistoryController,
+        onResult: (TagOpResult) -> Unit = {}
+    ) = launchTagOp({ actions.deleteTags(tags, currentOrder, history) }, onResult)
+
+    fun undoTagOp(
+        history: TagHistoryController,
+        onResult: (TagOpResult) -> Unit = {}
+    ) = launchTagOp({ actions.undoTagOp(history) }, onResult)
+
+    fun redoTagOp(
+        history: TagHistoryController,
+        onResult: (TagOpResult) -> Unit = {}
+    ) = launchTagOp({ actions.redoTagOp(history) }, onResult)
+
+    private fun launchTagOp(block: suspend () -> TagOpResult, onResult: (TagOpResult) -> Unit) {
+        scope.launch {
+            val result = try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "tag op failed: ${e.javaClass.simpleName}", e)
+                TagOpResult.Error(R.string.media_op_failed)
+            }
+            if (result is TagOpResult.Error) onMessage?.invoke(result.messageRes)
+            onResult(result)
+        }
+    }
     fun rename(clip: VideoClip, name: String) = launchOp { actions.rename(clip, name) }
     fun moveToTrash(clips: List<VideoClip>) = launchOp { actions.moveToTrash(clips) }
     fun restoreFromTrash(clips: List<VideoClip>) = launchOp { actions.restoreFromTrash(clips) }

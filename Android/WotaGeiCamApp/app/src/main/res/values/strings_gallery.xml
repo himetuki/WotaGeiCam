@@ -5,6 +5,7 @@
     <string name="gallery_tab_all">全部</string>
     <string name="gallery_tab_like">收藏</string>
     <string name="gallery_tab_trash">回收站</string>
+    <string name="gallery_tab_untagged">无标签</string>
 
     <!-- 数据范围与列表形态 -->
     <string name="gallery_scope_wota">本应用</string>
@@ -102,4 +103,21 @@
     <!-- 画布 01 多选条文字操作：收藏 / 删除（避免复用「收藏 / 取消收藏」长文案） -->
     <string name="gallery_select_like">收藏</string>
     <string name="gallery_select_delete">删除</string>
+
+    <!-- 标签管理 / 标签批量管理（外层6步共享历史栈） -->
+    <string name="gallery_tag_manage">标签管理</string>
+    <string name="gallery_tag_manage_hint">单击改名 · 长按删除 · 拖握把排序</string>
+    <string name="gallery_tag_manage_empty">暂无自定义标签 · 长按「标签管理」退出</string>
+    <string name="gallery_tag_manage_batch_hint">再次点击打开批量管理</string>
+    <string name="gallery_tag_batch_title">标签批量管理</string>
+    <string name="gallery_tag_rename_title">重命名标签</string>
+    <string name="gallery_tag_delete_title">删除标签</string>
+    <string name="gallery_tag_delete_msg_one">确认删除标签「%1$s」？仅移除分类标签，不删除视频文件。</string>
+    <string name="gallery_tag_delete_msg_many">确认删除选中的 %1$d 个标签？仅移除分类标签，不删除视频文件。</string>
+    <string name="gallery_tag_exists">标签名称已存在</string>
+    <string name="gallery_tag_undo">撤消</string>
+    <string name="gallery_tag_redo">重做</string>
+    <string name="gallery_tag_select_all">全选</string>
+    <string name="gallery_tag_unselect_all">取消全选</string>
+    <string name="gallery_tag_move_group_fmt">移动 %1$d 个标签</string>
 </resources>

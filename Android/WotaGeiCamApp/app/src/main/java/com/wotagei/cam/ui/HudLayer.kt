@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.WindowInsets
@@ -61,6 +62,7 @@ import androidx.compose.material.icons.outlined.Deblur
 import androidx.compose.material.icons.outlined.Flare
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.GridOn
+import androidx.compose.material.icons.outlined.Lens
 import androidx.compose.material.icons.outlined.MotionPhotosOn
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Settings
@@ -138,6 +140,7 @@ import com.wotagei.cam.ui.anim.MergeScene
 import com.wotagei.cam.ui.anim.MergeSlot
 import com.wotagei.cam.ui.anim.chipClicksAccepted
 import com.wotagei.cam.ui.anim.chipTravelForScene
+import com.wotagei.cam.ui.anim.chipTravelPxOf
 import com.wotagei.cam.ui.anim.dragOwnedByRecordKey
 import com.wotagei.cam.ui.anim.mergeAnchor
 import com.wotagei.cam.ui.anim.mergePlanFor
@@ -1787,6 +1790,7 @@ fun HudDockZone(
             val useGrid = items.any { !it.cell.isDefault }
             val density = LocalDensity.current
             if (useGrid) {
+                val minRailPitchPx = with(density) { railSpec.pitch.roundToPx() }
                 Box(
                     Modifier
                         .animateContentSize(motion.intSize)
@@ -1797,7 +1801,7 @@ fun HudDockZone(
                     HudEntryGrid(
                         items = items,
                         zone = zone,
-                        rowPitchPx = hudGridRowPitchPx(zone, density),
+                        rowPitchPx = maxOf(hudGridRowPitchPx(zone, density), minRailPitchPx),
                         heights = ctx.entryHeights,
                         defaultCells = defaultCells,
                         modifier = Modifier.then(ctx.gridOf(zone))
@@ -1861,7 +1865,7 @@ fun HudSplitHorizontalRail(
         GlassSurface(
             modifier = modifier,
             tier = WotaGlass.regular,
-            corner = 24.dp,
+            corner = 18.dp,
             tint = Color(0xFF282832),
             alphaOverride = 0.56f,
             borderAlphaOverride = 0.34f
@@ -1869,9 +1873,9 @@ fun HudSplitHorizontalRail(
             Row(
                 modifier = Modifier
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 10.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items.forEach { item ->
                     HudEntryItem(
@@ -1941,8 +1945,7 @@ fun HudReadoutZone(
     // 输入顺序由调用方给（默认 profile 的 6 项固定序，或用户自定义布局的可见序）。
     // 短屏（手机横屏 360dp 高）自动缩成 48dp 列宽 + 6dp 列距，避免压住底栏 Dock。
     val gridItems = items
-    if (gridItems.isEmpty() && !ctx.aeLocked) return
-    val motion = LocalMotion.current
+    if (gridItems.isEmpty()) return
     // 画布 05 §1.4 精确列位：列左缘 x=1212/1351/1490（1600 宽基准）→ 列距 139、内容格宽 53；
     // 右缘容器 8dp + 块内边距 6dp 后 53×3 + 86×2 = 331dp，起点恰落 1212dp。
     val wide = LocalConfiguration.current.screenHeightDp >= 800
@@ -2014,21 +2017,6 @@ fun HudReadoutZone(
                     }
                 }
             }
-        }
-        // 长按对焦锁 AE 时这颗提示凭空出现，是最容易被当成「画面闪了一下」的硬切
-        AnimatedVisibility(
-            visible = ctx.aeLocked,
-            enter = fadeIn(motion.float) + slideInVertically(motion.offset) { it },
-            exit = fadeOut(motion.float) + slideOutVertically(motion.offset) { it }
-        ) {
-            Text(
-                text = stringResource(R.string.cam_ae_lock),
-                style = MaterialTheme.typography.labelSmall,
-                color = WotaColor.warn,
-                modifier = Modifier
-                    .wotaCard(WotaShape.pill)
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
-            )
         }
     }
     }
@@ -2341,30 +2329,95 @@ data class HudDockDrag(
  * 不是第二套实现）→ 上下拖（[graphicsLayer] 跟手）→ 松手按 [dockSnapY] 落到上栏或下栏、
  * 写进 `hud_layout` 的底栏容器 y → 播分裂回原位（进度反向，中间态从当前值续）。
  */
+private enum class DockRotSlot { LENS, RECORD, THUMB }
+
+private fun dockSlotAlignment(slot: DockRotSlot, normRot: Int): Alignment = when (normRot) {
+    90 -> when (slot) {
+        DockRotSlot.THUMB -> Alignment.TopCenter
+        DockRotSlot.RECORD -> Alignment.Center
+        DockRotSlot.LENS -> Alignment.BottomCenter
+    }
+    180 -> when (slot) {
+        DockRotSlot.LENS -> Alignment.CenterEnd
+        DockRotSlot.RECORD -> Alignment.Center
+        DockRotSlot.THUMB -> Alignment.CenterStart
+    }
+    270 -> when (slot) {
+        DockRotSlot.LENS -> Alignment.TopCenter
+        DockRotSlot.RECORD -> Alignment.Center
+        DockRotSlot.THUMB -> Alignment.BottomCenter
+    }
+    else -> when (slot) {
+        DockRotSlot.LENS -> Alignment.CenterStart
+        DockRotSlot.RECORD -> Alignment.Center
+        DockRotSlot.THUMB -> Alignment.CenterEnd
+    }
+}
+
+private fun dockSlotPadding(slot: DockRotSlot, normRot: Int, pad: Dp): PaddingValues = when (normRot) {
+    90 -> when (slot) {
+        DockRotSlot.THUMB -> PaddingValues(top = pad)
+        DockRotSlot.LENS -> PaddingValues(bottom = pad)
+        else -> PaddingValues(0.dp)
+    }
+    180 -> when (slot) {
+        DockRotSlot.THUMB -> PaddingValues(start = pad)
+        DockRotSlot.LENS -> PaddingValues(end = pad)
+        else -> PaddingValues(0.dp)
+    }
+    270 -> when (slot) {
+        DockRotSlot.LENS -> PaddingValues(top = pad)
+        DockRotSlot.THUMB -> PaddingValues(bottom = pad)
+        else -> PaddingValues(0.dp)
+    }
+    else -> when (slot) {
+        DockRotSlot.LENS -> PaddingValues(start = pad)
+        DockRotSlot.THUMB -> PaddingValues(end = pad)
+        else -> PaddingValues(0.dp)
+    }
+}
+
 @Composable
 fun HudBottomZone(
     showLens: Boolean,
     ctx: HudCtx,
     drag: HudDockDrag?,
     modifier: Modifier = Modifier,
-    frostVisible: Boolean = true
+    frostVisible: Boolean = true,
+    rotationDeg: Int = 0,
+    lensMagnetHighlight: Float = 0f,
+    lensDetaching: Boolean = false,
+    lensSlotAlpha: Float = 1f,
+    onDockBounds: ((Rect) -> Unit)? = null
 ) {
     val baseDensity = LocalDensity.current
     val cfg = LocalConfiguration.current
-    // 紧致精密电影机底 Dock：手机横屏缩放 0.62×，搭配收窄外宽 282×84dp → 实显约 175×52dp，
-    // 侧槽拉高为 68×60dp（实显 42×37dp），饱满挺拔不显宽扁。
-    val dockScale = maxOf(dockScaleFor(cfg.screenWidthDp.toFloat(), cfg.screenHeightDp.toFloat()), 0.62f)
+    val normRot = (((rotationDeg % 360) + 360) % 360 + 45) / 90 * 90 % 360
+    val vertical = normRot == 90 || normRot == 270
+    // 紧致精密电影机底 Dock：3 槽 282×84dp / 2 槽 204×84dp，竖向旋转时宽高互换；
+    // 动态收缩确保竖排长轴不超出可用屏高 85%。
+    val logicalLongDp = if (showLens) 282f else 204f
+    val logicalShortDp = 84f
+    val logicalHeightDp = if (vertical) logicalLongDp else logicalShortDp
+    val logicalWidthDp = if (vertical) logicalShortDp else logicalLongDp
+    val baseDockScale = maxOf(dockScaleFor(cfg.screenWidthDp.toFloat(), cfg.screenHeightDp.toFloat()), 0.62f)
+    val dockScale = minOf(
+        baseDockScale,
+        (cfg.screenHeightDp * 0.85f / logicalHeightDp.coerceAtLeast(1f)).coerceAtLeast(0.45f),
+        (cfg.screenWidthDp * 0.85f / logicalWidthDp.coerceAtLeast(1f)).coerceAtLeast(0.45f)
+    )
     val density = if (dockScale >= 0.999f) baseDensity else androidx.compose.ui.unit.Density(
         baseDensity.density * dockScale,
         baseDensity.fontScale.coerceAtMost(1.04f)
     )
-    val dockWidth = 282.dp
-    val dockHeight = 84.dp
+    val dockWidth = logicalWidthDp.dp
+    val dockHeight = logicalHeightDp.dp
     val dockPad = 14.dp
     val sideSlotW = 68.dp
     val sideSlotH = 60.dp
     val slotShape = RoundedCornerShape(24.dp)
     val collapsedShellDp = 70.dp
+    val magnet = lensMagnetHighlight.coerceIn(0f, 1f)
     // 底 Dock 底壳、左镜头槽、录制键、右相册槽各自按自身真实窗口矩形独立采样背景亮度
     var shellBounds by remember { mutableStateOf<Rect?>(null) }
     var lensBounds by remember { mutableStateOf<Rect?>(null) }
@@ -2408,6 +2461,7 @@ fun HudBottomZone(
     Box(
         modifier
             .size(dockWidth, dockHeight)
+            .onGloballyPositioned { coords -> onDockBounds?.invoke(coords.boundsInWindow()) }
             .trackHudBounds({ shellBounds }) { shellBounds = it }
             // #73 拖拽排除录制键：scene 记下端点和录制键实测矩形（dragOwnedByRecordKey 的唯一输入）
             .mergeAnchor(scene, MergeScene.CANVAS)
@@ -2454,10 +2508,26 @@ fun HudBottomZone(
                         cornerRadius = CornerRadius(sr, sr),
                         style = shellStroke
                     )
+                    if (magnet > 0.01f) {
+                        val glowW = shellStrokePx * (1.5f + 0.9f * magnet)
+                        drawRoundRect(
+                            color = Color(0xFF3B82F6).copy(alpha = 0.16f * magnet),
+                            topLeft = tl,
+                            size = Size(w, h),
+                            cornerRadius = CornerRadius(r, r)
+                        )
+                        drawRoundRect(
+                            color = Color(0xFF60A5FA).copy(alpha = 0.62f * magnet),
+                            topLeft = Offset(left + glowW * 0.5f, top + glowW * 0.5f),
+                            size = Size((w - glowW).coerceAtLeast(0f), (h - glowW).coerceAtLeast(0f)),
+                            cornerRadius = CornerRadius((r - glowW * 0.5f).coerceAtLeast(0f), (r - glowW * 0.5f).coerceAtLeast(0f)),
+                            style = Stroke(width = glowW)
+                        )
+                    }
                 }
             }
             // 连通颈绘制层：在底板轮廓之上、两颗侧槽之下（读取 scene + progress 的同一帧值）
-            .wotaPillHost(scene, plan, progress)
+            .wotaPillHost(scene, plan, progress, vertical = vertical)
             .then(
                 // 键取 Unit：这条分支只在 drag 非空时组合；回调全走 rememberUpdatedState
                 if (drag == null) Modifier else Modifier.pointerInput(Unit) {
@@ -2491,29 +2561,35 @@ fun HudBottomZone(
             ),
         contentAlignment = Alignment.Center
     ) {
-        // 左槽：镜头（拉高至 68×60dp r24），点按/长按开 LENS 面板
+        // 左槽：镜头（随旋转定位到 左/下/右/上，图标文字始终保持正向可读；镜头脱离后整槽隐藏，底栏收为 2 槽）
+        if (showLens) {
         Box(
             Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = dockPad)
+                .align(dockSlotAlignment(DockRotSlot.LENS, normRot))
+                .padding(dockSlotPadding(DockRotSlot.LENS, normRot, dockPad))
         ) {
             Box(
                 Modifier
                     .size(sideSlotW, sideSlotH)
                     .trackHudBounds({ lensBounds }) { lensBounds = it }
                     .then(if (showLens) ctx.anchorOf(lensEntry) else Modifier)
-                    // LiquidMerge：吸收期随进度平移（外层只管位移），内层管 alpha/缩放与命中
+                    // LiquidMerge：吸收期随进度平移（横向走 X、竖向走 Y），内层管 alpha/缩放与命中
                     .then(if (showLens) Modifier.mergeAnchor(scene, MergeScene.LENS) else Modifier)
                     .graphicsLayer {
                         if (showLens) {
-                            translationX = chipTravelForScene(scene, MergeScene.LENS, plan, progress())
+                            if (vertical) {
+                                translationY = chipTravelPxOf(plan, progress(), scene.cy(MergeScene.RECORD) - scene.cy(MergeScene.LENS))
+                            } else {
+                                translationX = chipTravelForScene(scene, MergeScene.LENS, plan, progress())
+                            }
                         }
                     }
                     .graphicsLayer {
                         if (showLens) {
                             val p = progress()
-                            alpha = LiquidMerge.chipAlpha(p)
-                            val s = LiquidMerge.chipScale(p)
+                            alpha = LiquidMerge.chipAlpha(p) * lensSlotAlpha.coerceIn(0f, 1f)
+                            val detachShrink = if (lensDetaching && magnet > 0.01f) 1f - 0.05f * magnet else 1f
+                            val s = LiquidMerge.chipScale(p) * detachShrink
                             scaleX = s
                             scaleY = s
                         }
@@ -2523,8 +2599,8 @@ fun HudBottomZone(
                         shape = slotShape,
                         tint = if (lensBright) Color(0xFF0A0A0E) else Color.White,
                         tintAlpha = if (lensBright) 0.32f else HudDockSlotSpec.FILL_ALPHA,
-                        borderColor = HudAdaptive.borderColor(lensBright),
-                        borderAlpha = HudAdaptive.borderAlpha(lensBright, HudDockSlotSpec.BORDER_ALPHA)
+                        borderColor = if (lensDetaching && magnet > 0.01f) Color(0xFF60A5FA) else HudAdaptive.borderColor(lensBright),
+                        borderAlpha = if (lensDetaching && magnet > 0.01f) (0.55f + 0.35f * magnet).coerceAtMost(1f) else HudAdaptive.borderAlpha(lensBright, HudDockSlotSpec.BORDER_ALPHA)
                     )
                     .then(
                         if (showLens && clicksAccepted) {
@@ -2561,13 +2637,18 @@ fun HudBottomZone(
                 }
             }
         }
+        }
         // 中：完全体液态玻璃主角录制键（独立采样局部背景亮度，浅色背景深色模式也保持晶莹半透明）
+        // 2 槽模式（镜头已拖出底栏）下录制键落到左镜头槽位，与相册槽左右对称、互不重叠
+        val recordAlign = if (showLens) Alignment.Center else dockSlotAlignment(DockRotSlot.LENS, normRot)
+        val recordPadExtra = if (showLens) PaddingValues(0.dp) else dockSlotPadding(DockRotSlot.LENS, normRot, dockPad)
         WotaRecordIconButton(
             recording = ctx.recording,
             busy = ctx.busy,
             onClick = ctx.onRecordClick,
             modifier = Modifier
-                .align(Alignment.Center)
+                .align(recordAlign)
+                .padding(recordPadExtra)
                 .zIndex(RecordZIndex)
                 .trackHudBounds({ recordBounds }) { recordBounds = it }
                 .mergeAnchor(scene, MergeScene.RECORD),
@@ -2578,20 +2659,26 @@ fun HudBottomZone(
         )
         if (ctx.busy) {
             // 忙态（PREPARE/STOPPING/startQueued）沿用旧录制键的转圈提示；不拦截点击
-            CircularProgressIndicator(
-                color = WotaColor.rec,
-                strokeWidth = 2.dp,
+            Box(
                 modifier = Modifier
-                    .align(Alignment.Center)
+                    .align(recordAlign)
+                    .padding(recordPadExtra)
                     .zIndex(RecordZIndex)
-                    .size(24.dp)
-            )
+                    .then(if (showLens) Modifier.size(24.dp) else Modifier.size(66.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(
+                    color = WotaColor.rec,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
         }
-        // 右槽：相册（拉高至 68×60dp r24；有素材显示缩略图，无素材用单色媒体库图标）
+        // 右槽：相册（随旋转定位到 右/上/左/下；有素材显示缩略图，无素材用单色媒体库图标）
         Box(
             Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = dockPad)
+                .align(dockSlotAlignment(DockRotSlot.THUMB, normRot))
+                .padding(dockSlotPadding(DockRotSlot.THUMB, normRot, dockPad))
         ) {
             Box(
                 Modifier
@@ -2600,7 +2687,11 @@ fun HudBottomZone(
                     // LiquidMerge：与左槽对称，外层位移、内层 alpha/缩放
                     .mergeAnchor(scene, MergeScene.THUMB)
                     .graphicsLayer {
-                        translationX = chipTravelForScene(scene, MergeScene.THUMB, plan, progress())
+                        if (vertical) {
+                            translationY = chipTravelPxOf(plan, progress(), scene.cy(MergeScene.RECORD) - scene.cy(MergeScene.THUMB))
+                        } else {
+                            translationX = chipTravelForScene(scene, MergeScene.THUMB, plan, progress())
+                        }
                     }
                     .graphicsLayer {
                         val p = progress()

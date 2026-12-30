@@ -1,13 +1,23 @@
 package com.wotagei.cam.ui.design
 
 import com.wotagei.cam.diag.Diag as Log
+import android.os.Build
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import kotlinx.coroutines.delay
@@ -20,8 +30,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,6 +67,8 @@ import com.wotagei.cam.camera.FrostCardTable
 import com.wotagei.cam.ui.HudFrost
 import com.wotagei.cam.ui.LocalPreviewCoords
 import com.wotagei.cam.ui.anim.LocalMotion
+import com.wotagei.cam.ui.anim.MotionMode
+import com.wotagei.cam.ui.anim.MotionSpec
 import com.wotagei.cam.ui.viewLocalRectInto
 import com.wotagei.cam.ui.windowRectInto
 
@@ -649,13 +663,63 @@ fun WotaDurationBadge(text: String, modifier: Modifier = Modifier) {
 }
 
 /** 紧凑菜单的一行 */
-data class WotaMenuEntry(val label: String, val danger: Boolean = false, val onClick: () -> Unit)
+data class WotaMenuEntry(
+    val label: String,
+    val danger: Boolean = false,
+    val icon: ImageVector? = null,
+    val accent: Boolean = false,
+    val onClick: () -> Unit
+)
+
+/** 菜单弹窗按设置页「动画风格」三档解析出的入场与按压动效参数（纯数据，便于 JVM 单测锁定联动）。 */
+internal data class WotaMenuMotionParams(
+    val animateEntrance: Boolean,
+    val initialScale: Float,
+    val riseDp: Float,
+    val staggerRows: Boolean,
+    val rowPressScale: Float
+)
+
+internal fun menuMotionParamsFor(motion: MotionSpec): WotaMenuMotionParams {
+    if (!motion.magneticEnabled || motion.mode == MotionMode.PLAIN) {
+        return WotaMenuMotionParams(
+            animateEntrance = false,
+            initialScale = 1f,
+            riseDp = 0f,
+            staggerRows = false,
+            rowPressScale = motion.pressScale
+        )
+    }
+    return when (motion.mode) {
+        MotionMode.FLUENT -> WotaMenuMotionParams(
+            animateEntrance = true,
+            initialScale = 0.95f,
+            riseDp = motion.toastRiseDp,
+            staggerRows = false,
+            rowPressScale = motion.pressScale
+        )
+        MotionMode.LIQUID -> WotaMenuMotionParams(
+            animateEntrance = true,
+            initialScale = 0.88f,
+            riseDp = motion.toastRiseDp,
+            staggerRows = true,
+            rowPressScale = motion.pressScale
+        )
+        MotionMode.PLAIN -> WotaMenuMotionParams(
+            animateEntrance = false,
+            initialScale = 1f,
+            riseDp = 0f,
+            staggerRows = false,
+            rowPressScale = motion.pressScale
+        )
+    }
+}
 
 /**
- * 紧凑菜单弹层。不用 Material3 `AlertDialog`：它的 24dp 内边距 + 固定行距会把 7 项撑到超出屏幕，
- * 真机上「分类标签/重命名/彻底删除」三项直接被裁掉看不见。
- * 这里行高固定 34dp、超高滚动、点外关闭，弹层本身用近实底保证压在画面上可读。
- * 圆角走 HDS 菜单件位 20dp（`WotaShape.menu`，design-spec §4.2 `ohos_id_corner_radius_menu`；原 18dp）。
+ * 紧凑液态玻璃菜单小弹窗。
+ * - 使用 [IntrinsicSize.Max] + 紧凑内距，宽度严格自适应最长操作项，避免占满屏幕；
+ * - 外层配轻柔景深暗化遮罩（点空白关闭），内壳走 `GlassSurface` + `WotaGlass.regular` + 镜面弧光层；
+ * - 入场缩放/位移、液态错峰行动画与按压微缩全部随设置页「动画风格」（`LocalMotion`）联动。
  */
 @Composable
 fun WotaMenuPopup(
@@ -665,6 +729,8 @@ fun WotaMenuPopup(
     title: String? = null
 ) {
     val rawDensity = LocalDensity.current
+    val motion = LocalMotion.current
+    val motionParams = remember(motion) { menuMotionParamsFor(motion) }
     val menuDensity = remember(rawDensity) {
         androidx.compose.ui.unit.Density(
             rawDensity.density,
@@ -672,87 +738,307 @@ fun WotaMenuPopup(
         )
     }
     Popup(
-        alignment = Alignment.BottomCenter,
+        alignment = Alignment.Center,
         properties = PopupProperties(focusable = true, dismissOnClickOutside = true, dismissOnBackPress = true),
         onDismissRequest = onDismiss
     ) {
-        androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides menuDensity) {
-            val motion = LocalMotion.current
-            val appear = remember { androidx.compose.animation.core.Animatable(0f) }
-            val slidePx = with(LocalDensity.current) { 14.dp.toPx() }
-            androidx.compose.runtime.LaunchedEffect(Unit) { appear.animateTo(1f, motion.float) }
+        CompositionLocalProvider(
+            LocalDensity provides menuDensity,
+            LocalMotion provides motion
+        ) {
+            val appear = remember(motion.mode, motionParams.animateEntrance) {
+                Animatable(if (motionParams.animateEntrance) 0f else 1f)
+            }
+            val slidePx = with(LocalDensity.current) { motionParams.riseDp.dp.toPx() }
+            LaunchedEffect(motion.mode, motionParams.animateEntrance) {
+                if (motionParams.animateEntrance) {
+                    appear.animateTo(1f, motion.float)
+                } else {
+                    appear.snapTo(1f)
+                }
+            }
+            val menuShape = RoundedCornerShape(WotaShape.menu)
             GlassSurface(
                 modifier = modifier
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
                     .graphicsLayer {
-                        alpha = appear.value
-                        translationY = (1f - appear.value) * slidePx
-                        scaleX = 0.97f + 0.03f * appear.value
-                        scaleY = 0.97f + 0.03f * appear.value
+                        val p = appear.value
+                        alpha = p.coerceIn(0f, 1f)
+                        translationY = (1f - p) * slidePx
+                        val s = motionParams.initialScale + (1f - motionParams.initialScale) * p
+                        scaleX = s
+                        scaleY = s
                     }
-                    .padding(horizontal = 12.dp, vertical = 12.dp)
-                    .widthIn(min = 216.dp, max = Popups.compact.width),
+                    .shadow(
+                        elevation = 16.dp,
+                        shape = menuShape,
+                        ambientColor = Color.Black.copy(alpha = 0.55f),
+                        spotColor = Color.Black.copy(alpha = 0.65f)
+                    )
+                    .widthIn(min = 156.dp, max = 232.dp),
                 tier = WotaGlass.regular,
                 corner = WotaShape.menu,
-                tint = Color(0xFF131720),
+                tint = Color(0xFF10151F),
+                alphaOverride = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.56f else 0.95f,
+                borderAlphaOverride = 0.38f,
             ) {
+                // 液态玻璃顶部镜面弧光与底缘回光层
                 Box(
                     Modifier
                         .matchParentSize()
-                        .background(Color(0xFF0E1118).copy(alpha = 0.80f))
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color.White.copy(alpha = 0.16f),
+                                0.22f to Color.White.copy(alpha = 0.04f),
+                                0.62f to Color.Transparent,
+                                1.0f to Color.White.copy(alpha = 0.05f)
+                            )
+                        )
                 )
-                Column(Modifier.padding(vertical = 6.dp)) {
+                Column(
+                    Modifier
+                        .width(IntrinsicSize.Max)
+                        .padding(horizontal = 5.dp, vertical = 5.dp)
+                ) {
                     if (title != null) {
                         Text(
                             text = title,
                             style = WotaType.label.copy(
-                                fontSize = 10.5.sp,
-                                lineHeight = 14.sp
+                                fontSize = 10.sp,
+                                lineHeight = 13.sp
                             ),
-                            color = Color(0xFF8B95A5),
+                            color = Color.White.copy(alpha = 0.52f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
+                            modifier = Modifier
+                                .widthIn(max = 180.dp)
+                                .padding(horizontal = 10.dp, vertical = 3.dp)
                         )
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp)
-                                .height(0.5.dp)
-                                .background(Color.White.copy(alpha = 0.10f))
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                .height(0.75.dp)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        0.0f to Color.Transparent,
+                                        0.12f to Color.White.copy(alpha = 0.28f),
+                                        0.88f to Color.White.copy(alpha = 0.28f),
+                                        1.0f to Color.Transparent
+                                    )
+                                )
                         )
                     }
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Column(
+                        Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                    ) {
                         entries.forEachIndexed { idx, entry ->
                             if (entry.danger && idx > 0) {
                                 Box(
                                     Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 2.dp)
-                                        .height(0.5.dp)
-                                        .background(Color.White.copy(alpha = 0.08f))
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                        .height(0.75.dp)
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                0.0f to Color.Transparent,
+                                                0.12f to Color.White.copy(alpha = 0.24f),
+                                                0.88f to Color.White.copy(alpha = 0.24f),
+                                                1.0f to Color.Transparent
+                                            )
+                                        )
                                 )
                             }
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(40.dp)
-                                    .clickable(onClick = entry.onClick)
-                                    .padding(horizontal = 16.dp),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                Text(
-                                    text = entry.label,
-                                    style = WotaType.chip.copy(
-                                        fontSize = 12.5.sp,
-                                        lineHeight = 16.sp
-                                    ),
-                                    color = if (entry.danger) Color(0xFFF87171) else Color(0xFFF1F5F9),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            WotaMenuRow(
+                                entry = entry,
+                                index = idx,
+                                motion = motion,
+                                params = motionParams
+                            )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WotaMenuRow(
+    entry: WotaMenuEntry,
+    index: Int,
+    motion: MotionSpec,
+    params: WotaMenuMotionParams
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        if (pressed) params.rowPressScale else 1f,
+        motion.press,
+        label = "menuRowPress"
+    )
+    val rowAppear = remember(params.staggerRows) {
+        Animatable(if (params.staggerRows) 0f else 1f)
+    }
+    LaunchedEffect(params.staggerRows) {
+        if (params.staggerRows) {
+            val d = motion.staggerDelayMs(index)
+            if (d > 0) delay(d.toLong())
+            rowAppear.animateTo(1f, motion.staggerIn)
+        } else {
+            rowAppear.snapTo(1f)
+        }
+    }
+    val rowRisePx = with(LocalDensity.current) { 4.dp.toPx() }
+    val rowShape = RoundedCornerShape(9.dp)
+    val textColor = if (entry.danger) Color(0xFFFF6B6B) else Color(0xFFF8FAFC)
+    val iconColor = when {
+        entry.danger -> Color(0xFFFF6B6B)
+        entry.accent -> Color(0xFFFF6B8A)
+        else -> Color(0xFFE2E8F0)
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(30.dp)
+            .graphicsLayer {
+                val rp = rowAppear.value
+                alpha = rp.coerceIn(0f, 1f)
+                translationY = (1f - rp) * rowRisePx
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clip(rowShape)
+            .background(
+                if (pressed) Color.White.copy(alpha = if (entry.danger) 0.14f else 0.10f)
+                else Color.Transparent
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = entry.onClick
+            )
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        entry.icon?.let {
+            Icon(
+                imageVector = it,
+                contentDescription = null,
+                tint = iconColor,
+                modifier = Modifier.size(15.dp)
+            )
+        }
+        Text(
+            text = entry.label,
+            style = WotaType.chip.copy(
+                fontSize = 12.5.sp,
+                lineHeight = 15.sp,
+                fontWeight = FontWeight.Medium
+            ),
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * 全应用统一的液态玻璃二级小弹窗壳：
+ * - 材质与 [WotaMenuPopup] 同源：GlassSurface(regular, menu 圆角) + 顶弧镜面光 + 45° 双向渐变折射描边 + 柔和投影；
+ * - 尺寸：受 [minWidth]..[maxWidth] 紧凑约束，按屏幕自适应收缩，不再撑满 360~380dp 宽框；
+ * - 动画：显式捕获并透传 `LocalMotion`，通过 [menuMotionParamsFor] 严格同步设置页三档动画风格与减少动效。
+ */
+@Composable
+fun WotaGlassDialog(
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    minWidth: Dp = 240.dp,
+    maxWidth: Dp = 304.dp,
+    dismissOnClickOutside: Boolean = true,
+    dismissOnBackPress: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val rawDensity = LocalDensity.current
+    val motion = LocalMotion.current
+    val motionParams = remember(motion) { menuMotionParamsFor(motion) }
+    val dialogDensity = remember(rawDensity) {
+        androidx.compose.ui.unit.Density(
+            rawDensity.density,
+            rawDensity.fontScale.coerceAtMost(1.05f)
+        )
+    }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnClickOutside = dismissOnClickOutside,
+            dismissOnBackPress = dismissOnBackPress
+        )
+    ) {
+        CompositionLocalProvider(
+            LocalDensity provides dialogDensity,
+            LocalMotion provides motion
+        ) {
+            val appear = remember(motion.mode, motionParams.animateEntrance) {
+                Animatable(if (motionParams.animateEntrance) 0f else 1f)
+            }
+            val slidePx = with(LocalDensity.current) { motionParams.riseDp.dp.toPx() }
+            LaunchedEffect(motion.mode, motionParams.animateEntrance) {
+                if (motionParams.animateEntrance) {
+                    appear.animateTo(1f, motion.float)
+                } else {
+                    appear.snapTo(1f)
+                }
+            }
+            val dialogShape = RoundedCornerShape(WotaShape.menu)
+            Box(
+                Modifier
+                    .imePadding()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                GlassSurface(
+                    modifier = modifier
+                        .graphicsLayer {
+                            val p = appear.value
+                            alpha = p.coerceIn(0f, 1f)
+                            translationY = (1f - p) * slidePx
+                            val s = motionParams.initialScale + (1f - motionParams.initialScale) * p
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .shadow(
+                            elevation = 16.dp,
+                            shape = dialogShape,
+                            ambientColor = Color.Black.copy(alpha = 0.55f),
+                            spotColor = Color.Black.copy(alpha = 0.65f)
+                        )
+                        .widthIn(min = minWidth, max = maxWidth),
+                    tier = WotaGlass.regular,
+                    corner = WotaShape.menu,
+                    tint = Color(0xFF10151F),
+                    alphaOverride = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.56f else 0.95f,
+                    borderAlphaOverride = 0.38f,
+                ) {
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0.0f to Color.White.copy(alpha = 0.16f),
+                                    0.22f to Color.White.copy(alpha = 0.04f),
+                                    0.62f to Color.Transparent,
+                                    1.0f to Color.White.copy(alpha = 0.05f)
+                                )
+                            )
+                    )
+                    Column(
+                        Modifier.widthIn(min = minWidth, max = maxWidth),
+                        content = content
+                    )
                 }
             }
         }

@@ -31,7 +31,7 @@ private const val SCHEME_CONTENT = "content"
  * - 分段续写：本类给每一段取新 pending uri，引擎负责封段与重启；
  * - 空间门槛：`StatFs` **实际写入卷**可用 < [WotaTiers.MIN_FREE_MB] 直接拒绝启动并给出原因码。
  */
-class VideoStore(private val ctx: Context) {
+class VideoStore(private val ctx: Context, private val sessionNamePrefix: String = "") {
 
     companion object {
         /** 成片目录（相对公共外部存储） */
@@ -79,10 +79,10 @@ class VideoStore(private val ctx: Context) {
     private val resolver get() = ctx.contentResolver
 
     /** 成片文件名；每段用各自创建时刻，同秒碰撞由**进程内单调**的 3 位序号吸收
-     *  [namePrefix] 非空时置于时间戳前（如 "30fto24f_"：抽帧/编辑处理过的成片名上可辨，用户 2026-10-04 定版） */
+     *  [sessionNamePrefix] 会话级技名前缀（如 "雷蛇→天照_"）与 [namePrefix] 处理前缀都置于时间戳前 */
     fun displayName(createdAtMs: Long = System.currentTimeMillis(), namePrefix: String = ""): String {
         val stamp = SimpleDateFormat(NAME_STAMP, Locale.US).format(Date(createdAtMs))
-        return fileName(namePrefix, stamp, nameSeq.getAndIncrement())
+        return fileName(sessionNamePrefix + namePrefix, stamp, nameSeq.getAndIncrement())
     }
 
     /**

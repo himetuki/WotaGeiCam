@@ -2,8 +2,11 @@ package com.wotagei.cam.ui
 
 import android.content.SharedPreferences
 import android.content.res.Configuration
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +25,16 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.outlined.Accessibility
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.RotateLeft
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Splitscreen
+import androidx.compose.material.icons.outlined.ViewWeek
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -43,6 +56,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
@@ -54,6 +69,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -77,13 +93,16 @@ import com.wotagei.cam.core.capacityNetRoomDp
 import com.wotagei.cam.core.capacityTierText
 import com.wotagei.cam.record.BitratePolicy
 import com.wotagei.cam.record.VideoStore
+import com.wotagei.cam.ui.anim.LocalMotion
 import com.wotagei.cam.ui.anim.appendLiquidLink
 import com.wotagei.cam.ui.design.WotaChip
+import com.wotagei.cam.ui.design.WotaHit
 import com.wotagei.cam.ui.design.WotaColor
 import com.wotagei.cam.ui.design.WotaGlass
 import com.wotagei.cam.ui.design.WotaShape
 import com.wotagei.cam.ui.design.WotaSpace
 import com.wotagei.cam.ui.design.WotaStroke
+import com.wotagei.cam.ui.design.WotaTopIconButton
 import com.wotagei.cam.ui.design.WotaType
 import com.wotagei.cam.ui.design.pillAnchor
 import com.wotagei.cam.ui.design.wotaCard
@@ -93,7 +112,7 @@ import com.wotagei.cam.ui.dialog.sizeText
 import com.wotagei.cam.ui.dialog.wbLabelRes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlin.math.abs
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /**
@@ -228,7 +247,9 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val hudMask = WotaSettings.hudItems(prefs)
     val levelEnabled = WotaSettings.levelEnabled(prefs)
     val advancedOn = WotaSettings.advanced(prefs)
-    val isDefaultLayout = draft == HudLayoutTable.default()
+    val experimentalOn = WotaSettings.experimental(prefs)
+    val editorTopButtonCount = if (experimentalOn) 5 else 4
+    val isDefaultLayout = isP1DefaultRailsAndReadout(draft)
     val visibleEntries: Set<HudEntry> = remember(pillMask, hudMask, levelEnabled, advancedOn, isDefaultLayout) {
         hudVisibleEntriesFor(
             pillMask = pillMask,
@@ -240,6 +261,7 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     }
     // 兼容既有水印资源守卫：未勾选控件已不再出现在编辑页中，此处为空集
     val editorOnlyEntries: Set<HudEntry> = emptySet()
+    val lensEntry = HudEntry.of(CamPill.LENS)
 
     // ---- 实测：安全盒尺寸与窗口原点、五枚卡片本体、每颗条目本体
     val zoneRects = remember(configuration.orientation) { mutableStateMapOf<HudZone, IntRect>() }
@@ -252,24 +274,12 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     var safeWPx by remember(configuration.orientation) { mutableIntStateOf(0) }
     var safeHPx by remember(configuration.orientation) { mutableIntStateOf(0) }
     val p1TallScreen = safeH >= 800
-    // 与录制页完全一致的左右轨规格（手机横屏 34dp 圆钮 / 实测精确 50dp 步距；平板 Standard 40dp / 63dp）
-    val editorRailSpec = if (p1TallScreen) {
-        com.wotagei.cam.ui.design.HudRailSpec.Standard
-    } else {
-        com.wotagei.cam.ui.design.HudRailSpec(
-            button = 34.dp,
-            icon = 16.dp,
-            label = 8.5.sp,
-            dotGap = 3.dp,
-            itemGap = 6.dp,
-            edgeInset = 14.dp,
-            pitch = 50.dp,
-            labelLineHeight = 11.sp,
-        )
-    }
-    // 网格大小严格以默认状态下左右轨实测步距为标准（手机横屏 50×50dp / 平板 63×63dp），与录制页 100% 同源
-    val cellPx = railGridCellPx(editorRailSpec.pitch.value, density.density)
-    val cellDp = pxToDp(cellPx.toFloat(), density.density)
+    // 与录制页完全一致的左右轨与读数规格（手机横屏 29dp 圆钮 / 42dp 步距 = 3×14dp；平板 40dp / 63dp = 3×21dp）
+    val editorRailSpec = com.wotagei.cam.ui.design.HudRailSpec.unifiedFor(p1TallScreen)
+    val editorReadoutSpec = com.wotagei.cam.ui.design.HudReadoutSpec.unifiedFor(p1TallScreen)
+    // GCD 细网格单一单元格尺寸（手机 14×14dp / 平板 21×21dp），全站所有控件宽高皆为其精确整数倍
+    val cellPx = finePageCellPx(p1TallScreen, density.density)
+    val cellDp = finePageUnitDp(p1TallScreen)
     // ---- 提示语水印（文件头「提示语是背景」那一节）：原操作栏下那条常驻说明行整体搬进背景
     // 三份资源拼成同一段文字（与改前逐字同序同值），喂给下面 remember 住的 layout
     val noteMeasurer = rememberTextMeasurer()
@@ -432,6 +442,12 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     var dragShift by remember { mutableStateOf(Offset.Zero) }
     var dragPointer by remember { mutableStateOf(Offset.Zero) }
     var ghostSize by remember { mutableStateOf(IntSize.Zero) }
+    var dragTopAction by remember { mutableStateOf<HudTopAction?>(null) }
+    var lensMagnetActive by remember { mutableStateOf(false) }
+    var dockRotateVisible by remember { mutableStateOf(false) }
+    var dockRotateTick by remember { mutableIntStateOf(0) }
+    var actionBarRectWin by remember { mutableStateOf<IntRect?>(null) }
+    val topActionRects = remember { mutableStateMapOf<HudTopAction, IntRect>() }
 
     /** 窗口坐标 → 安全区局部坐标（位置表存的就是这一套，与录制页 [HudAreaDp] 同一参考） */
     fun local(rect: IntRect?): IntRect? = rect?.let {
@@ -467,41 +483,6 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
      *    （≥2 颗的格才补，所以单颗格子的落点判据与改前逐字相同），按 x 落在哪一颗上取中心最近的那颗；
      * ③ 还不算 ⇒ 返回 null，这一指按"拖整枚容器"处理（与改前同一条语义）。
      */
-    fun entryAtPointer(px: Int, py: Int): HudEntry? {
-        // [entryHitIndex] 吃的候选区间与候选颗必须同长同序；`inside` 是靠 rect 筛出来的，所以那颗一定有 rect
-        val spansOf = { list: List<HudEntry> -> list.map { e -> val r = local(entryRects[e])!!; r.left until r.right } }
-        val inside = draft.allEntries().filter { local(entryRects[it]).containsPoint(px, py) }
-        if (inside.size == 1) return inside.first()
-        if (inside.size > 1) return inside.getOrNull(entryHitIndex(spansOf(inside), px))
-        for (zone in HudZone.ALL) {
-            if (!zone.isGrid) continue
-            for ((_, group) in draft.gridItems(zone, planNow()).groupBy { it.cell }) {
-                val rects = group.mapNotNull { local(entryRects[it.entry]) }
-                if (rects.size < 2) continue
-                val inBox = py in rects.minOf { it.top } until rects.maxOf { it.bottom } &&
-                    px in rects.minOf { it.left } until rects.maxOf { it.right }
-                if (!inBox) continue
-                return group.getOrNull(
-                    entryHitIndex(rects.map { it.left until it.right }, px)
-                )?.entry
-            }
-        }
-        // 宽松边界容错（±10px）：按在读数小字或圆钮边缘轻微偏移时仍稳抓单颗控件，
-        // 避免轻易漏掉单颗而退化成拖动整块容器（选中心点距离最近者）。
-        val slopPx = with(density) { 8.dp.roundToPx() }
-        val near = draft.allEntries().mapNotNull { e ->
-            val r = local(entryRects[e]) ?: return@mapNotNull null
-            if (px in (r.left - slopPx) until (r.right + slopPx) &&
-                py in (r.top - slopPx) until (r.bottom + slopPx)
-            ) {
-                val dx = px - (r.left + r.right) / 2
-                val dy = py - (r.top + r.bottom) / 2
-                e to (dx * dx + dy * dy)
-            } else null
-        }.minByOrNull { it.second }?.first
-        return near
-    }
-
     /**
      * 指针 → 这一帧的落点格子（**跟手预览与松手写表共用这一条**，两处各算一次就会差半格）。
      *
@@ -583,38 +564,262 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         )
     }
 
+    val wPxNow = if (safeWPx > 0) safeWPx else with(density) { safeW.dp.roundToPx() }
+    val hPxNow = if (safeHPx > 0) safeHPx else with(density) { safeH.dp.roundToPx() }
+    val fineLeftInsetPx = with(density) { HudEdgePad.roundToPx() }
+    val gridOrigin = finePageGridOriginPx(wPxNow, hPxNow, fineLeftInsetPx, cellPx)
+    val fineBox = editorFineGridBox(wPxNow, hPxNow, cellPx, gridOrigin)
+    val effectiveFineCells = resolveEditorFineCells(
+        draft = draft,
+        visibleEntries = visibleEntries,
+        wPx = wPxNow,
+        hPx = hPxNow,
+        cellPx = cellPx,
+        origin = gridOrigin,
+        tallScreen = p1TallScreen,
+        isLandscape = isLandscape,
+        topButtonsCount = editorTopButtonCount
+    )
+    val topActionCellsNow = effectiveTopActionCells(draft, fineBox, experimentalOn, p1TallScreen)
+    val settingsCellNow = fixedSettingsCellOf(fineBox, p1TallScreen)
+    val showLensNow = lensEntry in visibleEntries && draft.pageCellOf(lensEntry) == null
+    val dockCellNow = effectiveDockFineCell(draft, fineBox, showLensNow, p1TallScreen)
+    val dockSpanNow = fineDockSpanOf(showLensNow, draft.dockRotationDeg, p1TallScreen)
+    val dockBlockAt = pageCellOffsetPx(dockCellNow, cellPx, gridOrigin)
+    val dockBlockRectPx = IntRect(
+        dockBlockAt.x,
+        dockBlockAt.y,
+        dockBlockAt.x + dockSpanNow.cols * cellPx,
+        dockBlockAt.y + dockSpanNow.rows * cellPx
+    )
+    val detachPadPx = with(density) { 20.dp.toPx() }
+    val attachPadPx = with(density) { 28.dp.toPx() }
+    val liveLensMagnet = rememberUpdatedState(
+        LensMagnetConfig(
+            currentlyInDock = showLensNow,
+            left = dockBlockRectPx.left.toFloat(),
+            top = dockBlockRectPx.top.toFloat(),
+            right = dockBlockRectPx.right.toFloat(),
+            bottom = dockBlockRectPx.bottom.toFloat(),
+            detachPadPx = detachPadPx,
+            attachPadPx = attachPadPx
+        )
+    )
+    val defaultFineCellsNow = resolveEditorDefaultFineCells(
+        visibleEntries = visibleEntries,
+        wPx = wPxNow,
+        hPx = hPxNow,
+        cellPx = cellPx,
+        origin = gridOrigin,
+        tallScreen = p1TallScreen,
+        isLandscape = isLandscape,
+        topButtonsCount = editorTopButtonCount
+    )
+    val defaultTopActionCellsNow = defaultTopActionCellsOf(fineBox, experimentalOn, p1TallScreen)
+    // 拖拽协程（pointerInput(Unit)）生命周期跨多帧，须通过 rememberUpdatedState 读取最新细网格快照，
+    // 避免首帧 safeWPx=0 或多次拖拽后落点算式读到过期位置表。
+    val liveFineSnapState = rememberUpdatedState(
+        FineEditorSnapState(
+            wPx = wPxNow,
+            hPx = hPxNow,
+            cellPx = cellPx,
+            origin = gridOrigin,
+            effectiveCells = effectiveFineCells,
+            topActionCells = topActionCellsNow,
+            dockCell = dockCellNow,
+            dockSpan = dockSpanNow,
+            showLens = showLensNow,
+            tallScreen = p1TallScreen,
+            experimentalOn = experimentalOn,
+            defaultCells = defaultFineCellsNow,
+            defaultTopActionCells = defaultTopActionCellsNow
+        )
+    )
+
+    val liveVisibleEntries = rememberUpdatedState(visibleEntries)
+    fun entryAtPointer(px: Int, py: Int): HudEntry? {
+        val visibleNow = liveVisibleEntries.value
+        // [entryHitIndex] 吃的候选区间与候选颗必须同长同序；`inside` 是靠 rect 筛出来的，所以那颗一定有 rect
+        val spansOf = { list: List<HudEntry> -> list.map { e -> val r = local(entryRects[e])!!; r.left until r.right } }
+        val inside = draft.allEntries().filter { it in visibleNow && local(entryRects[it]).containsPoint(px, py) }
+        if (inside.size == 1) return inside.first()
+        if (inside.size > 1) return inside.getOrNull(entryHitIndex(spansOf(inside), px))
+        for (zone in HudZone.ALL) {
+            if (!zone.isGrid) continue
+            for ((_, group) in draft.gridItems(zone, planNow()).groupBy { it.cell }) {
+                val rects = group.mapNotNull { local(entryRects[it.entry]) }
+                if (rects.size < 2) continue
+                val inBox = py in rects.minOf { it.top } until rects.maxOf { it.bottom } &&
+                    px in rects.minOf { it.left } until rects.maxOf { it.right }
+                if (!inBox) continue
+                return group.getOrNull(
+                    entryHitIndex(rects.map { it.left until it.right }, px)
+                )?.entry
+            }
+        }
+        // 宽松边界容错（±8dp）：按在读数小字或圆钮边缘轻微偏移时仍稳抓单颗控件，
+        // 避免轻易漏掉单颗而退化成拖动整块容器（选中心点距离最近者）。
+        val slopPx = with(density) { 8.dp.roundToPx() }
+        val near = draft.allEntries().mapNotNull { e ->
+            if (e !in visibleNow) return@mapNotNull null
+            val r = local(entryRects[e]) ?: return@mapNotNull null
+            if (px in (r.left - slopPx) until (r.right + slopPx) &&
+                py in (r.top - slopPx) until (r.bottom + slopPx)
+            ) {
+                val dx = px - (r.left + r.right) / 2
+                val dy = py - (r.top + r.bottom) / 2
+                e to (dx * dx + dy * dy)
+            } else null
+        }.minByOrNull { it.second }?.first
+        if (near != null) return near
+        // 兜底：若条目实测矩形暂未回报或与布局矩形偏差，按细网格块矩形（cells × cellPx）命中
+        val st = liveFineSnapState.value
+        if (st.cellPx > 0) {
+            return st.effectiveCells
+                .filterKeys { it in visibleNow }
+                .mapNotNull { (e, c) ->
+                    if (c.isDefault) return@mapNotNull null
+                    val at = pageCellOffsetPx(c, st.cellPx, st.origin)
+                    val sp = finePageSpanOf(e, st.tallScreen)
+                    val l = at.x
+                    val t = at.y
+                    val r = l + sp.cols * st.cellPx
+                    val b = t + sp.rows * st.cellPx
+                    if (px >= l && px < r && py >= t && py < b) {
+                        val dx = px - (l + r) / 2
+                        val dy = py - (t + b) / 2
+                        e to (dx * dx + dy * dy)
+                    } else null
+                }
+                .minByOrNull { it.second }?.first
+        }
+        return null
+    }
+
+    fun topActionAt(px: Int, py: Int): HudTopAction? {
+        for (action in HudTopAction.ALL) {
+            val r = local(topActionRects[action]) ?: continue
+            if (r.containsPoint(px, py)) return action
+        }
+        val slopPx = with(density) { 6.dp.roundToPx() }
+        return HudTopAction.ALL.mapNotNull { action ->
+            val r = local(topActionRects[action]) ?: return@mapNotNull null
+            if (px in (r.left - slopPx) until (r.right + slopPx) &&
+                py in (r.top - slopPx) until (r.bottom + slopPx)
+            ) {
+                val dx = px - (r.left + r.right) / 2
+                val dy = py - (r.top + r.bottom) / 2
+                action to (dx * dx + dy * dy)
+            } else null
+        }.minByOrNull { it.second }?.first
+    }
+
+    fun dockLocalRectNow(): IntRect {
+        val st = liveFineSnapState.value
+        val at = pageCellOffsetPx(st.dockCell, st.cellPx, st.origin)
+        return IntRect(
+            at.x,
+            at.y,
+            at.x + st.dockSpan.cols * st.cellPx,
+            at.y + st.dockSpan.rows * st.cellPx
+        )
+    }
+
     /**
-     * 全屏自由网格吸附（类似 Windows 桌面「图标与网格对齐」）：
+     * 全屏 GCD 细网格吸附（默认态与自定义态所有控件均独立解耦）：
      * 委托给文件级辅助函数 [computePageSnap]，避免在组合体前置位置额外引入 `pageGridBoxOf`
      * 干扰 `HudEditNoteWatermarkTest` 的 z 序扫描。
      */
     fun pageSnapOf(dragged: HudEntry?): PageGridSnap? {
         val entry = dragged ?: return null
-        val wPx = if (safeWPx > 0) safeWPx else with(density) { safeW.dp.roundToPx() }
-        val hPx = if (safeHPx > 0) safeHPx else with(density) { safeH.dp.roundToPx() }
-        return computePageSnap(entry, dragPointer, wPx, hPx, cellPx, draft.pageCells)
+        return computePageSnap(entry, dragPointer, liveFineSnapState.value)
     }
+
+    fun topActionSnapOf(action: HudTopAction?): PageGridSnap? {
+        val a = action ?: return null
+        return computeTopActionSnap(a, dragPointer, liveFineSnapState.value)
+    }
+
+    fun dockSnapOf(): PageGridSnap? = computeDockSnap(liveFineSnapState.value, dragShift)
 
     /**
      * 松手写表：任意单颗控件均按全屏「图标与网格对齐」直接落位到整屏网格格位 [HudPageCell]，
-     * 控件可在整屏网格内随心摆放，互不推挤。
+     * 控件可在整屏网格内随心摆放，互不推挤。镜头拖进底 Dock 磁吸区则吸附回底栏 3 槽。
      */
     fun dropEntry() {
         val entry = dragEntry ?: return
+        val st = liveFineSnapState.value
+        if (entry == lensEntry) {
+            val m = liveLensMagnet.value
+            val inMagnet = isLensInDockMagnet(
+                pointerX = dragPointer.x,
+                pointerY = dragPointer.y,
+                dockL = m.left,
+                dockT = m.top,
+                dockR = m.right,
+                dockB = m.bottom,
+                currentlyInDock = m.currentlyInDock,
+                detachPadPx = m.detachPadPx,
+                attachPadPx = m.attachPadPx
+            )
+            if (inMagnet) {
+                val attached = draft.withPageCell(lensEntry, HudPageCell.DEFAULT)
+                if (st.wPx > 0 && st.hPx > 0 && st.cellPx > 0) {
+                    val box = editorFineGridBox(st.wPx, st.hPx, st.cellPx, st.origin)
+                    val span = fineDockSpanOf(true, attached.dockRotationDeg, st.tallScreen)
+                    val wantDock = effectiveDockFineCell(attached, box, showLens = true, tallScreen = st.tallScreen)
+                    val occupied = occupiedInFineState(st, box, excludeEntry = lensEntry, excludeTopAction = null, excludeDock = true)
+                    val safeDock = fineBlockDropOf(wantDock, span, occupied, box)
+                    val defDock = defaultDockFineCellOf(box, showLens = true, rotationDeg = attached.dockRotationDeg, tallScreen = st.tallScreen)
+                    draft = if (safeDock == defDock) {
+                        attached.withDockPageCell(HudPageCell.DEFAULT)
+                    } else {
+                        attached.withDockPageCell(safeDock)
+                    }
+                } else {
+                    draft = attached
+                }
+            } else {
+                val pageSnap = computePageSnap(entry, dragPointer, st)
+                if (pageSnap != null) {
+                    val target = if (pageSnap.cell == st.defaultCells[entry]) HudPageCell.DEFAULT else pageSnap.cell
+                    draft = draft.withPageCell(entry, target)
+                }
+            }
+            return
+        }
         val pageSnap = pageSnapOf(entry)
         if (pageSnap != null) {
-            draft = draft.withPageCell(entry, pageSnap.cell)
+            val target = if (pageSnap.cell == st.defaultCells[entry]) HudPageCell.DEFAULT else pageSnap.cell
+            draft = draft.withPageCell(entry, target)
         }
     }
 
     /**
-     * 整枚容器落位：当前实测左上角 + 累计位移 → 绝对 dp → 钳进安全区。
-     *
-     * **底栏只有 y 进得了表**：[clampZonePos] 把它的 x 强制抹回哨兵，松手后那枚 Dock 就弹回可视中心
-     * （跟手位移只进 graphicsLayer，所以回弹是看得见的）。横向确实拖过一把时再补一句提示，
-     * 别让用户以为"没生效是 bug"——判据取"横位移比竖位移大"，也就是他明显想横着搬，而不是随手一拖。
+     * 整枚容器落位：
+     * - 顶栏 3 颗功能钮（STANCE/MARKER/SPLIT）：落到细网格 3×3 格（避让设置禁区与所有控件）；
+     * - 底 Dock：落到细网格自由格位（避让所有控件与设置禁区），落位后显示 3 秒旋转按钮；
+     * - 其余旧容器保持原逻辑。
      */
     fun dropContainer(zone: HudZone) {
+        if (zone == HudZone.TOP && dragTopAction != null) {
+            val action = dragTopAction ?: return
+            val snap = topActionSnapOf(action) ?: return
+            val target = if (snap.cell == liveFineSnapState.value.defaultTopActionCells[action]) HudPageCell.DEFAULT else snap.cell
+            draft = draft.withTopActionCell(action, target)
+            return
+        }
+        if (zone == HudZone.BOTTOM) {
+            val snap = dockSnapOf() ?: return
+            val st = liveFineSnapState.value
+            val box = editorFineGridBox(st.wPx, st.hPx, st.cellPx, st.origin)
+            val defDock = defaultDockFineCellOf(box, showLens = st.showLens, rotationDeg = draft.dockRotationDeg, tallScreen = st.tallScreen)
+            val target = if (snap.cell == defDock) HudPageCell.DEFAULT else snap.cell
+            draft = draft.withDockPageCell(target)
+            dockRotateVisible = true
+            dockRotateTick++
+            return
+        }
         val rect = local(zoneRects[zone]) ?: return
         // 落位区域必须与渲染侧同一个选择（Y54）：两枚竖 Dock 各读自己的避让账，读数块读
         // readoutArea（y 带让开底栏），其余三枚读基础区。统一用 baseArea 会让读数块拖到
@@ -624,20 +829,31 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         val h = pxToDp(rect.height.toFloat(), density.density)
         val x = pxToDp(rect.left.toFloat(), density.density) + pxToDp(dragShift.x, density.density)
         val y = pxToDp(rect.top.toFloat(), density.density) + pxToDp(dragShift.y, density.density)
-        // 只有顶栏这一枚吃"操作栏下缘"这条绝对定位下限（其余四枚传 0，与录制页同值）；
-        // 顶栏被拖到操作栏矩形里时若不推，整枚容器既点不到也拖不动（操作栏在捕获层之上）
+        // 只有顶栏这一枚吃"操作栏下缘"这条绝对定位下限（其余四枚传 0，与录制页同值）
         val clamped = clampZonePos(
             zone, x, y, w, h, area,
             topZoneMinYDp = if (zone == HudZone.TOP) chromeAvoidDp else 0
         )
         draft = draft.withZonePos(zone, clamped.xDp, clamped.yDp)
-        if (zone == HudZone.BOTTOM && abs(dragShift.x) > abs(dragShift.y)) {
-            hint = context.getString(R.string.hud_edit_bottom_x_locked)
-        }
     }
 
-    // 「镜头」那颗在底栏占不占右槽，判据与录制页同一条（设置开关 + 归属容器），见 HudBottomZone 的宽度账
-    val lensEntry = HudEntry.of(CamPill.LENS)
+    val editorMotion = LocalMotion.current
+    val dockRotateAlpha by animateFloatAsState(
+        targetValue = if (dockRotateVisible) 1f else 0f,
+        animationSpec = editorMotion.float,
+        label = "hudEditorDockRotate"
+    )
+    LaunchedEffect(dockRotateTick, dockRotateVisible) {
+        if (dockRotateVisible) {
+            delay(3000)
+            dockRotateVisible = false
+        }
+    }
+    LaunchedEffect(dragZone, dragEntry, dragTopAction) {
+        if (dragZone != null || dragEntry != null || dragTopAction != null) {
+            dockRotateVisible = false
+        }
+    }
 
     /** 取位移的 getter：交给 [HudZoneBox] 在 graphicsLayer 块里读，拖动期间不重组整页 */
     fun shiftXOf(zone: HudZone): () -> Float = { if (dragZone == zone) dragShift.x else 0f }
@@ -703,32 +919,36 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 Modifier
                     .matchParentSize()
                     .drawWithContent {
-                        // 先画线后画内容：本层自己没有内容，drawContent() 是空操作，写在后头只为
-                        // 让"网格在容器之下"这件事在代码里就是书写顺序
-                        val box = pageGridBoxOf(size.width.toInt(), size.height.toInt(), cellPx)
-                        if (box.cols > 1) {
-                            for (col in 1 until box.cols) {
-                                val x = col * cellPx.toFloat()
-                                drawLine(
-                                    Color.White.copy(alpha = 0.08f),
-                                    Offset(x, 0f),
-                                    Offset(x, size.height),
-                                    strokeWidth = linkEdge.width,
-                                    cap = linkEdge.cap
-                                )
-                            }
+                        // GCD 细网格横跨画面内外自由铺开（无需对齐画面上下左右边缘），
+                        // 主线每 3 细格（= 1 颗默认工具圆钮 42/63dp 步距）略亮，次线极轻辅助精调。
+                        val box = pageGridBoxOf(size.width.toInt(), size.height.toInt(), cellPx, gridOrigin.x, gridOrigin.y)
+                        val startCol = -1
+                        val endCol = box.cols + 2
+                        for (col in startCol..endCol) {
+                            val x = gridOrigin.x + col * cellPx.toFloat()
+                            if (x < -1f || x > size.width + 1f) continue
+                            val isMajor = col % FineGridMajorStepCells == 0
+                            drawLine(
+                                Color.White.copy(alpha = if (isMajor) 0.13f else 0.055f),
+                                Offset(x, 0f),
+                                Offset(x, size.height),
+                                strokeWidth = linkEdge.width,
+                                cap = linkEdge.cap
+                            )
                         }
-                        if (box.rows > 1) {
-                            for (row in 1 until box.rows) {
-                                val y = row * cellPx.toFloat()
-                                drawLine(
-                                    Color.White.copy(alpha = 0.08f),
-                                    Offset(0f, y),
-                                    Offset(size.width, y),
-                                    strokeWidth = linkEdge.width,
-                                    cap = linkEdge.cap
-                                )
-                            }
+                        val startRow = -1
+                        val endRow = box.rows + 2
+                        for (row in startRow..endRow) {
+                            val y = gridOrigin.y + row * cellPx.toFloat()
+                            if (y < -1f || y > size.height + 1f) continue
+                            val isMajor = row % FineGridMajorStepCells == 0
+                            drawLine(
+                                Color.White.copy(alpha = if (isMajor) 0.13f else 0.055f),
+                                Offset(0f, y),
+                                Offset(size.width, y),
+                                strokeWidth = linkEdge.width,
+                                cap = linkEdge.cap
+                            )
                         }
                         drawContent()
                     }
@@ -775,187 +995,156 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 capacityRoomDp = (safeW - TOP_BAR_CHROME_RESERVE_DP).coerceAtLeast(1f),
                 hiddenEntry = dragEntry
             )
-            // 已通过「图标与网格对齐」自由摆放到整屏页格的条目不再留在默认容器内重复渲染
-            val pinnedEntries = draft.pageCells.filterKeys { it in visibleEntries }.keys
-            val containerVisible = visibleEntries - pinnedEntries
-            val containerGridPlan = gridPlan.copy(visible = containerVisible)
-            // 右上独立水平俯仰仪（与录制页真实位置 100% 一致，位于右轨正上方，可直接拖动）
-            if (levelFromRightRail && levelDockEntry in containerVisible) {
+            // ---- 全控件独立解耦细网格层：默认状态与自定义状态均 100% 落于 GCD 细网格格位，
+            // 拖动任意 1 颗控件时，其余所有控件坐标纹丝不动（零自动填补、零连坐位移）。
+            // 保留一枚空占位 HudZoneBox 维持水印 z 序锚点；真实底 Dock 改由下方细网格自由定位。
+            HudZoneBox(
+                zone = HudZone.BOTTOM,
+                placement = ZonePlacement.DEFAULT,
+                area = baseArea,
+                nativeTopMinDp = 0,
+                onCardRect = {}
+            ) {}
+            // 右上固定设置钮（3×3 细格，不可拖动，右上角带锁标识）
+            val settingsAt = pageCellOffsetPx(settingsCellNow, cellPx, gridOrigin)
+            EditorTopActionTile(
+                image = Icons.Outlined.Settings,
+                description = stringResource(R.string.cam_settings),
+                cellPx = cellPx,
+                locked = true,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset { IntOffset(settingsAt.x, settingsAt.y) }
+            )
+            // 右上 4 颗可拖动功能钮（选择技 / 站位提示 / 站位线 / 分屏），默认与设置钮成一行
+            HudTopAction.ALL.forEach { action ->
+                if (!experimentalOn && action == HudTopAction.SPLIT) return@forEach
+                val cell = topActionCellsNow[action] ?: return@forEach
+                val at = pageCellOffsetPx(cell, cellPx, gridOrigin)
+                val actionImage = when (action) {
+                    HudTopAction.SKILL -> Icons.Default.List
+                    HudTopAction.STANCE -> Icons.Outlined.Accessibility
+                    HudTopAction.MARKER -> Icons.Outlined.ViewWeek
+                    HudTopAction.SPLIT -> Icons.Outlined.Splitscreen
+                }
+                val actionDesc = when (action) {
+                    HudTopAction.SKILL -> stringResource(R.string.skill_picker_entry)
+                    HudTopAction.STANCE -> "站位提示"
+                    HudTopAction.MARKER -> stringResource(R.string.cam_marker)
+                    HudTopAction.SPLIT -> stringResource(R.string.cam_split)
+                }
                 Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(
-                            top = topBarH.dp + 4.dp,
-                            end = if (p1TallScreen) 16.dp else (HudEdgePad - 2.dp)
-                        )
-                        .then(ctx.anchorOf(levelDockEntry))
-                        .alpha(if (dragEntry == levelDockEntry) 0f else 1f)
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .offset { IntOffset(at.x, at.y) }
+                        .alpha(if (dragTopAction == action) 0f else 1f)
+                        .onGloballyPositioned { coords ->
+                            val b = coords.boundsInWindow()
+                            val r = IntRect(
+                                b.left.roundToInt(),
+                                b.top.roundToInt(),
+                                b.right.roundToInt(),
+                                b.bottom.roundToInt()
+                            )
+                            if (topActionRects[action] != r) topActionRects[action] = r
+                        }
                 ) {
-                    com.wotagei.cam.ui.widget.AttitudeCard(
-                        roll = ctx.roll,
-                        pitch = ctx.pitch,
-                        enabled = true,
-                        card = true
+                    EditorTopActionTile(
+                        image = actionImage,
+                        description = actionDesc,
+                        cellPx = cellPx
                     )
                 }
             }
-            HudZoneBox(
-                zone = HudZone.TOP,
-                placement = placementOf(draft, HudZone.TOP, zoneRects, density, baseArea, chromeAvoidDp),
-                area = baseArea,
-                modifier = Modifier.padding(start = if (p1TallScreen) 16.dp else 14.dp),
-                shiftXPx = shiftXOf(HudZone.TOP),
-                shiftYPx = shiftYOf(HudZone.TOP),
-                nativeTopMinDp = if (p1TallScreen) 18 else 10,
-                onCardRect = { if (zoneRects[HudZone.TOP] != it) zoneRects[HudZone.TOP] = it }
-            ) { HudTopZone(draft.visibleOrderOf(HudZone.TOP, containerVisible), ctx) }
-            // 左轨：默认布局下按录制页真实顺序与圆钮形态呈现（含降噪、防抖、残影、色调、光晕、曲线，仅显示已勾选的）
-            val echoEntry = HudEntry.of(CamPill.ECHO)
-            val denoiseEntry = HudEntry.of(CamPill.DENOISE)
-            val leftItems = if (isDefaultLayout) {
-                listOf(
-                    CamPill.DENOISE, CamPill.STAB, CamPill.ECHO,
-                    CamPill.TONE, CamPill.GLOW, CamPill.CURVE
-                ).map { HudEntry.of(it) }
-                    .filter { it in containerVisible }
-                    .map { HudGridItem(it, GridCell.DEFAULT) }
-            } else {
-                val leftExtra = buildList {
-                    if (echoEntry in containerVisible && draft.sourceZoneOf(echoEntry) == HudZone.BOTTOM) add(echoEntry)
-                    if (denoiseEntry in containerVisible && draft.sourceZoneOf(denoiseEntry) == HudZone.BOTTOM) add(denoiseEntry)
-                }
-                val baseLeft = if (draft.cellsOf(HudZone.LEFT).isEmpty()) {
-                    draft.visibleOrderOf(HudZone.LEFT, containerVisible).map { HudGridItem(it, GridCell.DEFAULT) }
-                } else {
-                    draft.gridItems(HudZone.LEFT, containerGridPlan)
-                }
-                baseLeft + leftExtra.map { HudGridItem(it, GridCell.DEFAULT) }
-            }
-            HudZoneBox(
-                zone = HudZone.LEFT,
-                placement = placementOf(draft, HudZone.LEFT, zoneRects, density, leftArea, 0),
-                area = leftArea,
-                modifier = if (p1TallScreen) Modifier.padding(start = 12.dp) else Modifier,
-                shiftXPx = shiftXOf(HudZone.LEFT),
-                shiftYPx = shiftYOf(HudZone.LEFT),
-                nativeTopMinDp = 0,
-                onCardRect = { if (zoneRects[HudZone.LEFT] != it) zoneRects[HudZone.LEFT] = it }
-            ) {
-                HudDockZone(
-                    HudZone.LEFT,
-                    leftItems,
-                    ctx,
-                    zoneBandHeight(HudZone.LEFT, leftArea),
-                    draft.defaultGridOf(HudZone.LEFT, containerGridPlan),
-                    frostVisible = true,
-                    overrideRailSpec = editorRailSpec
-                )
-            }
-            // 右轨：默认布局下按录制页真实顺序呈现（对焦/变焦/闪光灯/参考线/监看/音频），水平俯仰仪独立位于右轨正上方
-            val rightItems = if (isDefaultLayout) {
-                listOf(
-                    CamPill.FOCUS, CamPill.ZOOM, CamPill.FLASH,
-                    CamPill.REFLINE, CamPill.MONITOR, CamPill.BT
-                ).map { HudEntry.of(it) }
-                    .filter { it in containerVisible }
-                    .map { HudGridItem(it, GridCell.DEFAULT) }
-            } else {
-                val baseRight = if (draft.cellsOf(HudZone.RIGHT).isEmpty()) {
-                    draft.visibleOrderOf(HudZone.RIGHT, containerVisible).map { HudGridItem(it, GridCell.DEFAULT) }
-                } else {
-                    draft.gridItems(HudZone.RIGHT, containerGridPlan)
-                }
-                if (levelFromRightRail) baseRight.filterNot { it.entry == levelDockEntry } else baseRight
-            }
-            HudZoneBox(
-                zone = HudZone.RIGHT,
-                placement = placementOf(draft, HudZone.RIGHT, zoneRects, density, rightArea, 0),
-                area = rightArea,
-                modifier = if (p1TallScreen) Modifier.padding(end = 12.dp) else Modifier,
-                shiftXPx = shiftXOf(HudZone.RIGHT),
-                shiftYPx = shiftYOf(HudZone.RIGHT),
-                nativeTopMinDp = 0,
-                onCardRect = { if (zoneRects[HudZone.RIGHT] != it) zoneRects[HudZone.RIGHT] = it }
-            ) {
-                HudDockZone(
-                    HudZone.RIGHT,
-                    rightItems,
-                    ctx,
-                    zoneBandHeight(HudZone.RIGHT, rightArea),
-                    draft.defaultGridOf(HudZone.RIGHT, containerGridPlan),
-                    frostVisible = true,
-                    overrideRailSpec = editorRailSpec
-                )
-            }
-            HudZoneBox(
-                zone = HudZone.READOUT,
-                placement = placementOf(draft, HudZone.READOUT, zoneRects, density, readoutArea, 0),
-                area = readoutArea,
-                modifier = Modifier.padding(end = if (p1TallScreen) 0.dp else 56.dp),
-                shiftXPx = shiftXOf(HudZone.READOUT),
-                shiftYPx = shiftYOf(HudZone.READOUT),
-                nativeTopMinDp = 0,
-                onCardRect = { if (zoneRects[HudZone.READOUT] != it) zoneRects[HudZone.READOUT] = it }
-            ) {
-                val readoutItems = if (draft.cellsOf(HudZone.READOUT).isEmpty()) {
-                    draft.visibleOrderOf(HudZone.READOUT, containerVisible).map { HudGridItem(it, GridCell.DEFAULT) }
-                } else {
-                    draft.gridItems(HudZone.READOUT, containerGridPlan)
-                }
-                HudReadoutZone(
-                    readoutItems,
-                    ctx,
-                    zoneBandHeight(HudZone.READOUT, readoutArea),
-                    draft.defaultGridOf(HudZone.READOUT, containerGridPlan),
-                    perRow = if (isLandscape && safeW >= 560) 3 else perRow
-                )
-            }
-            HudZoneBox(
-                zone = HudZone.BOTTOM,
-                placement = placementOf(draft, HudZone.BOTTOM, zoneRects, density, baseArea, 0),
-                area = baseArea,
-                modifier = Modifier.padding(bottom = dockBottomExtraDp.dp),
-                shiftXPx = shiftXOf(HudZone.BOTTOM),
-                shiftYPx = shiftYOf(HudZone.BOTTOM),
-                nativeTopMinDp = 0,
-                onCardRect = { if (zoneRects[HudZone.BOTTOM] != it) zoneRects[HudZone.BOTTOM] = it }
+            // 真实底 Dock（细网格自由定位 + 90° 逆时针旋转占格重算 + 镜头双向磁吸）
+            val dockBoxW = with(density) { (dockSpanNow.cols * cellPx).toDp() }
+            val dockBoxH = with(density) { (dockSpanNow.rows * cellPx).toDp() }
+            Box(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .offset { IntOffset(dockBlockAt.x, dockBlockAt.y) }
+                    .size(dockBoxW, dockBoxH)
+                    .graphicsLayer {
+                        if (dragZone == HudZone.BOTTOM) {
+                            translationX = dragShift.x
+                            translationY = dragShift.y
+                        }
+                    },
+                contentAlignment = Alignment.Center
             ) {
                 HudBottomZone(
-                    showLens = lensEntry in containerVisible &&
-                        draft.sourceZoneOf(lensEntry) == HudZone.BOTTOM,
+                    showLens = showLensNow,
                     ctx = ctx,
-                    drag = null
+                    drag = null,
+                    rotationDeg = draft.dockRotationDeg,
+                    lensMagnetHighlight = if (dragEntry == lensEntry && lensMagnetActive) 1f else 0f,
+                    lensDetaching = dragEntry == lensEntry && showLensNow,
+                    lensSlotAlpha = if (dragEntry == lensEntry && showLensNow) 0f else 1f
                 )
             }
-            // ---- 整屏自由网格层（「图标与网格对齐」落位的所有控件，与录制页 100% 同尺同位）----
-            CompositionLocalProvider(com.wotagei.cam.ui.design.LocalHudRailSpec provides editorRailSpec) {
-                draft.pageCells.forEach { (entry, pageCell) ->
+            CompositionLocalProvider(
+                com.wotagei.cam.ui.design.LocalHudRailSpec provides editorRailSpec,
+                com.wotagei.cam.ui.design.LocalHudReadoutSpec provides editorReadoutSpec
+            ) {
+                effectiveFineCells.forEach { (entry, pageCell) ->
                     if (entry in visibleEntries && !pageCell.isDefault) {
-                        val at = pageCellOffsetPx(pageCell, cellPx)
-                        val span = railPageSpanOf(entry)
+                        val at = pageCellOffsetPx(pageCell, cellPx, gridOrigin)
+                        val span = finePageSpanOf(entry, p1TallScreen)
                         val boxW = with(density) { (span.cols * cellPx).toDp() }
                         val boxH = with(density) { (span.rows * cellPx).toDp() }
+                        val isLeftAligned = entry.kind == HudEntryKind.READOUT ||
+                            entry.pill == CamPill.SIZE ||
+                            entry.pill == CamPill.STORAGE
+                        val boxAlignment = if (isLeftAligned) Alignment.CenterStart else Alignment.Center
                         Box(
                             Modifier
                                 .align(Alignment.TopStart)
                                 .offset { IntOffset(at.x, at.y) }
                                 .size(boxW, boxH),
-                            contentAlignment = Alignment.Center
+                            contentAlignment = boxAlignment
                         ) {
-                            val tier = if (entry.kind == HudEntryKind.PILL &&
-                                entry.pill != CamPill.SIZE && entry.pill != CamPill.STORAGE
-                            ) {
-                                com.wotagei.cam.ui.design.WotaChipTier.Dock
+                            if (entry.pill == CamPill.LEVEL) {
+                                Box(
+                                    Modifier
+                                        .wrapContentSize(unbounded = true, align = Alignment.CenterEnd)
+                                        .then(ctx.anchorOf(entry))
+                                        .alpha(if (dragEntry == entry) 0f else 1f)
+                                ) {
+                                    com.wotagei.cam.ui.widget.AttitudeCard(
+                                        roll = ctx.roll,
+                                        pitch = ctx.pitch,
+                                        enabled = true,
+                                        card = true
+                                    )
+                                }
+                            } else if (entry.pill == CamPill.LENS) {
+                                EditorLensTile(
+                                    label = ctx.lensLabel,
+                                    subLabel = ctx.lensSubLabel,
+                                    modifier = Modifier
+                                        .size(
+                                            with(density) { (cellPx * 3.5f).toDp() },
+                                            with(density) { (cellPx * 3.15f).toDp() }
+                                        )
+                                        .then(ctx.anchorOf(entry))
+                                        .alpha(if (dragEntry == entry) 0f else 1f)
+                                )
                             } else {
-                                chipTierFor(draft.sourceZoneOf(entry))
+                                val tier = if (entry.kind == HudEntryKind.PILL &&
+                                    entry.pill != CamPill.SIZE && entry.pill != CamPill.STORAGE
+                                ) {
+                                    com.wotagei.cam.ui.design.WotaChipTier.Dock
+                                } else {
+                                    chipTierFor(draft.sourceZoneOf(entry))
+                                }
+                                HudEntryItem(
+                                    entry = entry,
+                                    ctx = ctx,
+                                    modifier = Modifier.alpha(if (dragEntry == entry) 0f else 1f),
+                                    tier = tier,
+                                    clicksAccepted = true
+                                )
                             }
-                            HudEntryItem(
-                                entry = entry,
-                                ctx = ctx,
-                                modifier = Modifier.alpha(if (dragEntry == entry) 0f else 1f),
-                                tier = tier,
-                                clicksAccepted = true
-                            )
                         }
                     }
                 }
@@ -963,16 +1152,28 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
 
             // ---- 「腰」+ ghost + 捕获层（z 序在容器之上，所以这页条目的点按拿不到事件）
             val dragged = dragEntry
-            val sourceLocal = local(dragged?.let { entryRects[it] })
+            val draggedAction = dragTopAction
+            val sourceLocal = local(
+                dragged?.let { entryRects[it] }
+                    ?: draggedAction?.let { topActionRects[it] }
+            )
             Box(
                 Modifier
                     .matchParentSize()
                     .drawWithContent {
                         drawContent()
-                        // 整屏网格吸附高亮预览框（Windows 桌面「图标与网格对齐」手感）：
-                        // 拖动任意单颗控件时实时高亮目标页格块，松手严格对齐落定该格位。
-                        pageSnapOf(dragEntry)?.let { snap ->
-                            val at = pageCellOffsetPx(snap.cell, snap.cellPx)
+                        // 整屏 GCD 细网格吸附高亮预览框：控件整块严丝合缝贴合细格线，绝不出画面。
+                        val entrySnap = if (dragged != null && !(dragged == lensEntry && lensMagnetActive)) {
+                            pageSnapOf(dragged)
+                        } else null
+                        val actionSnap = if (dragged == null && draggedAction != null) {
+                            topActionSnapOf(draggedAction)
+                        } else null
+                        val dockSnap = if (dragged == null && draggedAction == null && dragZone == HudZone.BOTTOM) {
+                            dockSnapOf()
+                        } else null
+                        (entrySnap ?: actionSnap ?: dockSnap)?.let { snap ->
+                            val at = pageCellOffsetPx(snap.cell, snap.cellPx, snap.origin)
                             val blockSize = androidx.compose.ui.geometry.Size(
                                 (snap.cellPx * snap.span.cols).toFloat(),
                                 (snap.cellPx * snap.span.rows).toFloat()
@@ -990,6 +1191,7 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                                 style = linkEdge
                             )
                         }
+                        if (dragged == lensEntry && lensMagnetActive) return@drawWithContent
                         val src = sourceLocal ?: return@drawWithContent
                         // draw 阶段读 dragStart/dragShift/ghostSize 这几个快照状态 ⇒ 只让这一层重画，
                         // 不重组整页（这是本文件唯一每帧被读的状态，其余都在松手之后才写）
@@ -1014,6 +1216,66 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 if (dragged != null && sourceLocal != null) {
                     // ghost 那份不报锚点：条目矩形由原位那一份报，ghost 再报一次会让落点算式读到漂移的值
                     val ghostCtx = ctx.copy(anchorOf = { Modifier })
+                    CompositionLocalProvider(
+                        com.wotagei.cam.ui.design.LocalHudRailSpec provides editorRailSpec,
+                        com.wotagei.cam.ui.design.LocalHudReadoutSpec provides editorReadoutSpec
+                    ) {
+                        Box(
+                            Modifier
+                                .align(Alignment.TopStart)
+                                .onSizeChanged { ghostSize = it }
+                                .offset {
+                                    val p = dragStart + dragShift
+                                    IntOffset(
+                                        (p.x - ghostSize.width / 2f).roundToInt(),
+                                        (p.y - ghostSize.height / 2f).roundToInt()
+                                    )
+                                }
+                                .graphicsLayer {
+                                    val s = if (dragged == lensEntry && lensMagnetActive && !showLensNow) 0.90f else 1f
+                                    scaleX = s
+                                    scaleY = s
+                                }
+                        ) {
+                            if (dragged.pill == CamPill.LEVEL) {
+                                com.wotagei.cam.ui.widget.AttitudeCard(
+                                    roll = ghostCtx.roll,
+                                    pitch = ghostCtx.pitch,
+                                    enabled = true,
+                                    card = true
+                                )
+                            } else if (dragged.pill == CamPill.LENS) {
+                                EditorLensTile(
+                                    label = ghostCtx.lensLabel,
+                                    subLabel = ghostCtx.lensSubLabel,
+                                    modifier = Modifier.size(
+                                        with(density) { (cellPx * 3.5f).toDp() },
+                                        with(density) { (cellPx * 3.15f).toDp() }
+                                    )
+                                )
+                            } else {
+                                val ghostTier = if (dragged.kind == HudEntryKind.PILL &&
+                                    dragged.pill != CamPill.SIZE && dragged.pill != CamPill.STORAGE
+                                ) {
+                                    com.wotagei.cam.ui.design.WotaChipTier.Dock
+                                } else {
+                                    chipTierFor(draft.sourceZoneOf(dragged))
+                                }
+                                HudEntryItem(
+                                    dragged, ghostCtx,
+                                    tier = ghostTier,
+                                    clicksAccepted = true
+                                )
+                            }
+                        }
+                    }
+                } else if (draggedAction != null) {
+                    val ghostImage = when (draggedAction) {
+                        HudTopAction.SKILL -> Icons.Default.List
+                        HudTopAction.STANCE -> Icons.Outlined.Accessibility
+                        HudTopAction.MARKER -> Icons.Outlined.ViewWeek
+                        HudTopAction.SPLIT -> Icons.Outlined.Splitscreen
+                    }
                     Box(
                         Modifier
                             .align(Alignment.TopStart)
@@ -1026,14 +1288,40 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                                 )
                             }
                     ) {
-                        // ghost 与原位那一颗必须同档位（#70 B）：从竖 Dock 拖出来的那颗在容器内是紧凑档，
-                        // ghost 若走全局档会长一号，"跟手的比洞大"看着就是漂移。归属容器由表说了算
-                        HudEntryItem(
-                            dragged, ghostCtx,
-                            tier = chipTierFor(draft.sourceZoneOf(dragged)),
-                            // 编辑页没有录制态，闸门恒开（ghost 拿不到事件是靠上面那层捕获层，
-                            // 不是靠这道闸门；#73 那条断链只在录制页底栏 Dock 有意义）
-                            clicksAccepted = true
+                        EditorTopActionTile(
+                            image = ghostImage,
+                            description = "",
+                            cellPx = cellPx
+                        )
+                    }
+                }
+                if (dragged == lensEntry && lensMagnetActive && !showLensNow) {
+                    val hintDpW = with(density) { 84.dp.toPx() }
+                    val hintShift = with(density) { 52.dp.toPx() }
+                    Box(
+                        Modifier
+                            .align(Alignment.TopStart)
+                            .offset {
+                                val p = dragStart + dragShift
+                                IntOffset(
+                                    (p.x - hintDpW / 2f).roundToInt().coerceIn(0, (wPxNow - hintDpW).roundToInt().coerceAtLeast(0)),
+                                    (p.y - hintShift).roundToInt().coerceAtLeast(0)
+                                )
+                            }
+                            .wotaGlass(
+                                tier = WotaGlass.thin,
+                                shape = RoundedCornerShape(999.dp),
+                                tint = Color(0xFF2563EB),
+                                tintAlpha = 0.62f,
+                                borderColor = Color(0xFF93C5FD),
+                                borderAlpha = 0.85f
+                            )
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.hud_edit_lens_attach_hint),
+                            style = WotaType.caption,
+                            color = Color.White
                         )
                     }
                 }
@@ -1047,11 +1335,26 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                                 dragStart = pos
                                 dragPointer = pos
                                 dragShift = Offset.Zero
+                                lensMagnetActive = false
+                                dragTopAction = topActionAt(pos.x.roundToInt(), pos.y.roundToInt())
                                 // 命中裁决走 [entryAtPointer]（#74 后果修复：一格多颗时要按 x 定点名哪一颗）
                                 val hit = entryAtPointer(pos.x.roundToInt(), pos.y.roundToInt())
-                                if (hit != null) {
+                                if (dragTopAction != null) {
+                                    dragEntry = null
+                                    dragZone = HudZone.TOP
+                                } else if (hit != null) {
                                     dragEntry = hit
                                     dragZone = null
+                                    if (hit == lensEntry) {
+                                        val m = liveLensMagnet.value
+                                        lensMagnetActive = isLensInDockMagnet(
+                                            pos.x, pos.y, m.left, m.top, m.right, m.bottom,
+                                            m.currentlyInDock, m.detachPadPx, m.attachPadPx
+                                        )
+                                    }
+                                } else if (dockLocalRectNow().containsPoint(pos.x.roundToInt(), pos.y.roundToInt())) {
+                                    dragEntry = null
+                                    dragZone = HudZone.BOTTOM
                                 } else {
                                     dragZone = zoneAt(
                                         HudPointDp(
@@ -1069,21 +1372,180 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                                 dragPointer = change.position
                                 dragShift += amount
                                 change.consume()
+                                if (dragEntry == lensEntry) {
+                                    val m = liveLensMagnet.value
+                                    val mNow = isLensInDockMagnet(
+                                        change.position.x, change.position.y,
+                                        m.left, m.top, m.right, m.bottom,
+                                        m.currentlyInDock, m.detachPadPx, m.attachPadPx
+                                    )
+                                    if (lensMagnetActive != mNow) lensMagnetActive = mNow
+                                }
                             },
                             onDragEnd = {
                                 if (dragEntry != null) dropEntry() else dragZone?.let { dropContainer(it) }
                                 dragEntry = null
                                 dragZone = null
+                                dragTopAction = null
+                                lensMagnetActive = false
                                 dragShift = Offset.Zero
                             },
                             onDragCancel = {
                                 dragEntry = null
                                 dragZone = null
+                                dragTopAction = null
+                                lensMagnetActive = false
                                 dragShift = Offset.Zero
                             }
                         )
                     }
             )
+            // 底 Dock 悬浮旋转按钮（仅拖动后显示 3 秒，点击一次逆时针旋转 90° 并按新占格重算）
+            // 定位自适应：避开所有其他控件、固定/动态顶部按钮与操作栏，靠边时自动切换方向并保持安全留白，绝不触边
+            val rotateGapPx = with(density) { 8.dp.roundToPx() }
+            val rotateSizePx = cellPx * 3
+            val rotateObstacles = buildList {
+                val entrySpanCache = HashMap<HudEntry, GridSpan>()
+                effectiveFineCells.forEach { (entry, pageCell) ->
+                    if (entry in visibleEntries && !pageCell.isDefault) {
+                        val span = entrySpanCache.getOrPut(entry) { finePageSpanOf(entry, p1TallScreen) }
+                        val at = pageCellOffsetPx(pageCell, cellPx, gridOrigin)
+                        val gridRect = HudRectPx(
+                            at.x,
+                            at.y,
+                            at.x + span.cols * cellPx,
+                            at.y + span.rows * cellPx
+                        )
+                        val measured = local(entryRects[entry])?.takeIf { it.width > 0 && it.height > 0 }
+                        add(
+                            if (measured != null) {
+                                HudRectPx(
+                                    minOf(gridRect.left, measured.left),
+                                    minOf(gridRect.top, measured.top),
+                                    maxOf(gridRect.right, measured.right),
+                                    maxOf(gridRect.bottom, measured.bottom)
+                                )
+                            } else {
+                                gridRect
+                            }
+                        )
+                    }
+                }
+                val actionSpan = fineTopActionSpan(p1TallScreen)
+                val settingsAt = pageCellOffsetPx(settingsCellNow, cellPx, gridOrigin)
+                add(
+                    HudRectPx(
+                        settingsAt.x,
+                        settingsAt.y,
+                        settingsAt.x + actionSpan.cols * cellPx,
+                        settingsAt.y + actionSpan.rows * cellPx
+                    )
+                )
+                topActionCellsNow.forEach { (action, cell) ->
+                    if (!experimentalOn && action == HudTopAction.SPLIT) return@forEach
+                    val at = pageCellOffsetPx(cell, cellPx, gridOrigin)
+                    val gridRect = HudRectPx(
+                        at.x,
+                        at.y,
+                        at.x + actionSpan.cols * cellPx,
+                        at.y + actionSpan.rows * cellPx
+                    )
+                    val measured = local(topActionRects[action])?.takeIf { it.width > 0 && it.height > 0 }
+                    add(
+                        if (measured != null) {
+                            HudRectPx(
+                                minOf(gridRect.left, measured.left),
+                                minOf(gridRect.top, measured.top),
+                                maxOf(gridRect.right, measured.right),
+                                maxOf(gridRect.bottom, measured.bottom)
+                            )
+                        } else {
+                            gridRect
+                        }
+                    )
+                }
+                local(actionBarRectWin)?.takeIf { it.width > 0 && it.height > 0 }?.let { bar ->
+                    add(HudRectPx(bar.left, bar.top, bar.right, bar.bottom))
+                }
+            }
+            val rotateEdgePadPx = maxOf(
+                fineLeftInsetPx,
+                gridOrigin.x,
+                with(density) { (if (p1TallScreen) 16.dp else 12.dp).roundToPx() }
+            )
+            val rotatePos = resolveDockRotateButtonOffsetPx(
+                dockRect = HudRectPx(
+                    dockBlockRectPx.left,
+                    dockBlockRectPx.top,
+                    dockBlockRectPx.right,
+                    dockBlockRectPx.bottom
+                ),
+                obstacles = rotateObstacles,
+                areaW = wPxNow,
+                areaH = hPxNow,
+                buttonSizePx = rotateSizePx,
+                gapPx = rotateGapPx,
+                edgePadPx = rotateEdgePadPx,
+                obstaclePadPx = with(density) { 4.dp.roundToPx() },
+                stepPx = cellPx.coerceAtLeast(1)
+            )
+            val rotateDp = with(density) { rotateSizePx.toDp() }
+            Box(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .offset { IntOffset(rotatePos.x, rotatePos.y) }
+                    .size(rotateDp)
+                    .graphicsLayer { alpha = dockRotateAlpha }
+                    .then(
+                        if (dockRotateVisible) {
+                            Modifier.clickable {
+                                val st = liveFineSnapState.value
+                                if (st.wPx > 0 && st.hPx > 0 && st.cellPx > 0) {
+                                    val box = editorFineGridBox(st.wPx, st.hPx, st.cellPx, st.origin)
+                                    val rotated = draft.rotateDockCcw90()
+                                    val newSpan = fineDockSpanOf(st.showLens, rotated.dockRotationDeg, st.tallScreen)
+                                    val oldAt = pageCellOffsetPx(st.dockCell, st.cellPx, st.origin)
+                                    val centerX = oldAt.x + st.dockSpan.cols * st.cellPx / 2f
+                                    val centerY = oldAt.y + st.dockSpan.rows * st.cellPx / 2f
+                                    val newLeft = centerX - newSpan.cols * st.cellPx / 2f
+                                    val newTop = centerY - newSpan.rows * st.cellPx / 2f
+                                    val wanted = fineNearestCellForTopLeftPx(
+                                        topLeftX = newLeft,
+                                        topLeftY = newTop,
+                                        originX = st.origin.x,
+                                        originY = st.origin.y,
+                                        cellPx = st.cellPx
+                                    )
+                                    val occupied = occupiedInFineState(st, box, null, null, true)
+                                    val landed = fineBlockDropOf(wanted, newSpan, occupied, box)
+                                    val defDock = defaultDockFineCellOf(box, showLens = st.showLens, rotationDeg = rotated.dockRotationDeg, tallScreen = st.tallScreen)
+                                    val target = if (landed == defDock) HudPageCell.DEFAULT else landed
+                                    draft = rotated.withDockPageCell(target)
+                                    dockRotateVisible = true
+                                    dockRotateTick++
+                                }
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .wotaGlass(
+                        tier = WotaGlass.thin,
+                        shape = CircleShape,
+                        tint = Color(0xFF14171D),
+                        tintAlpha = 0.82f,
+                        borderColor = Color.White,
+                        borderAlpha = 0.34f
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.RotateLeft,
+                    contentDescription = stringResource(R.string.hud_edit_dock_rotate),
+                    tint = Color.White.copy(alpha = 0.92f),
+                    modifier = Modifier.size(with(density) { (rotateSizePx * 0.52f).toDp() })
+                )
+            }
         }
 
         // ---- 操作栏（**必须是根 Box 的最后一个子节点**，画在捕获层之上，任务 #79 任务一）
@@ -1109,7 +1571,17 @@ fun HudLayoutEditorScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             Modifier
                 .align(Alignment.Center)
                 .offset(y = (-64).dp)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .onGloballyPositioned { coords ->
+                    val b = coords.boundsInWindow()
+                    val r = IntRect(
+                        b.left.roundToInt(),
+                        b.top.roundToInt(),
+                        b.right.roundToInt(),
+                        b.bottom.roundToInt()
+                    )
+                    if (actionBarRectWin != r) actionBarRectWin = r
+                },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(WotaSpace.xs)
         ) {
@@ -1235,30 +1707,260 @@ private fun IntRect?.containsPoint(x: Int, y: Int): Boolean =
  * 预览框必须按**整块**画：只画一档的话，拖一枚 72dp 的姿态仪时框子只有 34dp 高，
  * 松手之后那颗却占着三档——"看着在一格、落在三格"就是这一条没接上时的现象。
  */
+private data class LensMagnetConfig(
+    val currentlyInDock: Boolean,
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+    val detachPadPx: Float,
+    val attachPadPx: Float
+)
+
+private data class FineEditorSnapState(
+    val wPx: Int,
+    val hPx: Int,
+    val cellPx: Int,
+    val origin: HudPointPx,
+    val effectiveCells: Map<HudEntry, HudPageCell>,
+    val topActionCells: Map<HudTopAction, HudPageCell>,
+    val dockCell: HudPageCell,
+    val dockSpan: GridSpan,
+    val showLens: Boolean,
+    val tallScreen: Boolean,
+    val experimentalOn: Boolean,
+    val defaultCells: Map<HudEntry, HudPageCell>,
+    val defaultTopActionCells: Map<HudTopAction, HudPageCell>
+)
+
 private data class PageGridSnap(
     val cell: HudPageCell,
     val span: GridSpan,
-    val cellPx: Int
+    val cellPx: Int,
+    val origin: HudPointPx
 )
+
+private fun editorFineGridBox(
+    wPx: Int,
+    hPx: Int,
+    cellPx: Int,
+    origin: HudPointPx
+): GridBox = pageGridBoxOf(wPx, hPx, cellPx, origin.x, origin.y)
+
+private fun occupiedInFineState(
+    st: FineEditorSnapState,
+    box: GridBox,
+    excludeEntry: HudEntry?,
+    excludeTopAction: HudTopAction?,
+    excludeDock: Boolean
+): Set<HudPageCell> = fineOccupiedPageCells(
+    effectiveEntryCells = st.effectiveCells,
+    topActionCells = st.topActionCells,
+    dockCell = st.dockCell,
+    dockSpan = st.dockSpan,
+    settingsReserved = fineSettingsReservedCells(box, st.tallScreen),
+    excludeEntry = excludeEntry,
+    excludeTopAction = excludeTopAction,
+    excludeDock = excludeDock,
+    tallScreen = st.tallScreen
+)
+
+private fun resolveEditorFineCells(
+    draft: HudLayoutTable,
+    visibleEntries: Set<HudEntry>,
+    wPx: Int,
+    hPx: Int,
+    cellPx: Int,
+    origin: HudPointPx,
+    tallScreen: Boolean,
+    isLandscape: Boolean,
+    topButtonsCount: Int = 5
+): Map<HudEntry, HudPageCell> {
+    if (wPx <= 0 || hPx <= 0 || cellPx <= 0) return emptyMap()
+    val box = pageGridBoxOf(wPx, hPx, cellPx, origin.x, origin.y)
+    val defaults = defaultFinePageCellsOf(visibleEntries, box, tallScreen, isLandscape, topButtonsCount = topButtonsCount)
+    return effectiveFinePageCells(draft, defaults, visibleEntries, box, tallScreen)
+}
+
+private fun resolveEditorDefaultFineCells(
+    visibleEntries: Set<HudEntry>,
+    wPx: Int,
+    hPx: Int,
+    cellPx: Int,
+    origin: HudPointPx,
+    tallScreen: Boolean,
+    isLandscape: Boolean,
+    topButtonsCount: Int = 5
+): Map<HudEntry, HudPageCell> {
+    if (wPx <= 0 || hPx <= 0 || cellPx <= 0) return emptyMap()
+    val box = editorFineGridBox(wPx, hPx, cellPx, origin)
+    return defaultFinePageCellsOf(visibleEntries, box, tallScreen, isLandscape, topButtonsCount = topButtonsCount)
+}
 
 private fun computePageSnap(
     entry: HudEntry,
     pointer: Offset,
-    wPx: Int,
-    hPx: Int,
-    cellPx: Int,
-    pageCells: Map<HudEntry, HudPageCell>
+    st: FineEditorSnapState
 ): PageGridSnap? {
-    if (wPx <= 0 || hPx <= 0 || cellPx <= 0) return null
-    val box = pageGridBoxOf(wPx, hPx, cellPx)
-    val span = railPageSpanOf(entry)
-    val halfW = span.cols * cellPx / 2
-    val halfH = span.rows * cellPx / 2
-    val topLeftX = (pointer.x.roundToInt() - halfW).coerceAtLeast(0)
-    val topLeftY = (pointer.y.roundToInt() - halfH).coerceAtLeast(0)
-    val wanted = pageCellAtPointer(topLeftX, topLeftY, 0, 0, cellPx)
-    val landed = railPageDropOf(wanted, pageCells, entry, box)
-    return PageGridSnap(cell = landed, span = span, cellPx = cellPx)
+    if (st.wPx <= 0 || st.hPx <= 0 || st.cellPx <= 0) return null
+    val box = editorFineGridBox(st.wPx, st.hPx, st.cellPx, st.origin)
+    val span = finePageSpanOf(entry, st.tallScreen)
+    val halfW = span.cols * st.cellPx / 2f
+    val halfH = span.rows * st.cellPx / 2f
+    val wanted = fineNearestCellForTopLeftPx(
+        topLeftX = pointer.x - halfW,
+        topLeftY = pointer.y - halfH,
+        originX = st.origin.x,
+        originY = st.origin.y,
+        cellPx = st.cellPx
+    )
+    val occupied = occupiedInFineState(st, box, excludeEntry = entry, excludeTopAction = null, excludeDock = false)
+    val landed = fineBlockDropOf(
+        wanted = wanted,
+        span = span,
+        occupiedCells = occupied,
+        box = box
+    )
+    return PageGridSnap(cell = landed, span = span, cellPx = st.cellPx, origin = st.origin)
+}
+
+private fun computeTopActionSnap(
+    action: HudTopAction,
+    pointer: Offset,
+    st: FineEditorSnapState
+): PageGridSnap? {
+    if (st.wPx <= 0 || st.hPx <= 0 || st.cellPx <= 0) return null
+    val box = editorFineGridBox(st.wPx, st.hPx, st.cellPx, st.origin)
+    val span = fineTopActionSpan(st.tallScreen)
+    val halfW = span.cols * st.cellPx / 2f
+    val halfH = span.rows * st.cellPx / 2f
+    val wanted = fineNearestCellForTopLeftPx(
+        topLeftX = pointer.x - halfW,
+        topLeftY = pointer.y - halfH,
+        originX = st.origin.x,
+        originY = st.origin.y,
+        cellPx = st.cellPx
+    )
+    val occupied = occupiedInFineState(st, box, excludeEntry = null, excludeTopAction = action, excludeDock = false)
+    val landed = fineBlockDropOf(
+        wanted = wanted,
+        span = span,
+        occupiedCells = occupied,
+        box = box
+    )
+    return PageGridSnap(cell = landed, span = span, cellPx = st.cellPx, origin = st.origin)
+}
+
+private fun computeDockSnap(
+    st: FineEditorSnapState,
+    shift: Offset
+): PageGridSnap? {
+    if (st.wPx <= 0 || st.hPx <= 0 || st.cellPx <= 0) return null
+    val box = editorFineGridBox(st.wPx, st.hPx, st.cellPx, st.origin)
+    val base = pageCellOffsetPx(st.dockCell, st.cellPx, st.origin)
+    val wanted = fineNearestCellForTopLeftPx(
+        topLeftX = base.x + shift.x,
+        topLeftY = base.y + shift.y,
+        originX = st.origin.x,
+        originY = st.origin.y,
+        cellPx = st.cellPx
+    )
+    val occupied = occupiedInFineState(st, box, excludeEntry = null, excludeTopAction = null, excludeDock = true)
+    val landed = fineBlockDropOf(
+        wanted = wanted,
+        span = st.dockSpan,
+        occupiedCells = occupied,
+        box = box
+    )
+    return PageGridSnap(cell = landed, span = st.dockSpan, cellPx = st.cellPx, origin = st.origin)
+}
+
+/** 右上角功能钮/固定设置钮（3×3 细格），可带固定锁标识。 */
+@Composable
+private fun EditorTopActionTile(
+    image: ImageVector,
+    description: String,
+    cellPx: Int,
+    modifier: Modifier = Modifier,
+    locked: Boolean = false
+) {
+    val side = with(LocalDensity.current) { (cellPx * 3).toDp() }
+    Box(
+        modifier = modifier.size(side),
+        contentAlignment = Alignment.Center
+    ) {
+        WotaTopIconButton(
+            image = image,
+            description = description,
+            onClick = {},
+            selected = false,
+            size = 34.dp,
+            iconSize = 16.dp,
+            hitSize = WotaHit.iconButton,
+            corner = 9.dp
+        )
+        if (locked) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .size(14.dp)
+                    .background(Color(0xFF14171D), CircleShape)
+                    .wotaGlass(
+                        tier = WotaGlass.thin,
+                        shape = CircleShape,
+                        borderColor = Color.White,
+                        borderAlpha = 0.28f
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Lock,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier.size(10.dp)
+                )
+            }
+        }
+    }
+}
+
+/** 镜头脱离底栏后独立落在细网格中的可拖拽控件。 */
+@Composable
+private fun EditorLensTile(
+    label: String,
+    subLabel: String?,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier = modifier
+            .wotaGlass(
+                tier = WotaGlass.thin,
+                shape = shape,
+                tint = Color(0xFF14171D),
+                tintAlpha = 0.72f,
+                borderColor = Color.White,
+                borderAlpha = 0.22f
+            )
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = label,
+            style = WotaType.caption.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+            color = Color.White,
+            maxLines = 1
+        )
+        if (!subLabel.isNullOrEmpty()) {
+            Text(
+                text = subLabel,
+                style = WotaType.caption.copy(fontSize = 9.5.sp),
+                color = Color.White.copy(alpha = 0.62f),
+                maxLines = 1
+            )
+        }
+    }
 }
 
 private data class GridSnap(

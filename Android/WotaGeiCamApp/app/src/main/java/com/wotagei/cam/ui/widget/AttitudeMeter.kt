@@ -143,13 +143,15 @@ fun AttitudeCard(roll: Float, pitch: Float, enabled: Boolean, card: Boolean = tr
     val clampedDensity = Density(baseDensity.density, baseDensity.fontScale.coerceAtMost(1.04f))
     val shape = RoundedCornerShape(WotaShape.level5)
     val surfaceModifier = if (card) {
+        // 黑色背景板拉高至极高透明（不达 100%：图示态 92% 透明 / 数值态 86% 透明），
+        // 保留微弱深底轮廓感，中心点、水平垂直线与同心圆环维持原样不改。
         Modifier.wotaGlass(
             tier = WotaGlass.regular,
             shape = shape,
-            tint = HudAdaptive.darkGlassFillColor(bright, Color(0xFF1A1A20)),
-            tintAlpha = if (bright) 0.56f else 0.54f,
+            tint = Color.Black,
+            tintAlpha = if (numeric) 0.14f else 0.08f,
             borderColor = HudAdaptive.borderColor(bright),
-            borderAlpha = HudAdaptive.borderAlpha(bright, 0.24f),
+            borderAlpha = if (bright) 0.18f else 0.14f,
         )
     } else {
         Modifier

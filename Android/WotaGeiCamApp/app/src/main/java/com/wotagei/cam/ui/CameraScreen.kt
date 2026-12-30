@@ -31,12 +31,16 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -62,6 +66,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -69,6 +74,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.CompareArrows
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.ui.zIndex
 import androidx.compose.material.icons.outlined.Accessibility
@@ -76,6 +82,8 @@ import androidx.compose.material.icons.outlined.Cameraswitch
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Flip
 import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Remove
@@ -87,6 +95,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -192,6 +201,7 @@ import com.wotagei.cam.core.HudItem
 import com.wotagei.cam.core.LensType
 import com.wotagei.cam.core.MediaAccessState
 import com.wotagei.cam.core.RenderMode
+import com.wotagei.cam.skill.SkillRepository
 import com.wotagei.cam.stance.PreviewStreamGeometry
 import com.wotagei.cam.stance.StanceFeature
 import com.wotagei.cam.core.isMediaStoreVideoUri
@@ -206,6 +216,7 @@ import com.wotagei.cam.core.WotaParams
 import com.wotagei.cam.core.WotaTiers
 import com.wotagei.cam.core.popupWidthCapPx
 import com.wotagei.cam.media.SeriesStore
+import com.wotagei.cam.media.VideoThumbnail
 import com.wotagei.cam.media.formatDuration
 import com.wotagei.cam.media.persistPickReadPermission
 import com.wotagei.cam.media.rememberMediaRepo
@@ -224,6 +235,8 @@ import com.wotagei.cam.player.rememberPlayerEngine
 import com.wotagei.cam.ui.design.EmberThumbStyle
 import com.wotagei.cam.ui.design.GlassSurface
 import com.wotagei.cam.ui.design.drawEmberTrackAndThumb
+import com.wotagei.cam.ui.design.isEmberSliderEnabled
+import com.wotagei.cam.ui.design.observeEmberDragPointer
 import com.wotagei.cam.ui.design.rememberEmberSliderInteraction
 import com.wotagei.cam.ui.theme.MonoStyle
 import com.wotagei.cam.core.ArcConvertMode
@@ -309,6 +322,7 @@ import com.wotagei.cam.ui.dialog.lensLabelRes
 import com.wotagei.cam.ui.dialog.observed
 import com.wotagei.cam.ui.dialog.shutterText
 import com.wotagei.cam.ui.dialog.sizeText
+import com.wotagei.cam.ui.skill.SkillPickerDialog
 import com.wotagei.cam.ui.theme.WotaAccent
 import com.wotagei.cam.ui.theme.WotaBg
 import com.wotagei.cam.ui.theme.WotaDivider
@@ -378,6 +392,75 @@ private fun WotaIconButton(
     )
 }
 
+@Composable
+private fun SplitChromeIconButton(
+    image: ImageVector,
+    description: String,
+    selected: Boolean = false,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    WotaTopIconButton(
+        image = image,
+        description = description,
+        onClick = onClick,
+        modifier = modifier,
+        selected = selected,
+        onLongClick = onLongClick,
+        size = 24.dp,
+        iconSize = 13.dp,
+        hitSize = 28.dp,
+        corner = 7.dp
+    )
+}
+
+@Composable
+private fun SplitCompactRecordButton(
+    recording: Boolean,
+    busy: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics { contentDescription = if (recording) "停止录制" else "开始录制" },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.45f))
+                .border(2.dp, Color.White.copy(alpha = 0.92f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            when {
+                busy -> CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    color = Color.White,
+                    strokeWidth = 2.dp
+                )
+                recording -> Box(
+                    modifier = Modifier
+                        .size(11.dp)
+                        .clip(RoundedCornerShape(2.5.dp))
+                        .background(Color.White)
+                )
+                else -> Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFE53935))
+                )
+            }
+        }
+    }
+}
+
 /**
  * 从任意 context 往上找宿主 [MainActivity]（`LocalContext` 可能是 ContextThemeWrapper 包出来的）。
  * Activity 级自愈布防要用它——页面手里就有现成的 [CameraController]，不必再按路由回查
@@ -393,7 +476,7 @@ private fun findHostActivity(ctx: Context): MainActivity? {
 }
 
 @Composable
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Suppress("LongMethod")
 fun CameraScreen(
     onOpenGallery: () -> Unit,
@@ -497,6 +580,11 @@ fun CameraScreen(
     val stance = remember(app) { StanceFeature.get(app) }
     val stanceState by stance.state.observed()
     var stanceControlsOpen by remember { mutableStateOf(false) }
+    // 「选择技」弹窗与已选计数（录制文件名前缀来源）
+    val skillRepo = remember(app) { SkillRepository.get(app) }
+    val skillState by skillRepo.state.collectAsState()
+    val skillSelectedCount = skillState.selectedRefs.size
+    var skillPickerOpen by remember { mutableStateOf(false) }
     var stanceOpenedAtMs by remember { mutableLongStateOf(0L) }
     var stanceAnchorRect by remember { mutableStateOf<Rect?>(null) }
     // 模型组装配 + 引擎槽接缝（prepare 幂等；hooks 一次性注入）
@@ -1509,6 +1597,8 @@ fun CameraScreen(
     // 旋转换档先按新方向估算，下一帧实测校正
     var safeW by remember(configuration.orientation) { mutableIntStateOf(configuration.screenWidthDp) }
     var safeH by remember(configuration.orientation) { mutableIntStateOf(configuration.screenHeightDp) }
+    var safeWPx by remember(configuration.orientation) { mutableIntStateOf(0) }
+    var safeHPx by remember(configuration.orientation) { mutableIntStateOf(0) }
     // #70 A 定版「横屏永远同行」的判据：就用这两行已经在用的那个 orientation（同一个真源，不另造第二套
     // "横屏"定义，比如按窗口宽高比现推——那会和这里复位 safeW/safeH 的条件分叉）
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -1520,9 +1610,9 @@ fun CameraScreen(
     // 分屏入口与设置齿轮**同排**（都在顶栏右端）⇒ 录制页的右端固定件比 core 里那枚 66f 多一枚图标钮
     // 加一枚同排间距。增量只加在录制页这一侧：编辑页没有分屏入口，它继续用 core 的 66f（两页固定件不同）。
     val splitChromeReserveDp = if (experimentalOn) WotaHit.iconButton.value + TopRowGap.value else 0f
-    // P1-B：顶栏 4 钮改 32×32 方钮（间距 16；实验关时 3 钮），左读数可用宽按实际右端钮组重算；
-    // 与 core 旧预留取大，保证不因新宽度账比旧 66f 更窄。
-    val p1TopButtonCount = if (experimentalOn) HudTopBar.buttonCount else HudTopBar.buttonCount - 1
+    // P1-B：顶栏 4 钮改 32×32 方钮（间距 16；实验关时 3 钮），新增「选择技」钮计入右端固定件释放预留；
+    // 不修改 HudTopBar.buttonCount 既有令牌测试口径，仅在录制页实际预留数加 1（实验开 5 / 关 4）。
+    val p1TopButtonCount = (if (experimentalOn) HudTopBar.buttonCount else HudTopBar.buttonCount - 1) + 1
     val p1TopButtonsReserveDp = HudTopBar.button.size.value * p1TopButtonCount +
         HudTopBar.button.gap.value * (p1TopButtonCount - 1).coerceAtLeast(0) +
         HudEdgePad.value * 2
@@ -1556,7 +1646,7 @@ fun CameraScreen(
     // P1 画布 05（1600×900dp 参考板）：默认布局/默认显隐 profile 下，轨与读数按 05 呈现；
     // 用户自定义过布局/显隐位时回到原表语义（不篡改 hud_layout 持久化数据）。
     val p1LegacyPillProfile = hiddenPills == CamPill.hiddenOf(CamPill.DEFAULT_MASK)
-    val p1DefaultLayout = hudLayout == HudLayoutTable.default()
+    val p1DefaultLayout = isP1DefaultRailsAndReadout(hudLayout)
     val p1TallScreen = safeH >= 800
     val visibleEntries: Set<HudEntry> = buildSet {
         CamPill.ALL.filter { it !in hiddenPills }.filter { p ->
@@ -1671,9 +1761,8 @@ fun CameraScreen(
     val rightRailArea = if (p1TallScreen) {
         rightArea.copy(topAvoidDp = 0, bottomAvoidDp = 0)
     } else {
-        // 水平俯仰仪正居右轨正上方，右轨顶避让让出俯仰仪（44dp + 间距）；右下读数已在右轨左侧不占右轨底部。
-        val levelExtraTop = if (levelInRightRail) 50 else 0
-        rightArea.copy(topAvoidDp = topBarH + levelExtraTop, bottomAvoidDp = 12)
+        // 水平俯仰仪已移至顶栏 AI 站位提示左侧，原右轨上方空间全部让给右栏控件，与左轨上下对称舒展。
+        rightArea.copy(topAvoidDp = topBarH + 6, bottomAvoidDp = 12)
     }
     // 顶栏胶囊组的宽度上限：抽取前它待在 `fillMaxWidth` 的顶栏 Row 里，右边被设置入口顶死，
     // 装不下时靠 Text 的 maxLines+Ellipsis 收；搬进独立可拖容器后没有那层约束了，120% 文本 + 窄窗
@@ -1755,21 +1844,21 @@ fun CameraScreen(
         onDrop = {
             val area = baseArea
             val hDp = if (dockCardH > 0) dockCardH else BottomBarSpaceFallback.value.roundToInt() - 2 * bottomOuterPadDp
-            val y = dockSnapY(
+            val lower = dockLowerY(area, heightDp = hDp, bottomPadDp = bottomOuterPadDp)
+            val snappedY = dockSnapY(
                 area,
                 heightDp = hDp,
                 bottomPadDp = bottomOuterPadDp,
                 gapDp = WotaSpace.s.value.roundToInt(),
                 deltaYDp = pxToDp(dockShiftPx, hudDensity.density)
             )
-            // **只写 y，x 留哨兵**：底栏横向永远由 fillMaxWidth + 居中决定，90↔270 翻转与横竖换档都会
-            // 重新居中快门。旧写法在这里把"当前实测左缘"换算成绝对 x 一起写进表，纯长按不动也会落一个
-            // 绝对值，此后那枚 Dock 就再也不跟可视中心走了（B4 审查 S1 那条设计缺陷）。
-            // 哨兵值取 ZonePlacement.DEFAULT.xDp，与表里"没拖过"的那一轴同一个数。
+            // 落回默认下栏时写回 DEFAULT 哨兵，恢复原生 BottomCenter 贴底对齐，避免原地长按一次就把底栏钉成绝对坐标悬浮；
+            // 只有明确拖过半程切到上栏时才写入上栏绝对 y（x 始终留哨兵以保持水平居中）。
+            val savedY = if (snappedY == lower) ZonePlacement.DEFAULT.yDp else snappedY
             // commit() 返回 false = 没落成盘（重启就回原栏），不许静默，给一句提示
             val ok = WotaSettings.setHudLayout(
                 settingsPrefs,
-                hudLayout.withZonePos(HudZone.BOTTOM, ZonePlacement.DEFAULT.xDp, y)
+                hudLayout.withZonePos(HudZone.BOTTOM, ZonePlacement.DEFAULT.xDp, savedY)
             )
             if (!ok) showTip(app.getString(R.string.hud_edit_save_failed))
             dockDragging = false
@@ -1878,6 +1967,27 @@ fun CameraScreen(
                             }
                         )
                 )
+
+                // 锁定 AE/AF 提示：放在取景器顶部居中，避免原先在右下角与读数控件重叠
+                val motion = LocalMotion.current
+                AnimatedVisibility(
+                    visible = sheet == Sheet.NONE && aeMode == AeMode.LOCK && splitP < 0.99f,
+                    enter = fadeIn(motion.float) + slideInVertically(motion.offset) { -it },
+                    exit = fadeOut(motion.float) + slideOutVertically(motion.offset) { -it },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                        .padding(top = WotaSpace.s)
+                ) {
+                    Text(
+                        text = stringResource(R.string.cam_ae_lock),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = WotaColor.warn,
+                        modifier = Modifier
+                            .wotaCard(WotaShape.pill)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
 
                 // 六项第 4 条：常驻读数从画面左下搬到**录制键右侧**（横屏右手拇指可达），所以预览层里
                 // 只剩画面、参考线、对焦框与点按对焦层；读数块是浮在安全区里的第五枚容器。
@@ -2124,11 +2234,18 @@ fun CameraScreen(
         if (zoneRects[zone] != rect) zoneRects[zone] = rect
     }
 
+    var rootStageSize by remember { mutableStateOf(IntSize.Zero) }
+    var splitTopChromePx by remember { mutableIntStateOf(0) }
+    var splitBottomChromePx by remember { mutableIntStateOf(0) }
+
     Box(
         modifier
             .fillMaxSize()
             .background(WotaBg)
-            .onSizeChanged { deviceDegrees = readDeviceDegrees(context) }
+            .onSizeChanged {
+                deviceDegrees = readDeviceDegrees(context)
+                if (it != rootStageSize) rootStageSize = it
+            }
     ) {
         // 画面先铺满整屏，五枚容器浮在它上面：横竖屏共用一套布局，各自那条不透明黑带随之消失。
         // 容器统一放进这层套了 safeDrawingPadding() 的盒子里——它就是位置表 (x, y) 的坐标参考，
@@ -2151,6 +2268,11 @@ fun CameraScreen(
             val volume = HudEntry.of(CamPill.VOLUME)
             (p1RightOrder + listOf(volume))
                 .filter { it in visibleEntries }
+                .map { HudGridItem(it, GridCell.DEFAULT) }
+        } else if (hudLayout.cellsOf(HudZone.RIGHT).isEmpty()) {
+            // 右轨未摆自定义格子时直接走默认流式列表（剔除独立俯仰仪后不保留预计算 row=3..6 造成顶部大片空洞）
+            hudLayout.visibleOrderOf(HudZone.RIGHT, visibleEntries)
+                .let { list -> if (levelFromRightRail) list.filterNot { it == levelDockEntry } else list }
                 .map { HudGridItem(it, GridCell.DEFAULT) }
         } else if (levelFromRightRail) {
             rightRailAll.filterNot { it.entry == levelDockEntry }
@@ -2177,13 +2299,66 @@ fun CameraScreen(
         } else {
             hudLayout.gridItems(HudZone.READOUT, gridPlan)
         }
-        // 分屏（用户第 3 项）：把**完整录制页**（预览 + HUD 五容器 + 各覆盖层）压到左半屏。
-        // **只做 graphicsLayer 变换，布局参数一个都没动** ⇒ 已调好的参数/参考线/用户摆过的位置
-        // 全部结构性保持（什么都没重排，只是整层做了个变换）。splitP 由 animateFloatAsState 驱动，
+        // 全站 GCD 细网格共享真源：同时驱动常规录制页解耦渲染与分屏左半页上下横轨中线划分
+        val fineCellPxNow = finePageCellPx(p1TallScreen, hudDensity.density)
+        val safeWPxNow = if (safeWPx > 0) safeWPx else with(hudDensity) { safeW.dp.roundToPx() }
+        val safeHPxNow = if (safeHPx > 0) safeHPx else with(hudDensity) { safeH.dp.roundToPx() }
+        val fineLeftInsetPx = with(hudDensity) { HudEdgePad.roundToPx() }
+        val fineOrigin = finePageGridOriginPx(safeWPxNow, safeHPxNow, fineLeftInsetPx, fineCellPxNow)
+        val fineBox = pageGridBoxOf(safeWPxNow, safeHPxNow, fineCellPxNow, fineOrigin.x, fineOrigin.y)
+        val fineVisibleEntries = if (p1ReadoutProfile) {
+            visibleEntries + setOf(HudEntry.of(HudItem.EV), HudEntry.of(HudItem.WB))
+        } else {
+            visibleEntries
+        }
+        val defaultFineCells = defaultFinePageCellsOf(
+            visibleEntries = fineVisibleEntries,
+            box = fineBox,
+            tallScreen = p1TallScreen,
+            isLandscape = isLandscape,
+            topButtonsCount = p1TopButtonCount
+        )
+        val effectiveFineCells = effectiveFinePageCells(
+            layout = hudLayout,
+            defaultCells = defaultFineCells,
+            visibleEntries = fineVisibleEntries,
+            box = fineBox,
+            tallScreen = p1TallScreen
+        )
+        val effectiveTopActions = effectiveTopActionCells(
+            layout = hudLayout,
+            box = fineBox,
+            experimentalOn = experimentalOn,
+            tallScreen = p1TallScreen
+        )
+        val showLensInBottomDock = lensInBottomDock && hudLayout.pageCellOf(lensEntry) == null
+        val dockCellNow = effectiveDockFineCell(
+            layout = hudLayout,
+            box = fineBox,
+            showLens = showLensInBottomDock,
+            tallScreen = p1TallScreen
+        )
+        val dockSpanNow = fineDockSpanOf(
+            showLens = showLensInBottomDock,
+            rotationDeg = hudLayout.dockRotationDeg,
+            tallScreen = p1TallScreen
+        )
+        val dockBlockAt = pageCellOffsetPx(dockCellNow, fineCellPxNow, fineOrigin)
+        val stageW = (if (rootStageSize.width > 0) rootStageSize.width else safeWPxNow).coerceAtLeast(1).toFloat()
+        val stageH = (if (rootStageSize.height > 0) rootStageSize.height else safeHPxNow).coerceAtLeast(1).toFloat()
+        val previewAr = if (size.height > 0) size.width.toFloat() / size.height.toFloat() else (16f / 9f)
+        val contentW = if (stageW / stageH > previewAr) stageH * previewAr else stageW
+        val contentH = if (stageW / stageH > previewAr) stageH else stageW / previewAr
+        val topChromePx = (if (splitTopChromePx > 0) splitTopChromePx else with(hudDensity) { 82.dp.roundToPx() }).toFloat()
+        val botChromePx = (if (splitBottomChromePx > 0) splitBottomChromePx else with(hudDensity) { 88.dp.roundToPx() }).toFloat()
+        val availW = stageW * 0.5f
+        val availH = (stageH - topChromePx - botChromePx).coerceAtLeast(stageH * 0.28f)
+        val containScale = minOf(availW / contentW.coerceAtLeast(1f), availH / contentH.coerceAtLeast(1f)).coerceIn(0.25f, 1f)
+        val targetCx = stageW * 0.25f
+        val targetCy = topChromePx + availH * 0.5f
+        // 分屏（用户第 3 项）：把**完整录制页**（取景器 + 参考线/站位线）Fit/Contain 等比居中到左半屏上下黑区之间。
+        // 只做 graphicsLayer 变换，布局参数一个都没动 ⇒ 不重建预览 Surface / GL 会话。splitP 由 animateFloatAsState 驱动，
         // 是变换动画不是布局动画，不撞 #81。
-        // transformOrigin 取**左缘中点**：缩放后 x' = origin.x + (x − origin.x)·s = x·s（origin.x = 0）
-        // ⇒ 内容自然收进左半屏，无需额外 translationX；y 以中线为原点 ⇒ 纵向保持居中。
-        // 参数/参考线"保持"不需要任何搬运代码，它来自"没重排"这个结构事实。
         var previewStageBounds by remember { mutableStateOf(Rect.Zero) }
         val previewContentRect = remember(previewStageBounds, size.width, size.height) {
             val b = previewStageBounds
@@ -2206,10 +2381,12 @@ fun CameraScreen(
             Modifier
                 .matchParentSize()
                 .graphicsLayer {
-                    transformOrigin = TransformOrigin(0f, 0.5f)
-                    val s = 1f - SPLIT_SQUEEZE * splitP
+                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                    val s = 1f + (containScale - 1f) * splitP
                     scaleX = s
                     scaleY = s
+                    translationX = (targetCx - stageW * 0.5f) * splitP
+                    translationY = (targetCy - stageH * 0.5f) * splitP
                 }
         ) {
             previewStage(
@@ -2234,12 +2411,15 @@ fun CameraScreen(
                                 .union(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
                         )
                         .onSizeChanged {
+                            if (it.width != safeWPx) safeWPx = it.width
+                            if (it.height != safeHPx) safeHPx = it.height
                             val w = with(hudDensity) { it.width.toDp().value.roundToInt() }
                             val h = with(hudDensity) { it.height.toDp().value.roundToInt() }
                             if (w != safeW) safeW = w
                             if (h != safeH) safeH = h
                         }
                 ) {
+                    val railSpinOutP = (splitP * 1.8f).coerceIn(0f, 1f)
                     // 顶栏那排的固定件（设置入口 + 告警条）实测高回报给竖 Dock 当上边界（S2-1）
                     HudTopChrome(
                         audioDegraded = ui.audioDegraded,
@@ -2262,7 +2442,10 @@ fun CameraScreen(
                         // 修复后残余面仍存在，按"预想所有问题"口径在取景态就告知
                         approxManual = !fps.exact && fps.enabled && aeMode == AeMode.MANUAL,
                         onSettingsClick = { if (recording) lockTip() else onOpenSettings() },
-                        onHeightChanged = { if (topBarH != it) topBarH = it }
+                        onHeightChanged = { if (topBarH != it) topBarH = it },
+                        modifier = Modifier.graphicsLayer {
+                            alpha = (1f - railSpinOutP).coerceIn(0f, 1f)
+                        }
                     )
                     // 分屏入口：与设置齿轮**同级**的固定件（同一排右端）。它是"开/关分屏"的开关，
                     // 不是可拖动/可隐藏的胶囊 ⇒ 不进 hud_pills 掩码、不进位置表、不进 pillAnchorWriters。
@@ -2273,12 +2456,27 @@ fun CameraScreen(
                             image = Icons.Outlined.Splitscreen,
                             description = stringResource(R.string.cam_split),
                             selected = splitOn,
-                            onClick = { if (recording) lockTip() else splitOn = !splitOn },
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                // 让到齿轮左侧：右缘按「设计留白 + 齿轮宽 + 同排间距」退，令牌全部来自同一套
-                                // （HudEdgePad/TopRowGap 是 HudTopChrome 那排自己的令牌，不新造间距数字）
-                                .padding(end = HudEdgePad + WotaHit.iconButton + TopRowGap, top = TopTopPad)
+                            onClick = {
+                                if (splitP < 0.5f) {
+                                    if (recording) lockTip() else splitOn = !splitOn
+                                }
+                            },
+                            modifier = if (p1DefaultLayout) {
+                                val at = effectiveTopActions[HudTopAction.SPLIT]?.let {
+                                    pageCellOffsetPx(it, fineCellPxNow, fineOrigin)
+                                } ?: HudPointPx(-9999, -9999)
+                                Modifier
+                                    .align(Alignment.TopStart)
+                                    .offset { IntOffset(at.x, at.y) }
+                                    .size(with(hudDensity) { (fineCellPxNow * 3).toDp() })
+                                    .graphicsLayer { alpha = (1f - railSpinOutP).coerceIn(0f, 1f) }
+                            } else {
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    // 让到齿轮左侧：右缘按「设计留白 + 齿轮宽 + 同排间距」退，令牌全部来自同一套
+                                    // （HudEdgePad/TopRowGap 是 HudTopChrome 那排自己的令牌，不新造间距数字）
+                                    .padding(end = HudEdgePad + WotaHit.iconButton + TopRowGap, top = TopTopPad)
+                            }
                         )
                     }
                     // 站位指示线圆钮（2026-10-27 二轮定版）：分屏钮**左侧**、同款圆形（同一
@@ -2291,36 +2489,113 @@ fun CameraScreen(
                         description = stringResource(R.string.cam_marker),
                         selected = markerControlsOpen || markerColorPop,
                         onClick = {
-                            // 两个浮层互斥：点圆钮只翻控件层，顺手收掉选色窗与 AI 站位窗；记录开窗时刻防同一点击误关
-                            val next = !markerControlsOpen
-                            markerControlsOpen = next
-                            if (next) {
-                                markerOpenedAtMs = SystemClock.uptimeMillis()
-                                markerColorPop = false
+                            if (splitP < 0.5f) {
+                                // 两个浮层互斥：点圆钮只翻控件层，顺手收掉选色窗与 AI 站位窗；记录开窗时刻防同一点击误关
+                                val next = !markerControlsOpen
+                                markerControlsOpen = next
+                                if (next) {
+                                    markerOpenedAtMs = SystemClock.uptimeMillis()
+                                    markerColorPop = false
+                                    stanceControlsOpen = false
+                                    pop = null
+                                }
+                                Log.i(TAG_UI, "marker 控件层 toggle open=$markerControlsOpen")
+                            }
+                        },
+                        onLongClick = {
+                            if (splitP < 0.5f) {
+                                markerColorPop = true
+                                markerColorOpenedAtMs = SystemClock.uptimeMillis()
+                                markerControlsOpen = false
                                 stanceControlsOpen = false
                                 pop = null
                             }
-                            Log.i(TAG_UI, "marker 控件层 toggle open=$markerControlsOpen")
                         },
-                        onLongClick = {
-                            markerColorPop = true
-                            markerColorOpenedAtMs = SystemClock.uptimeMillis()
-                            markerControlsOpen = false
-                            stanceControlsOpen = false
-                            pop = null
-                        },
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(
-                                end = HudEdgePad + (WotaHit.iconButton + TopRowGap) * 2,
-                                top = TopTopPad
-                            )
-                            // 锚点实测（含分屏缩放等变换）：浮层按这枚矩形贴到圆钮正下方
-                            .onGloballyPositioned {
-                                val r = it.boundsInWindow()
-                                if (markerAnchorRect != r) markerAnchorRect = r
-                            }
+                        modifier = if (p1DefaultLayout) {
+                            val at = effectiveTopActions[HudTopAction.MARKER]?.let {
+                                pageCellOffsetPx(it, fineCellPxNow, fineOrigin)
+                            } ?: HudPointPx(-9999, -9999)
+                            Modifier
+                                .align(Alignment.TopStart)
+                                .offset { IntOffset(at.x, at.y) }
+                                .size(with(hudDensity) { (fineCellPxNow * 3).toDp() })
+                                .graphicsLayer { alpha = (1f - railSpinOutP).coerceIn(0f, 1f) }
+                                .onGloballyPositioned {
+                                    val r = it.boundsInWindow()
+                                    if (splitP < 0.5f && markerAnchorRect != r) markerAnchorRect = r
+                                }
+                        } else {
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(
+                                    end = HudEdgePad + (WotaHit.iconButton + TopRowGap) * 2,
+                                    top = TopTopPad
+                                )
+                                // 锚点实测（含分屏缩放等变换）：浮层按这枚矩形贴到圆钮正下方
+                                .onGloballyPositioned {
+                                    val r = it.boundsInWindow()
+                                    if (splitP < 0.5f && markerAnchorRect != r) markerAnchorRect = r
+                                }
+                        }
                     )
+                    // 选择技圆钮：水平俯仰仪与 AI 站位提示之间（可进细网格编辑，选技数量 > 0 时显示角标）
+                    Box(
+                        modifier = if (p1DefaultLayout) {
+                            val at = effectiveTopActions[HudTopAction.SKILL]?.let {
+                                pageCellOffsetPx(it, fineCellPxNow, fineOrigin)
+                            } ?: HudPointPx(-9999, -9999)
+                            Modifier
+                                .align(Alignment.TopStart)
+                                .offset { IntOffset(at.x, at.y) }
+                                .size(with(hudDensity) { (fineCellPxNow * 3).toDp() })
+                                .graphicsLayer { alpha = (1f - railSpinOutP).coerceIn(0f, 1f) }
+                        } else {
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(
+                                    end = HudEdgePad + (WotaHit.iconButton + TopRowGap) * 4,
+                                    top = TopTopPad
+                                )
+                                .size(WotaHit.iconButton)
+                        },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        WotaIconButton(
+                            image = Icons.Default.List,
+                            description = stringResource(R.string.skill_picker_entry),
+                            selected = skillPickerOpen || skillSelectedCount > 0,
+                            onClick = {
+                                if (splitP < 0.5f) {
+                                    skillPickerOpen = true
+                                    markerControlsOpen = false
+                                    markerColorPop = false
+                                    stanceControlsOpen = false
+                                    pop = null
+                                }
+                            }
+                        )
+                        if (skillSelectedCount > 0) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = (-1).dp, y = 1.dp)
+                                    .heightIn(min = 14.dp)
+                                    .widthIn(min = 14.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF2563EB))
+                                    .border(0.75.dp, Color(0xFF93C5FD), CircleShape)
+                                    .padding(horizontal = 3.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (skillSelectedCount > 99) "99+" else skillSelectedCount.toString(),
+                                    style = TextStyle(fontSize = 8.sp, lineHeight = 10.sp, fontWeight = FontWeight.Bold),
+                                    color = Color.White,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                     // 站位提示圆钮（方案 32 M3b）：站位线钮**左侧**（padding 系数 *3）、同款
                     // 圆形（同一 size/glyph 令牌）。点按 = 开/关高透光学玻璃浮层（StancePopupContent）。
                     // 叠加/播报不进成片，且录制开始会自动关闭功能（§5.1）。
@@ -2329,25 +2604,42 @@ fun CameraScreen(
                         description = "站位提示",
                         selected = stanceControlsOpen,
                         onClick = {
-                            val next = !stanceControlsOpen
-                            stanceControlsOpen = next
-                            if (next) {
-                                stanceOpenedAtMs = SystemClock.uptimeMillis()
-                                markerControlsOpen = false
-                                markerColorPop = false
-                                pop = null
+                            if (splitP < 0.5f) {
+                                val next = !stanceControlsOpen
+                                stanceControlsOpen = next
+                                if (next) {
+                                    stanceOpenedAtMs = SystemClock.uptimeMillis()
+                                    markerControlsOpen = false
+                                    markerColorPop = false
+                                    pop = null
+                                }
                             }
                         },
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(
-                                end = HudEdgePad + (WotaHit.iconButton + TopRowGap) * 3,
-                                top = TopTopPad
-                            )
-                            .onGloballyPositioned {
-                                val r = it.boundsInWindow()
-                                if (stanceAnchorRect != r) stanceAnchorRect = r
-                            }
+                        modifier = if (p1DefaultLayout) {
+                            val at = effectiveTopActions[HudTopAction.STANCE]?.let {
+                                pageCellOffsetPx(it, fineCellPxNow, fineOrigin)
+                            } ?: HudPointPx(-9999, -9999)
+                            Modifier
+                                .align(Alignment.TopStart)
+                                .offset { IntOffset(at.x, at.y) }
+                                .size(with(hudDensity) { (fineCellPxNow * 3).toDp() })
+                                .graphicsLayer { alpha = (1f - railSpinOutP).coerceIn(0f, 1f) }
+                                .onGloballyPositioned {
+                                    val r = it.boundsInWindow()
+                                    if (splitP < 0.5f && stanceAnchorRect != r) stanceAnchorRect = r
+                                }
+                        } else {
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(
+                                    end = HudEdgePad + (WotaHit.iconButton + TopRowGap) * 3,
+                                    top = TopTopPad
+                                )
+                                .onGloballyPositioned {
+                                    val r = it.boundsInWindow()
+                                    if (splitP < 0.5f && stanceAnchorRect != r) stanceAnchorRect = r
+                                }
+                        }
                     )
                     // Y55：浮层**内容**实测宽上限（不是只钳滑杆）。右缘目标 = 锚点右缘与右 Dock 槽
                     // 左缘取小（与 [MarkerPopupPosition] 同源），再让出左缘最小边距：内容宽不超
@@ -2361,10 +2653,14 @@ fun CameraScreen(
                             fallback = 304.dp
                         )
                     }
-                    val markerRightKeepOutPx = remember(rightDockSlotRect, attitudeCardRect) {
+                    val markerRightKeepOutPx = remember(rightDockSlotRect, attitudeCardRect, markerAnchorRect) {
+                        // 俯仰仪默认在顶栏与 AI 站位提示同行，不与下方弹出的站位线浮层纵向相交；
+                        // 仅当用户手动将俯仰仪拖到顶栏按钮下方纵带时，才纳入右侧保留区避让。
+                        val attitudeBelowTopRow = attitudeCardRect != null &&
+                            (markerAnchorRect == null || attitudeCardRect!!.top >= markerAnchorRect!!.bottom)
                         listOfNotNull(
                             rightDockSlotRect?.left,
-                            attitudeCardRect?.left
+                            if (attitudeBelowTopRow) attitudeCardRect?.left else null
                         ).minOrNull()?.roundToInt()
                     }
                     val markerPopupMaxWidth = remember(markerAnchorRect, rightDockSlotRect, attitudeCardRect, hudDensity) {
@@ -2592,72 +2888,91 @@ fun CameraScreen(
                                                 .fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Box(
-                                                Modifier
-                                                    .weight(1f)
-                                                    .height(34.dp),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                val fraction = (
-                                                    (markerSpread - MarkerLines.MIN_SPREAD) /
-                                                        (MarkerLines.MAX_SPREAD - MarkerLines.MIN_SPREAD)
-                                                    ).coerceIn(0f, 1f)
+                                            val emberEnabled = isEmberSliderEnabled()
+                                            if (emberEnabled) {
                                                 val (emberState, emberInteraction) = rememberEmberSliderInteraction(enabled = true)
-                                                Canvas(
+                                                Box(
                                                     Modifier
-                                                        .fillMaxWidth()
+                                                        .weight(1f)
                                                         .height(34.dp)
+                                                        .observeEmberDragPointer(enabled = true, state = emberState),
+                                                    contentAlignment = Alignment.Center
                                                 ) {
-                                                    val inset = 7.dp.toPx()
-                                                    val startX = inset
-                                                    val endX = (size.width - inset).coerceAtLeast(startX)
-                                                    val thumbX = startX + (endX - startX) * fraction
-                                                    drawEmberTrackAndThumb(
-                                                        startX = startX,
-                                                        endX = endX,
-                                                        thumbX = thumbX,
-                                                        cy = size.height / 2f,
-                                                        trackHeightPx = 3.5.dp.toPx(),
-                                                        thumbRadiusPx = 6.dp.toPx(),
-                                                        idleTrackColor = Color.White.copy(alpha = 0.24f),
-                                                        activeEnabled = true,
-                                                        heat = emberState.heat,
-                                                        phase = emberState.phase,
-                                                        dragDir = emberState.dragDir,
-                                                        thumbStyle = EmberThumbStyle.LIQUID_PEARL
+                                                    val fraction = (
+                                                        (markerSpread - MarkerLines.MIN_SPREAD) /
+                                                            (MarkerLines.MAX_SPREAD - MarkerLines.MIN_SPREAD)
+                                                        ).coerceIn(0f, 1f)
+                                                    Canvas(
+                                                        Modifier
+                                                            .fillMaxWidth()
+                                                            .height(34.dp)
+                                                    ) {
+                                                        val inset = 7.dp.toPx()
+                                                        val startX = inset
+                                                        val endX = (size.width - inset).coerceAtLeast(startX)
+                                                        val thumbX = startX + (endX - startX) * fraction
+                                                        drawEmberTrackAndThumb(
+                                                            startX = startX,
+                                                            endX = endX,
+                                                            thumbX = thumbX,
+                                                            cy = size.height / 2f,
+                                                            trackHeightPx = 3.5.dp.toPx(),
+                                                            thumbRadiusPx = 6.dp.toPx(),
+                                                            idleTrackColor = Color.White.copy(alpha = 0.24f),
+                                                            activeEnabled = true,
+                                                            heat = emberState.heat,
+                                                            phase = emberState.phase,
+                                                            dragDir = emberState.dragDir,
+                                                            thumbStyle = EmberThumbStyle.LIQUID_PEARL,
+                                                            tailEnergy = emberState.tailEnergy,
+                                                            tailDir = emberState.tailDir
+                                                        )
+                                                    }
+                                                    Slider(
+                                                        value = markerSpread,
+                                                        onValueChange = {
+                                                            val clamped = MarkerLines.clampSpread(it)
+                                                            val span = MarkerLines.MAX_SPREAD - MarkerLines.MIN_SPREAD
+                                                            if (span > 0f) {
+                                                                emberState.onValueChanged((clamped - MarkerLines.MIN_SPREAD) / span)
+                                                            }
+                                                            params.markerSpread.value = clamped
+                                                        },
+                                                        onValueChangeFinished = {
+                                                            emberState.onDragEnd()
+                                                            persist.flush()
+                                                        },
+                                                        interactionSource = emberInteraction,
+                                                        valueRange = MarkerLines.MIN_SPREAD..MarkerLines.MAX_SPREAD,
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .height(34.dp),
+                                                        colors = SliderDefaults.colors(
+                                                            thumbColor = Color.Transparent,
+                                                            activeTrackColor = Color.Transparent,
+                                                            inactiveTrackColor = Color.Transparent,
+                                                            activeTickColor = Color.Transparent,
+                                                            inactiveTickColor = Color.Transparent,
+                                                            disabledThumbColor = Color.Transparent,
+                                                            disabledActiveTrackColor = Color.Transparent,
+                                                            disabledInactiveTrackColor = Color.Transparent,
+                                                            disabledActiveTickColor = Color.Transparent,
+                                                            disabledInactiveTickColor = Color.Transparent
+                                                        ),
+                                                        thumb = { Box(Modifier.size(12.dp)) },
+                                                        track = { Box(Modifier.fillMaxWidth().height(34.dp)) }
                                                     )
                                                 }
+                                            } else {
+                                                // 无动画模式：恢复原版 Material3 间距滑块
                                                 Slider(
                                                     value = markerSpread,
                                                     onValueChange = {
-                                                        val clamped = MarkerLines.clampSpread(it)
-                                                        val span = MarkerLines.MAX_SPREAD - MarkerLines.MIN_SPREAD
-                                                        if (span > 0f) {
-                                                            emberState.onValueChanged((clamped - MarkerLines.MIN_SPREAD) / span)
-                                                        }
-                                                        params.markerSpread.value = clamped
+                                                        params.markerSpread.value = MarkerLines.clampSpread(it)
                                                     },
-                                                    onValueChangeFinished = {
-                                                        emberState.onDragEnd()
-                                                        persist.flush()
-                                                    },
-                                                    interactionSource = emberInteraction,
+                                                    onValueChangeFinished = { persist.flush() },
                                                     valueRange = MarkerLines.MIN_SPREAD..MarkerLines.MAX_SPREAD,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .height(34.dp),
-                                                    colors = SliderDefaults.colors(
-                                                        thumbColor = Color.Transparent,
-                                                        activeTrackColor = Color.Transparent,
-                                                        inactiveTrackColor = Color.Transparent,
-                                                        activeTickColor = Color.Transparent,
-                                                        inactiveTickColor = Color.Transparent,
-                                                        disabledThumbColor = Color.Transparent,
-                                                        disabledActiveTrackColor = Color.Transparent,
-                                                        disabledInactiveTrackColor = Color.Transparent,
-                                                        disabledActiveTickColor = Color.Transparent,
-                                                        disabledInactiveTickColor = Color.Transparent
-                                                    )
+                                                    modifier = Modifier.weight(1f)
                                                 )
                                             }
                                             Text(
@@ -2928,36 +3243,6 @@ fun CameraScreen(
                     }
                     val hudEdgePadPx = with(hudDensity) { HudEdgePad.toPx() }
                     val hudRootView = LocalView.current.rootView
-                    // 右上独立水平俯仰仪：图示态 42×42dp，中心距右缘 6+21=27dp，与右轨中心 8+19=27dp 严格 0dp 垂直对齐；
-                    // zIndex 略高于右轨，切到数值态（自撑高不裁字）时依然完整清晰可见。
-                    if (levelFromRightRail && levelEnabled) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .zIndex(2f)
-                                .padding(
-                                    top = topBarH.dp + 4.dp,
-                                    end = if (p1TallScreen) 16.dp else (HudEdgePad - 2.dp)
-                                )
-                                // 实测矩形喂给 marker 浮层右缘保留区（min(俯仰仪左缘, 右轨左缘)）。
-                                .onGloballyPositioned {
-                                    val r = it.boundsInWindow()
-                                    if (r != attitudeCardRect) attitudeCardRect = r
-                                }
-                                .graphicsLayer {
-                                    val s = dockSlide.value
-                                    translationX = s * (attitudeCardRect?.let { (hudRootView.width - it.left).coerceAtLeast(0f) + hudEdgePadPx } ?: 0f)
-                                    alpha = (1f - s).coerceIn(0f, 1f)
-                                }
-                        ) {
-                            AttitudeCard(
-                                roll = roll,
-                                pitch = pitch,
-                                enabled = levelEnabled,
-                                card = true
-                            )
-                        }
-                    }
                     // #73 取证钩子生效时的标识：顶栏正中一枚胶囊，写明钉住的进度与时长倍率。
                     // 钩子关着（release / debug / 没带 adb extra）时它**根本不组合**，所以截图里看见它
                     // 就等于这张是钩子态，不会把钉住的中间帧当成正常渲染写进验收结论。
@@ -2984,12 +3269,264 @@ fun CameraScreen(
                     // 脱离那行 Row 就没有布局兜底了，字宽估算是纯算术，估算偏了只会从右缘溢出去。
                     // 顶栏左读数紧贴屏幕上方并与右上 4 钮顶部齐平（手机短屏 8dp，平板大屏 18dp），
                     // 彻底消除录制页上方大片空余。
-                    // 用户在编辑器通过「图标与网格对齐」自由摆放的控件，从默认容器中剔除并在下方全屏页格层精确渲染
                     val pagePinned = hudLayout.pageCells.filterKeys { it in visibleEntries }
                     val containerVisible = visibleEntries - pagePinned.keys
                     val containerGridPlan = gridPlan.copy(visible = containerVisible)
-                    // 顶栏左读数保留大 R 圆角曲屏（Mate60Pro 等）安全左距（HudEdgePad 8 + start 14 + TopSegment 6 = 28dp），
-                    // 避免非直板大圆角物理切割左上角文字像素。
+                    val unifiedRailSpec = com.wotagei.cam.ui.design.HudRailSpec.unifiedFor(p1TallScreen)
+                    val unifiedReadoutSpec = com.wotagei.cam.ui.design.HudReadoutSpec.unifiedFor(p1TallScreen)
+                    val railSpinShiftPx = with(hudDensity) { 64.dp.toPx() }
+
+                    if (p1DefaultLayout) {
+                        // ---- 全控件独立解耦 GCD 细网格层（默认态与自定义态 100% 与编辑页同源）：
+                        // 拖动任意 1 颗控件后，其余所有控件坐标纹丝不动，零自动填补、零连坐位移。
+
+                        // 录制中保留顶栏 `● REC + 计时` 状态条（常态不占位，与独立细网格画幅/容量解耦共存）
+                        if (splitP < 0.99f) {
+                            HudZoneBox(
+                                zone = HudZone.TOP,
+                                placement = placementOf(HudZone.TOP),
+                                area = baseArea,
+                                modifier = Modifier
+                                    .widthIn(max = topBarMaxWidthDp)
+                                    .padding(start = if (p1TallScreen) 16.dp else 14.dp)
+                                    .graphicsLayer {
+                                        val base = if (recording) 1f else (1f - dockSlide.value).coerceIn(0f, 1f)
+                                        alpha = (base * (1f - railSpinOutP).coerceIn(0f, 1f)).coerceIn(0f, 1f)
+                                    },
+                                nativeTopMinDp = if (p1TallScreen) 18 else 10,
+                                onCardRect = { putCardRect(HudZone.TOP, it) }
+                            ) {
+                                HudTopZone(emptyList(), hudCtx)
+                            }
+                        }
+
+                        // 底部居中快门 Dock（细网格同源定位 + 旋转 + 镜头脱离/吸附）
+                        if (sheet == Sheet.NONE && splitP < 0.99f) {
+                            val dockBoxW = with(hudDensity) { (dockSpanNow.cols * fineCellPxNow).toDp() }
+                            val dockBoxH = with(hudDensity) { (dockSpanNow.rows * fineCellPxNow).toDp() }
+                            val canDockDrag = hudLayout.dockPageCellOf() == null && hudLayout.dockRotationDeg == 0
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopStart)
+                                    .offset { IntOffset(dockBlockAt.x, dockBlockAt.y) }
+                                    .size(dockBoxW, dockBoxH)
+                                    .graphicsLayer {
+                                        val s = dockSlide.value
+                                        if (canDockDrag && dockDragging) {
+                                            translationY = dockShiftPx
+                                        } else if (s > 0f) {
+                                            val top = (zoneRects[HudZone.BOTTOM] ?: IntRect.Zero).top
+                                            val dist = if (top > 0) (hudRootView.height - top).coerceAtLeast(0) else hudRootView.height / 3
+                                            translationY = s * (dist + hudEdgePadPx)
+                                        }
+                                        alpha = ((1f - railSpinOutP).coerceIn(0f, 1f) * (1f - s).coerceIn(0f, 1f)).coerceIn(0f, 1f)
+                                    }
+                                    .onGloballyPositioned {
+                                        val b = it.boundsInWindow()
+                                        putCardRect(
+                                            HudZone.BOTTOM,
+                                            IntRect(
+                                                b.left.roundToInt(),
+                                                b.top.roundToInt(),
+                                                b.right.roundToInt(),
+                                                b.bottom.roundToInt()
+                                            )
+                                        )
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                HudBottomZone(
+                                    showLens = showLensInBottomDock,
+                                    ctx = hudCtx,
+                                    drag = if (canDockDrag) dockDrag else null,
+                                    frostVisible = !docksOut,
+                                    rotationDeg = hudLayout.dockRotationDeg
+                                )
+                            }
+                        }
+
+                        // 全站所有独立解耦控件按 GCD 细网格精确落位
+                        CompositionLocalProvider(
+                            com.wotagei.cam.ui.design.LocalHudRailSpec provides unifiedRailSpec,
+                            com.wotagei.cam.ui.design.LocalHudReadoutSpec provides unifiedReadoutSpec
+                        ) {
+                            effectiveFineCells.forEach { (entry, pageCell) ->
+                                if (entry !in fineVisibleEntries || pageCell.isDefault) return@forEach
+                                if (splitP >= 0.99f) return@forEach
+                                val pill = entry.pill
+                                val isTopInfo = pill == CamPill.SIZE || pill == CamPill.STORAGE
+                                val isLevel = pill == CamPill.LEVEL
+                                val isRailTool = pill != null && pill in SPLIT_RAIL_PILLS
+                                // 非顶栏/非轨道项在曲线面板打开时隐藏
+                                if (!isTopInfo && !isRailTool && !isLevel && sheet != Sheet.NONE) return@forEach
+
+                                val at = pageCellOffsetPx(pageCell, fineCellPxNow, fineOrigin)
+                                val span = finePageSpanOf(entry, p1TallScreen)
+                                val boxW = with(hudDensity) { (span.cols * fineCellPxNow).toDp() }
+                                val boxH = with(hudDensity) { (span.rows * fineCellPxNow).toDp() }
+                                val isLeftAligned = entry.kind == HudEntryKind.READOUT || isTopInfo
+                                val boxAlignment = if (isLeftAligned) Alignment.CenterStart else Alignment.Center
+                                val onLeftHalf = pageCell.col * 2 + span.cols < fineBox.cols
+                                val slideDistPx = with(hudDensity) { 96.dp.toPx() }
+                                val spinHide = (1f - railSpinOutP).coerceIn(0f, 1f)
+
+                                Box(
+                                    Modifier
+                                        .align(Alignment.TopStart)
+                                        .then(if (isLevel) Modifier.zIndex(2f) else Modifier)
+                                        .offset { IntOffset(at.x, at.y) }
+                                        .size(boxW, boxH)
+                                        .then(
+                                            if (isRailTool && !onLeftHalf && pageCell.col >= fineBox.cols - 4) {
+                                                Modifier.onGloballyPositioned {
+                                                    if (splitP < 0.5f) {
+                                                        val r = it.boundsInWindow()
+                                                        if (rightDockSlotRect != r) rightDockSlotRect = r
+                                                    }
+                                                }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .graphicsLayer {
+                                            val s = dockSlide.value
+                                            when {
+                                                isTopInfo -> {
+                                                    alpha = (if (recording) 1f else (1f - s).coerceIn(0f, 1f)) * spinHide
+                                                }
+                                                isRailTool -> {
+                                                    val slideX = if (onLeftHalf) -s * slideDistPx else s * slideDistPx
+                                                    translationX = slideX
+                                                    rotationZ = 90f * railSpinOutP
+                                                    // 与中线分栏一致：左半屏控件向上旋入上栏，右半屏控件向下旋入下栏
+                                                    translationY = (if (onLeftHalf) -railSpinShiftPx else railSpinShiftPx) * railSpinOutP
+                                                    alpha = ((1f - s) * spinHide).coerceIn(0f, 1f)
+                                                }
+                                                isLevel -> {
+                                                    if (pageCell.row <= 2) {
+                                                        translationY = -s * slideDistPx * 0.5f
+                                                    } else {
+                                                        translationX = (if (onLeftHalf) -s else s) * slideDistPx
+                                                    }
+                                                    alpha = ((1f - s) * spinHide).coerceIn(0f, 1f)
+                                                }
+                                                entry.kind == HudEntryKind.READOUT -> {
+                                                    translationY = s * slideDistPx
+                                                    alpha = ((1f - s) * spinHide).coerceIn(0f, 1f)
+                                                }
+                                                else -> {
+                                                    translationX = (if (onLeftHalf) -s else s) * slideDistPx
+                                                    alpha = ((1f - s) * spinHide).coerceIn(0f, 1f)
+                                                }
+                                            }
+                                        },
+                                    contentAlignment = boxAlignment
+                                ) {
+                                    if (isLevel) {
+                                        Box(
+                                            Modifier
+                                                .wrapContentSize(unbounded = true, align = Alignment.CenterEnd)
+                                                .onGloballyPositioned {
+                                                    if (splitP < 0.5f) {
+                                                        val r = it.boundsInWindow()
+                                                        if (r != attitudeCardRect) attitudeCardRect = r
+                                                    }
+                                                }
+                                        ) {
+                                            AttitudeCard(
+                                                roll = roll,
+                                                pitch = pitch,
+                                                enabled = levelEnabled,
+                                                card = true
+                                            )
+                                        }
+                                    } else if (pill == CamPill.LENS) {
+                                        val clicksOk = !docksOut && splitP < 0.35f
+                                        val lensShape = RoundedCornerShape(14.dp)
+                                        Column(
+                                            modifier = Modifier
+                                                .size(
+                                                    with(hudDensity) { (fineCellPxNow * 3.5f).toDp() },
+                                                    with(hudDensity) { (fineCellPxNow * 3.15f).toDp() }
+                                                )
+                                                .wotaGlass(
+                                                    tier = WotaGlass.thin,
+                                                    shape = lensShape,
+                                                    tint = Color(0xFF14171D),
+                                                    tintAlpha = 0.72f,
+                                                    borderColor = Color.White,
+                                                    borderAlpha = 0.22f
+                                                )
+                                                .clickable(enabled = clicksOk, onClick = hudCtx.onOpenLensPanel)
+                                                .then(if (splitP < 0.5f) hudCtx.anchorOf(entry) else Modifier)
+                                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Text(
+                                                text = hudCtx.lensLabel,
+                                                style = TextStyle(
+                                                    fontSize = 11.sp,
+                                                    lineHeight = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = Color.White,
+                                                maxLines = 1
+                                            )
+                                            if (!hudCtx.lensSubLabel.isNullOrEmpty()) {
+                                                Text(
+                                                    text = hudCtx.lensSubLabel,
+                                                    style = TextStyle(fontSize = 9.5.sp, lineHeight = 11.sp),
+                                                    color = Color.White.copy(alpha = 0.62f),
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        val tier = if (entry.kind == HudEntryKind.PILL && !isTopInfo) {
+                                            com.wotagei.cam.ui.design.WotaChipTier.Dock
+                                        } else {
+                                            chipTierFor(hudLayout.sourceZoneOf(entry))
+                                        }
+                                        HudEntryItem(
+                                            entry = entry,
+                                            ctx = hudCtx,
+                                            tier = tier,
+                                            clicksAccepted = !docksOut && splitP < 0.35f
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                    // ---- 历史旧版自定义容器布局兼容分支 ----
+                    if (levelFromRightRail && levelEnabled) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .zIndex(2f)
+                                .padding(
+                                    top = TopTopPad,
+                                    end = HudEdgePad + (WotaHit.iconButton + TopRowGap) * p1TopButtonCount
+                                )
+                                .onGloballyPositioned {
+                                    val r = it.boundsInWindow()
+                                    if (r != attitudeCardRect) attitudeCardRect = r
+                                }
+                                .graphicsLayer {
+                                    val s = dockSlide.value
+                                    translationY = -s * (with(hudDensity) { 48.dp.toPx() })
+                                    alpha = (1f - s).coerceIn(0f, 1f)
+                                }
+                        ) {
+                            AttitudeCard(
+                                roll = roll,
+                                pitch = pitch,
+                                enabled = levelEnabled,
+                                card = true
+                            )
+                        }
+                    }
                     HudZoneBox(
                         zone = HudZone.TOP,
                         placement = placementOf(HudZone.TOP),
@@ -3005,7 +3542,6 @@ fun CameraScreen(
                     ) {
                         HudTopZone(hudLayout.visibleOrderOf(HudZone.TOP, containerVisible), hudCtx)
                     }
-                    // 左右两轨绝对对称共享规格：杜绝左 5 右 4 各自降档导致的“左小右大”视觉失衡。
                     val leftItemsResolved = if (p1LeftRailEntries != null) {
                         p1LeftRailEntries.filter { it in containerVisible }.map { HudGridItem(it, GridCell.DEFAULT) }
                     } else {
@@ -3024,30 +3560,10 @@ fun CameraScreen(
                     val readoutItemsResolved = readoutDisplayItems.filterNot { it.entry in pagePinned }
                     val leftBandH = zoneBandHeight(HudZone.LEFT, leftRailArea)
                     val rightBandH = zoneBandHeight(HudZone.RIGHT, rightRailArea)
-                    val unifiedRailSpec = if (p1TallScreen) {
-                        com.wotagei.cam.ui.design.HudRailSpec.Standard
-                    } else {
-                        // 手机横屏精密对称档：32dp 光学圆钮 + 15dp 匀称图标 + 8.5sp 阻尼仪表小字，
-                        // 6 颗完整落入 720p 安全区，彻底消除右轨最底「音频」按钮被底边裁切问题。
-                        com.wotagei.cam.ui.design.HudRailSpec(
-                            button = 32.dp,
-                            icon = 15.dp,
-                            label = 8.5.sp,
-                            dotGap = 2.5.dp,
-                            itemGap = 4.dp,
-                            edgeInset = 14.dp,
-                            pitch = 46.dp,
-                            labelLineHeight = 10.5.sp,
-                        )
-                    }
-                    // ---- 左右竖 Dock：分屏开启时同步顺时针旋转 90° 淡出，无缝交棒给左半屏上下横轨 ----
-                    val railSpinOutP = (splitP * 1.8f).coerceIn(0f, 1f)
-                    val railSpinShiftPx = with(hudDensity) { 64.dp.toPx() }
                     if (splitP < 0.99f) {
                         HudZoneBox(
                             zone = HudZone.LEFT,
                             placement = placementOf(HudZone.LEFT),
-                            // 10-01 第 5 项：左 Dock 也读自己的 area（只避真横向重叠的邻居，见 leftArea）
                             area = leftRailArea,
                             modifier = (if (p1TallScreen) Modifier.padding(start = 12.dp) else Modifier)
                                 .graphicsLayer {
@@ -3056,7 +3572,7 @@ fun CameraScreen(
                                     alpha = (1f - railSpinOutP).coerceIn(0f, 1f)
                                 },
                             shiftXPx = { -dockSlide.value * ((zoneRects[HudZone.LEFT] ?: IntRect.Zero).right.coerceAtLeast(0) + hudEdgePadPx) },
-                            nativeTopMinDp = 0,   // 只有 TOP 的原生对齐读它（#69：无默认值必传）
+                            nativeTopMinDp = 0,
                             onCardRect = { putCardRect(HudZone.LEFT, it) }
                         ) {
                             HudDockZone(
@@ -3098,10 +3614,7 @@ fun CameraScreen(
                             )
                         }
                     }
-                    // READOUT/底栏/码率 chip 维持与面板互斥的硬卸载：读数与快门在录制语义里本就不该
-                    // 和面板同屏，这轮只有两枚竖 Dock 换装成滑出动画
                     if (sheet == Sheet.NONE) {
-                        // 弹窗弹出时，右下参数读数与底 Dock 同步向下收起隐藏，彻底避免重叠冲突。
                         HudZoneBox(
                             zone = HudZone.READOUT,
                             placement = placementOf(HudZone.READOUT),
@@ -3111,10 +3624,9 @@ fun CameraScreen(
                                 val dist = if (top > 0) (hudRootView.height - top).coerceAtLeast(0) else hudRootView.height / 3
                                 dockSlide.value * (dist + hudEdgePadPx)
                             },
-                            nativeTopMinDp = 0,   // 同上：非顶栏容器不读这条下限
+                            nativeTopMinDp = 0,
                             onCardRect = { putCardRect(HudZone.READOUT, it) }
                         ) {
-                            // 横屏默认 profile 下使用 Pixso 05 的 3 列 × 2 行紧凑裸文字布局，与底 Dock 同带齐平
                             val effectiveReadoutPerRow = if (p1ReadoutProfile && isLandscape && safeW >= 560) {
                                 3
                             } else {
@@ -3126,7 +3638,6 @@ fun CameraScreen(
                                 zoneBandHeight(HudZone.READOUT, readoutArea),
                                 hudLayout.defaultGridOf(HudZone.READOUT, containerGridPlan),
                                 perRow = effectiveReadoutPerRow,
-                                // 手机短屏：右缘让出右轨（44dp 宽 + 8dp 贴边）与舒适呼吸缝
                                 modifier = Modifier.padding(end = if (p1TallScreen) 0.dp else 56.dp)
                             )
                         }
@@ -3134,8 +3645,6 @@ fun CameraScreen(
                             zone = HudZone.BOTTOM,
                             placement = placementOf(HudZone.BOTTOM),
                             area = baseArea,
-                            // P1-C：Dock 额外底部留白 18（与 BottomBarOuterPadV 6 合为画布 05 的 24）；
-                            // 只加在本容器外层，不改全局常量；zoneRects[BOTTOM] 仍回报 334×88 卡片本体。
                             modifier = Modifier.padding(bottom = DockP1BottomExtraPad),
                             shiftYPx = {
                                 if (dockDragging) {
@@ -3146,7 +3655,7 @@ fun CameraScreen(
                                     dockSlide.value * (dist + hudEdgePadPx)
                                 }
                             },
-                            nativeTopMinDp = 0,   // 同上：非顶栏容器不读这条下限
+                            nativeTopMinDp = 0,
                             onCardRect = { putCardRect(HudZone.BOTTOM, it) },
                             bandExtra = { dockLeftPx ->
                                 BottomBandChips(
@@ -3168,16 +3677,18 @@ fun CameraScreen(
                                 frostVisible = !docksOut
                             )
                         }
-                        // 全屏自由网格落位层：与编辑页共读真实轨距格长（54dp/63dp）与占格表，100% 像素级同源
                         if (pagePinned.isNotEmpty()) {
-                            val pageCellPxNow = railGridCellPx(unifiedRailSpec.pitch.value, hudDensity.density)
+                            val pageCellPxNow = finePageCellPx(p1TallScreen, hudDensity.density)
+                            val safeHPxNow = if (safeHPx > 0) safeHPx else with(hudDensity) { safeH.dp.roundToPx() }
+                            val fineOrigin = finePageGridOriginPx(safeHPxNow, with(hudDensity) { HudEdgePad.roundToPx() }, pageCellPxNow)
                             CompositionLocalProvider(
-                                com.wotagei.cam.ui.design.LocalHudRailSpec provides unifiedRailSpec
+                                com.wotagei.cam.ui.design.LocalHudRailSpec provides unifiedRailSpec,
+                                com.wotagei.cam.ui.design.LocalHudReadoutSpec provides unifiedReadoutSpec
                             ) {
                                 pagePinned.forEach { (entry, pageCell) ->
                                     if (!pageCell.isDefault) {
-                                        val at = pageCellOffsetPx(pageCell, pageCellPxNow)
-                                        val span = railPageSpanOf(entry)
+                                        val at = pageCellOffsetPx(pageCell, pageCellPxNow, fineOrigin)
+                                        val span = finePageSpanOf(entry, p1TallScreen)
                                         val boxW = with(hudDensity) { (span.cols * pageCellPxNow).toDp() }
                                         val boxH = with(hudDensity) { (span.rows * pageCellPxNow).toDp() }
                                         val tier = if (entry.kind == HudEntryKind.PILL &&
@@ -3208,6 +3719,7 @@ fun CameraScreen(
                                 }
                             }
                         }
+                    }
                     }
                 }
             }
@@ -3250,70 +3762,365 @@ fun CameraScreen(
             }
         }
 
-        // 分屏模式专属：左半屏上下黑区横向控件条（压图层之外 1:1 清晰尺寸，由左右竖轨顺时针旋转 90° 展开承接）
+        // 分屏模式专属：左半屏上下黑区承接全量外迁控件（顶部：1:1 状态/画幅容量 + 紧凑俯仰仪 + 4 颗顶栏钮 + 上横轨；
+        // 底部：下横轨 + 紧凑镜头/录制/相册 + 1:1 横向读数条），中间为 Fit/Contain 等比居中的取景器。
         if (splitP > 0.02f) {
-            val splitLeftItems = if (p1LeftRailEntries != null) {
-                p1LeftRailEntries.filter { it in visibleEntries }.map { HudGridItem(it, GridCell.DEFAULT) }
-            } else {
-                hudLayout.visibleOrderOf(HudZone.LEFT, visibleEntries).map { HudGridItem(it, GridCell.DEFAULT) }
-            }
-            val splitRightItems = rightRailItems.filterNot { it.entry in hudLayout.pageCells }
+            val splitRails = splitHorizontalRailsByMidline(effectiveFineCells, fineBox, p1TallScreen)
+            val splitLeftItems = splitRails.top.map { HudGridItem(it, GridCell.DEFAULT) }
+            val splitRightItems = splitRails.bottom.map { HudGridItem(it, GridCell.DEFAULT) }
+            // 分屏上下横轨紧凑光学规格：缩小高度占用，把更多垂直视野空间留给左半屏主体取景器
             val splitRailSpec = com.wotagei.cam.ui.design.HudRailSpec(
-                button = 32.dp,
-                icon = 15.dp,
-                label = 8.5.sp,
-                dotGap = 2.5.dp,
-                itemGap = 8.dp,
-                edgeInset = 10.dp,
-                pitch = 46.dp,
-                labelLineHeight = 10.5.sp,
+                button = 24.dp,
+                icon = 12.5.dp,
+                label = 7.5.sp,
+                dotGap = 1.dp,
+                itemGap = 6.dp,
+                edgeInset = 8.dp,
+                pitch = 36.dp,
+                labelLineHeight = 9.sp,
             )
             val spinInP = ((splitP - 0.22f) / 0.78f).coerceIn(0f, 1f)
             val splitRailHideAlpha = if (sheet != Sheet.NONE || pop != null || stanceControlsOpen) 0f else 1f
-            val spinSlideX = with(LocalDensity.current) { 52.dp.toPx() }
+            val splitClicksOk = splitP >= 0.5f && splitRailHideAlpha > 0.5f
+            val splitChromeAlpha = spinInP * splitRailHideAlpha
+            val splitReadoutItems = listOf(
+                HudItem.SHUTTER, HudItem.ISO, HudItem.EV,
+                HudItem.WB, HudItem.BITRATE, HudItem.FPS
+            ).filter { HudEntry.of(it) in fineVisibleEntries }
             Box(
                 Modifier
                     .align(Alignment.CenterStart)
                     .fillMaxHeight()
                     .fillMaxWidth(0.5f)
-                    .padding(horizontal = 8.dp, vertical = 10.dp)
             ) {
-                // 上方横轨：承接原左竖轨（从 -90° 顺时针旋正至 0° 落入顶部黑区）
-                HudSplitHorizontalRail(
-                    zone = HudZone.LEFT,
-                    items = splitLeftItems,
-                    ctx = hudCtx,
-                    railSpec = splitRailSpec,
-                    clicksAccepted = splitP >= 0.5f && splitRailHideAlpha > 0.5f,
+                // 顶部黑区：1:1 清晰状态/画幅容量 + 紧凑俯仰仪 + 4 颗顶栏钮 + 上横轨
+                Column(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .graphicsLayer {
-                            rotationZ = -90f * (1f - spinInP)
-                            translationX = -spinSlideX * (1f - spinInP)
-                            val sc = 0.86f + 0.14f * spinInP
-                            scaleX = sc
-                            scaleY = sc
-                            alpha = spinInP * splitRailHideAlpha
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .onSizeChanged {
+                            if (it.height != splitTopChromePx) splitTopChromePx = it.height
                         }
-                )
-                // 下方横轨：承接原右竖轨（从 -90° 顺时针旋正至 0° 落入底部黑区）
-                HudSplitHorizontalRail(
-                    zone = HudZone.RIGHT,
-                    items = splitRightItems,
-                    ctx = hudCtx,
-                    railSpec = splitRailSpec,
-                    clicksAccepted = splitP >= 0.5f && splitRailHideAlpha > 0.5f,
+                        .graphicsLayer { alpha = splitChromeAlpha },
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        // 左上 1:1 清晰状态 / 画幅与容量
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (recording || hudCtx.recStateLabel != null) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFFEF4444))
+                                    )
+                                    Text(
+                                        text = "${hudCtx.recStateLabel ?: "REC"} ${hudCtx.elapsedLabel}",
+                                        style = MonoStyle.copy(fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold),
+                                        color = Color(0xFFF8FAFC),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Text(
+                                        text = hudCtx.sizeValueLabel ?: hudCtx.sizeLabel,
+                                        style = TextStyle(fontSize = 9.5.sp, lineHeight = 11.5.sp, fontWeight = FontWeight.SemiBold),
+                                        color = Color(0xFFF8FAFC),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .clickable(enabled = splitClicksOk, onClick = hudCtx.onSizeClick)
+                                            .then(if (splitP >= 0.5f) hudCtx.anchorOf(HudEntry.of(CamPill.SIZE)) else Modifier)
+                                    )
+                                    Text(
+                                        text = hudCtx.capacityLabel,
+                                        style = TextStyle(fontSize = 8.5.sp, lineHeight = 10.5.sp),
+                                        color = if (hudCtx.freeLow) WotaColor.warn else Color(0xFFCBD5E1),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .clickable(enabled = splitClicksOk, onClick = hudCtx.onFreeClick)
+                                            .then(if (splitP >= 0.5f) hudCtx.anchorOf(HudEntry.of(CamPill.STORAGE)) else Modifier)
+                                    )
+                                }
+                            }
+                        }
+                        // 紧凑俯仰仪（保留水平垂直线、圆形线与中心点，底板透明度极高）
+                        if (levelEnabled) {
+                            Box(
+                                Modifier.size(28.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    Modifier
+                                        .wrapContentSize(unbounded = true)
+                                        .graphicsLayer {
+                                            scaleX = 0.64f
+                                            scaleY = 0.64f
+                                        }
+                                ) {
+                                    AttitudeCard(
+                                        roll = roll,
+                                        pitch = pitch,
+                                        enabled = true,
+                                        card = true
+                                    )
+                                }
+                            }
+                        }
+                        // 5 颗顶栏按钮：选择技 / AI 站位提示 / 站位线 / 分屏退出 / 设置
+                        Box(contentAlignment = Alignment.Center) {
+                            SplitChromeIconButton(
+                                image = Icons.Default.List,
+                                description = stringResource(R.string.skill_picker_entry),
+                                selected = skillPickerOpen || skillSelectedCount > 0,
+                                onClick = {
+                                    if (splitClicksOk) {
+                                        skillPickerOpen = true
+                                        stanceControlsOpen = false
+                                        markerControlsOpen = false
+                                        markerColorPop = false
+                                        pop = null
+                                    }
+                                }
+                            )
+                            if (skillSelectedCount > 0) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = (-1).dp, y = 1.dp)
+                                        .heightIn(min = 14.dp)
+                                        .widthIn(min = 14.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF2563EB))
+                                        .border(0.75.dp, Color(0xFF93C5FD), CircleShape)
+                                        .padding(horizontal = 3.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (skillSelectedCount > 99) "99+" else skillSelectedCount.toString(),
+                                        style = TextStyle(fontSize = 8.sp, lineHeight = 10.sp, fontWeight = FontWeight.Bold),
+                                        color = Color.White,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                        SplitChromeIconButton(
+                            image = Icons.Outlined.Accessibility,
+                            description = "站位提示",
+                            selected = stanceControlsOpen,
+                            onClick = {
+                                if (splitClicksOk) {
+                                    val next = !stanceControlsOpen
+                                    stanceControlsOpen = next
+                                    if (next) {
+                                        stanceOpenedAtMs = SystemClock.uptimeMillis()
+                                        markerControlsOpen = false
+                                        markerColorPop = false
+                                        pop = null
+                                    }
+                                }
+                            },
+                            modifier = Modifier.onGloballyPositioned {
+                                if (splitP >= 0.5f) {
+                                    val r = it.boundsInWindow()
+                                    if (stanceAnchorRect != r) stanceAnchorRect = r
+                                }
+                            }
+                        )
+                        SplitChromeIconButton(
+                            image = Icons.Outlined.ViewWeek,
+                            description = stringResource(R.string.cam_marker),
+                            selected = markerControlsOpen || markerColorPop,
+                            onClick = {
+                                if (splitClicksOk) {
+                                    val next = !markerControlsOpen
+                                    markerControlsOpen = next
+                                    if (next) {
+                                        markerOpenedAtMs = SystemClock.uptimeMillis()
+                                        markerColorPop = false
+                                        stanceControlsOpen = false
+                                        pop = null
+                                    }
+                                }
+                            },
+                            onLongClick = {
+                                if (splitClicksOk) {
+                                    markerColorPop = true
+                                    markerColorOpenedAtMs = SystemClock.uptimeMillis()
+                                    markerControlsOpen = false
+                                    stanceControlsOpen = false
+                                    pop = null
+                                }
+                            },
+                            modifier = Modifier.onGloballyPositioned {
+                                if (splitP >= 0.5f) {
+                                    val r = it.boundsInWindow()
+                                    if (markerAnchorRect != r) markerAnchorRect = r
+                                }
+                            }
+                        )
+                        SplitChromeIconButton(
+                            image = Icons.Outlined.Splitscreen,
+                            description = stringResource(R.string.cam_split),
+                            selected = true,
+                            onClick = { if (splitClicksOk) { if (recording) lockTip() else splitOn = false } }
+                        )
+                        SplitChromeIconButton(
+                            image = Icons.Outlined.Settings,
+                            description = stringResource(R.string.cam_settings),
+                            selected = false,
+                            onClick = { if (splitClicksOk) { if (recording) lockTip() else onOpenSettings() } }
+                        )
+                    }
+                    HudSplitHorizontalRail(
+                        zone = HudZone.LEFT,
+                        items = splitLeftItems,
+                        ctx = hudCtx,
+                        railSpec = splitRailSpec,
+                        clicksAccepted = splitClicksOk,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    )
+                }
+                // 底部黑区：下横轨 + 紧凑镜头/录制/相册 + 1:1 横向参数读数条
+                Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .graphicsLayer {
-                            rotationZ = -90f * (1f - spinInP)
-                            translationX = spinSlideX * (1f - spinInP)
-                            val sc = 0.86f + 0.14f * spinInP
-                            scaleX = sc
-                            scaleY = sc
-                            alpha = spinInP * splitRailHideAlpha
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .onSizeChanged {
+                            if (it.height != splitBottomChromePx) splitBottomChromePx = it.height
                         }
-                )
+                        .graphicsLayer { alpha = splitChromeAlpha },
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    HudSplitHorizontalRail(
+                        zone = HudZone.RIGHT,
+                        items = splitRightItems,
+                        ctx = hudCtx,
+                        railSpec = splitRailSpec,
+                        clicksAccepted = splitClicksOk,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 30.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        if (lensEntry in visibleEntries) {
+                            Box(
+                                Modifier
+                                    .height(26.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .wotaGlass(
+                                        tier = WotaGlass.thin,
+                                        shape = RoundedCornerShape(9.dp),
+                                        tint = Color(0xFF14171D),
+                                        tintAlpha = 0.72f,
+                                        borderColor = Color.White,
+                                        borderAlpha = 0.22f
+                                    )
+                                    .clickable(enabled = splitClicksOk, onClick = hudCtx.onOpenLensPanel)
+                                    .then(if (splitP >= 0.5f) hudCtx.anchorOf(lensEntry) else Modifier)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = hudCtx.lensLabel,
+                                    style = TextStyle(fontSize = 8.5.sp, lineHeight = 10.sp, fontWeight = FontWeight.SemiBold),
+                                    color = Color(0xFFF8FAFC),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        SplitCompactRecordButton(
+                            recording = recording,
+                            busy = recStatus == RecordStatus.PREPARE || startQueued,
+                            enabled = splitClicksOk,
+                            onClick = hudCtx.onRecordClick
+                        )
+                        val thumbShape = RoundedCornerShape(7.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(thumbShape)
+                                .background(Color(0xFF14171D).copy(alpha = 0.72f))
+                                .clickable(enabled = splitClicksOk, onClick = hudCtx.onThumbClick),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (hudCtx.lastUri != null) {
+                                VideoThumbnail(
+                                    uri = hudCtx.lastUri,
+                                    modifier = Modifier.matchParentSize(),
+                                    px = 120
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Outlined.PhotoLibrary,
+                                    contentDescription = null,
+                                    tint = Color.White.copy(alpha = 0.86f),
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            splitReadoutItems.forEach { item ->
+                                val value = hudCtx.readoutValue(item)
+                                if (value != null) {
+                                    val entry = HudEntry.of(item)
+                                    Column(
+                                        modifier = Modifier
+                                            .clickable(enabled = splitClicksOk) { hudCtx.onReadoutOpen(item) }
+                                            .then(if (splitP >= 0.5f) hudCtx.anchorOf(entry) else Modifier),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text(
+                                            text = stringResource(item.labelRes),
+                                            style = TextStyle(fontSize = 7.5.sp, lineHeight = 9.sp),
+                                            color = Color(0xFF94A3B8),
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = value,
+                                            style = MonoStyle.copy(
+                                                fontSize = 9.5.sp,
+                                                lineHeight = 11.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            ),
+                                            color = Color(0xFFF8FAFC),
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -3481,6 +4288,9 @@ fun CameraScreen(
         // 画布 84：无相机权限是整页不可用态（居中图标 48 + 标题 15 + 主按钮；不显示播放/HUD 控件）。
         // 放在根层最上方，用不透明底 + 吞掉所有指针事件遮住 HUD/顶栏/缩放等控件；主出口「去系统设置」，
         // 另保留「重试」以沿用原来的重新请求权限/重启预览行为（不新增文案/权限语义）。
+        if (skillPickerOpen) {
+            SkillPickerDialog(onDismiss = { skillPickerOpen = false })
+        }
         if (ui.needsCameraPermission) {
             Box(
                 Modifier
@@ -3552,6 +4362,7 @@ internal fun rightEdgeAnchorOf(anchor: IntRect, areaWidth: Int): IntRect =
  * 分屏时整页的压缩比例：`scale = 1 − SPLIT_SQUEEZE · splitP`，1f 那一帧恰好压到半宽/半高。
  * 这是版面比例（不是机型参数），左右各占半屏的对半分屏由它定义。
  */
+@Suppress("unused")
 private const val SPLIT_SQUEEZE = 0.5f
 
 /**
@@ -4706,7 +5517,7 @@ private class RecordRunner(
             attempt = 0
             healthRestartCount = 0
             sessionArgs = SessionArgs(width, height, fps, sensorOrientation, deviceDegrees, front, arcConvert, captureAudio)
-            sessionStore = VideoStore(app)
+            sessionStore = VideoStore(app, sessionNamePrefix = com.wotagei.cam.skill.SkillRepository.get(app).currentFileNamePrefix())
             // 系列起始时刻：与 sessionStore 同一刻打点（重录沿用同一会话，不刷新）
             sessionStartedAtMs = System.currentTimeMillis()
             // 返回 false = 起录途中被停止请求打断（半成品已由检查点收走），这里补状态收尾

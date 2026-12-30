@@ -166,5 +166,10 @@ class PendingNameTest {
             "p_" + PendingName.stripPendingJunk(".pending-5-n.mp4"),
             PendingName.commitRenameTarget("p_", ".pending-5-n.mp4")
         )
+        // 带技名前缀时处理前缀插在 VID_ 之前（如 雷蛇→天照_30fto24f_VID_…）
+        assertEquals(
+            "雷蛇→天照_30fto24f_VID_x.mp4",
+            PendingName.commitRenameTarget("30fto24f_", ".pending-7-雷蛇→天照_VID_x.mp4")
+        )
     }
 }

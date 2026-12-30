@@ -111,6 +111,22 @@ interface MediaTagDao {
 
     @Query("DELETE FROM media_tag")
     suspend fun clearAll()
+
+    // 标签管理（批量重命名/删除/撤消恢复）：只加纯查询，不改实体/索引/数据库版本
+    @Query("SELECT * FROM media_tag WHERE tag IN (:tags)")
+    suspend fun rowsByTags(tags: List<String>): List<MediaTag>
+
+    @Query("UPDATE OR REPLACE media_tag SET tag = :newTag WHERE tag = :oldTag")
+    suspend fun renameTagEverywhere(oldTag: String, newTag: String): Int
+
+    @Query("DELETE FROM media_tag WHERE tag = :tag")
+    suspend fun deleteTagEverywhere(tag: String): Int
+
+    @Query("DELETE FROM media_tag WHERE tag IN (:tags)")
+    suspend fun deleteTagsEverywhere(tags: List<String>): Int
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIgnore(rows: List<MediaTag>)
 }
 
 @Dao

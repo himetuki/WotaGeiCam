@@ -344,6 +344,10 @@ class StalePendingSweepTest {
         // 反向对照：干净名照旧认（这轮改动没掐掉补入库通道本身）
         assertTrue(StalePendingSweep.isOurClipName("VID_20261007_215822_240.mp4"))
         assertTrue(StalePendingSweep.isOurClipName("30fto24f_VID_20261007_215822_240.mp4"))
+        // 带技名前缀的成片名也认（含 30fto24f 转换前缀）
+        assertTrue(StalePendingSweep.isOurClipName("雷蛇→天照_VID_20261119_120000_000.mp4"))
+        assertTrue(StalePendingSweep.isOurClipName("雷蛇→天照_30fto24f_VID_20261119_120000_000.mp4"))
+        assertFalse(StalePendingSweep.isOurClipName(".pending-9-雷蛇→天照_VID_20261119_120000_000.mp4"))
     }
 
     // ---- 档案归位的覆盖/误删红线（2026-10-18） ----

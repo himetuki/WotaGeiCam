@@ -21,12 +21,24 @@ object PendingName {
     /** MediaProvider 的 pending 临时段：`.pending-<纯数字>-`（id 为纯数字，见类注） */
     private val PENDING_SEG = Regex("""\.pending-\d+-""")
 
+    /** 名字里是否含 MediaProvider pending 临时段 `.pending-<纯数字>-` */
+    fun hasPendingSeg(displayName: String): Boolean = PENDING_SEG.containsMatchIn(displayName)
+
     /** 剥掉名字里所有 pending 临时段；无临时段时原样返回 */
     fun stripPendingJunk(displayName: String): String = PENDING_SEG.replace(displayName, "")
 
-    /** commit 后改名的单一出口：前缀 + 剥净临时段的名字（fetchedName 取到临时名也不怕） */
-    fun commitRenameTarget(prefix: String, fetchedName: String): String =
-        prefix + stripPendingJunk(fetchedName)
+    /**
+     * commit 后改名的单一出口：剥净临时段，并把处理前缀（如 `30fto24f_`）插在 `VID_` 之前：
+     * - 无技名前缀：`VID_x.mp4` + `30fto24f_` → `30fto24f_VID_x.mp4`（与原行为逐字一致）；
+     * - 有技名前缀：`雷蛇→天照_VID_x.mp4` + `30fto24f_` → `雷蛇→天照_30fto24f_VID_x.mp4`。
+     */
+    fun commitRenameTarget(prefix: String, fetchedName: String): String {
+        val clean = stripPendingJunk(fetchedName)
+        if (prefix.isEmpty() || clean.startsWith(prefix)) return if (prefix.isEmpty()) clean else clean
+        val vidIdx = clean.indexOf("VID_")
+        if (vidIdx <= 0) return prefix + clean
+        return clean.substring(0, vidIdx) + prefix + clean.substring(vidIdx)
+    }
 
     /**
      * sidecar 归位用的**成片路径**（2026-10-08 幽灵 sidecar 修复）。

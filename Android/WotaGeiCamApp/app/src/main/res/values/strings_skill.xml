@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="skill_picker_entry">选择技</string>
+    <string name="skill_picker_search_hint">搜索技名…</string>
+    <string name="skill_picker_desc_clear">清空搜索</string>
+    <string name="skill_picker_desc_close">关闭</string>
+    <string name="skill_picker_desc_drag">拖动排序</string>
+    <string name="skill_picker_tab_wiki">Wiki</string>
+    <string name="skill_picker_tab_my">我的</string>
+    <string name="skill_picker_tab_selected_fmt">已选(%1$d)</string>
+    <string name="skill_picker_btn_fetch">拉取</string>
+    <string name="skill_picker_btn_fetching">拉取中…</string>
+    <string name="skill_picker_btn_save_to_my">存到我的</string>
+    <string name="skill_picker_btn_rename">重命名</string>
+    <string name="skill_picker_btn_create">创建</string>
+    <string name="skill_picker_btn_multi">多选</string>
+    <string name="skill_picker_btn_selected_page">已选</string>
+    <string name="skill_picker_btn_delete">删除</string>
+    <string name="skill_picker_btn_confirm">确认</string>
+    <string name="skill_picker_btn_cancel">取消</string>
+    <string name="skill_picker_btn_agree">同意</string>
+    <string name="skill_picker_btn_reject">拒绝</string>
+    <string name="skill_picker_btn_extract_now">立即提取</string>
+
+    <string name="skill_picker_fetch_title">拉取 Wiki 技列表</string>
+    <string name="skill_picker_fetch_confirm">需要联网拉取并本地处理 Wiki 技列表，是否同意？</string>
+    <string name="skill_picker_fetch_failed_fmt">拉取失败：%1$s</string>
+    <string name="skill_picker_fetch_empty">已拉取，但分类中暂无可用技条目</string>
+    <string name="skill_picker_fetch_ok_fmt">已拉取 %1$d 项技</string>
+
+    <string name="skill_picker_verify_title">安全验证（系统 WebView）</string>
+    <string name="skill_picker_verify_hint">请在弹出的系统页面完成人机验证，通过后自动提取技列表</string>
+
+    <string name="skill_picker_empty_wiki_unfetched">尚未拉取 Wiki 列表，点击右上「拉取」获取</string>
+    <string name="skill_picker_empty_wiki_query">Wiki 列表中没有匹配「%1$s」的技</string>
+    <string name="skill_picker_empty_wiki">Wiki 分类暂无技条目</string>
+    <string name="skill_picker_empty_my">还没有自建技，点击右上「创建」添加</string>
+    <string name="skill_picker_empty_my_query">「我的」中没有匹配「%1$s」的技</string>
+    <string name="skill_picker_empty_selected">还没有选择任何技</string>
+    <string name="skill_picker_empty_selected_query">已选中没有匹配「%1$s」的技</string>
+    <string name="skill_picker_empty_source_selected">本页暂无来自该来源的已选技</string>
+
+    <string name="skill_picker_create_title">创建技</string>
+    <string name="skill_picker_create_hint">输入技名称</string>
+    <string name="skill_picker_rename_title">重命名技</string>
+    <string name="skill_picker_rename_hint">输入新名称</string>
+    <string name="skill_picker_name_invalid_fmt">名称不能为空，且不超过 %1$d 字</string>
+    <string name="skill_picker_name_exists">名称已存在</string>
+    <string name="skill_picker_created_fmt">已创建「%1$s」</string>
+
+    <string name="skill_picker_delete_my_title">删除技</string>
+    <string name="skill_picker_delete_my_msg_one">确认从「我的」删除「%1$s」？同时会从已选中移除。</string>
+    <string name="skill_picker_delete_my_msg_many">确认从「我的」删除选中的 %1$d 项？同时会从已选中移除。</string>
+    <string name="skill_picker_delete_selected_title">移除已选技</string>
+    <string name="skill_picker_delete_selected_msg_one">确认从已选中移除「%1$s」？不会删除 Wiki 或「我的」中的源条目。</string>
+    <string name="skill_picker_delete_selected_msg_many">确认从已选中移除选中的 %1$d 项？不会删除源列表。</string>
+
+    <string name="skill_picker_saved_to_my_fmt">已保存 %1$d 项到「我的」</string>
+    <string name="skill_picker_already_in_my">所选技均已存在于「我的」</string>
+    <string name="skill_picker_source_wiki">Wiki</string>
+    <string name="skill_picker_source_my">我的</string>
+    <string name="skill_picker_prefix_preview_fmt">录制前缀：%1$sVID_…</string>
+    <string name="skill_picker_prefix_empty">录制前缀：默认文件名 VID_…</string>
+</resources>
