@@ -107,6 +107,30 @@ export class ArcRateProbe {
   }
 
   /**
+   * 将样本原始 PTS（解码序，可能包含负前导与 B 帧非单调）转为展示序相邻帧距（µs）。
+   * 与 Android ArcRateProbe.presentationDeltasUs 同口径：升序排序后取相邻展示间隔，
+   * `< CLEAN_MIN_US` 的重复/微抖样本跳过且不推进锚点。
+   */
+  static presentationDeltasUs(timestampsUs: Array<number>): Array<number> {
+    if (timestampsUs.length < 2) {
+      return [];
+    }
+    const sorted: Array<number> = timestampsUs.slice().sort((a: number, b: number): number => a - b);
+    const deltas: Array<number> = [];
+    let anchor: number = sorted[0];
+    for (let i = 1; i < sorted.length; i++) {
+      const t: number = sorted[i];
+      const d: number = t - anchor;
+      if (d < ArcRateProbe.CLEAN_MIN_US) {
+        continue;
+      }
+      deltas.push(d);
+      anchor = t;
+    }
+    return deltas;
+  }
+
+  /**
    * 由原始相邻样本帧距（微秒）测源帧率（有理数版）：先滤噪（<1ms 或 >1s 的样本丢弃），
    * 再取中位数吸附已知档位；有效样本不足退回 fallback。帧距在滤噪之前不得降位/取整。
    */

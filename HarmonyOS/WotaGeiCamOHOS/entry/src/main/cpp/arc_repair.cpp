@@ -353,8 +353,8 @@ std::string ArcRepair::Probe(int32_t inFd, int64_t inSize)
         OH_AVSource_Destroy(source);
         return "err:ARC_SOURCE";
     }
-    std::vector<int64_t> deltas;
-    int64_t prevPts = -1;
+    std::vector<int64_t> ptsList;
+    ptsList.reserve(1024);
     int32_t read = 0;
     while (read < kMaxProbeSamples) {
         const OH_AVErrCode ret = OH_AVDemuxer_ReadSampleBuffer(demuxer, static_cast<uint32_t>(videoTrack), buffer);
@@ -365,21 +365,35 @@ std::string ArcRepair::Probe(int32_t inFd, int64_t inSize)
         if (OH_AVBuffer_GetBufferAttr(buffer, &attr) != AV_ERR_OK) {
             break;
         }
-        if (attr.size <= 0) {
+        if (HasEosFlag(attr)) {
             break;
         }
-        read++;
-        if (prevPts >= 0) {
-            const int64_t d = attr.pts - prevPts;
-            if (d >= kCleanMinUs && d <= kCleanMaxUs) {
-                deltas.push_back(d);
-            }
+        if (attr.size <= 0) {
+            continue;
         }
-        prevPts = attr.pts;
+        read++;
+        ptsList.push_back(attr.pts);
     }
     OH_AVBuffer_Destroy(buffer);
     OH_AVDemuxer_Destroy(demuxer);
     OH_AVSource_Destroy(source);
+
+    std::vector<int64_t> deltas;
+    if (ptsList.size() >= 2) {
+        std::sort(ptsList.begin(), ptsList.end());
+        deltas.reserve(ptsList.size() - 1);
+        int64_t anchor = ptsList[0];
+        for (size_t i = 1; i < ptsList.size(); ++i) {
+            const int64_t d = ptsList[i] - anchor;
+            if (d < kCleanMinUs) {
+                continue;
+            }
+            if (d <= kCleanMaxUs) {
+                deltas.push_back(d);
+            }
+            anchor = ptsList[i];
+        }
+    }
 
     result.cleanCount = static_cast<int32_t>(deltas.size());
     if (!deltas.empty()) {

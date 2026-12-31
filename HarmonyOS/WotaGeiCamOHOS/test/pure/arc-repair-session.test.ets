@@ -8,6 +8,8 @@
  * 逐档 NO_NEED）；原音轨硬闸用例随硬闸删除。期望值一律手写字面量。
  * 零平台依赖（不 import @ohos/@kit）。
  */
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { ArcRateProbe, MeasuredSrcFps } from '../../entry/src/main/ets/record/ArcKeepRule';
 import { ArcRepairPlan } from '../../entry/src/main/ets/record/ArcRepairPlan';
 import {
@@ -298,4 +300,141 @@ test('planForTarget 逐档 NO_NEED 与不可行档', (): void => {
   const rate30: MeasuredSrcFps = ArcRateProbe.measuredOf(30, 1);
   assertTrue(ArcRepairSessionModel.targetFeasible(rate30, 24), '30 对 24 可行');
   assertTrue(ArcRepairSessionModel.targetFeasible(rate30, 25), '30 对 25 可行');
+});
+
+// ------------------------------------------------------------------ B 帧展示序帧距
+
+function srcRoot(): string {
+  let dir: string = __dirname;
+  for (let i = 0; i < 6; i++) {
+    if (existsSync(resolve(dir, 'entry/src/main/ets/record/ArcKeepRule.ets'))) {
+      return dir;
+    }
+    dir = resolve(dir, '..');
+  }
+  throw new Error('source root not found from ' + __dirname);
+}
+
+function codeOnly(src: string): string {
+  return src.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/^[ \t]*\/\/.*$/gm, ' ');
+}
+
+function display30(count: number, startUs: number = 0): Array<number> {
+  const out: Array<number> = [];
+  for (let i = 0; i < count; i++) {
+    out.push(startUs + Math.floor(i * 100_000 / 3));
+  }
+  return out;
+}
+
+function display2997(count: number): Array<number> {
+  const out: Array<number> = [];
+  for (let i = 0; i < count; i++) {
+    out.push(Math.floor(i * 1_001_000 / 30));
+  }
+  return out;
+}
+
+function decode1B(display: Array<number>): Array<number> {
+  const out: Array<number> = [];
+  if (display.length === 0) {
+    return out;
+  }
+  out.push(display[0]);
+  for (let p = 2; p < display.length; p += 2) {
+    out.push(display[p]);
+    out.push(display[p - 1]);
+  }
+  if (out.length < display.length) {
+    out.push(display[display.length - 1]);
+  }
+  return out;
+}
+
+function decode2B(display: Array<number>): Array<number> {
+  const out: Array<number> = [];
+  if (display.length === 0) {
+    return out;
+  }
+  out.push(display[0]);
+  for (let anchor = 3; anchor < display.length; anchor += 3) {
+    out.push(display[anchor]);
+    for (let k = anchor - 2; k < anchor; k++) {
+      if (k < display.length) {
+        out.push(display[k]);
+      }
+    }
+  }
+  for (let k = out.length; k < display.length; k++) {
+    out.push(display[k]);
+  }
+  return out;
+}
+
+function decodePyramid3B(display: Array<number>): Array<number> {
+  const out: Array<number> = [];
+  let i = 0;
+  while (i < display.length) {
+    if (i + 4 < display.length) {
+      if (out.length === 0) {
+        out.push(display[i]);
+      }
+      out.push(display[i + 4]);
+      out.push(display[i + 2]);
+      out.push(display[i + 1]);
+      out.push(display[i + 3]);
+      i += 4;
+    } else {
+      out.push(display[i]);
+      i += 1;
+    }
+  }
+  return out;
+}
+
+function naiveDeltas(raw: Array<number>): Array<number> {
+  const deltas: Array<number> = [];
+  for (let i = 1; i < raw.length; i++) {
+    deltas.push(raw[i] - raw[i - 1]);
+  }
+  return deltas;
+}
+
+test('B帧解码序 30fps 经展示序帧距精确测出 30fps 且不误判 NO_NEED', (): void => {
+  const cases: Array<[string, Array<number>]> = [
+    ['1-B', decode1B(display30(90))],
+    ['2-B', decode2B(display30(90))],
+    ['金字塔3-B', decodePyramid3B(display30(90))],
+    ['负PTS前导1-B', decode1B(display30(90, -100_000))],
+  ];
+  for (const [name, raw] of cases) {
+    const rate: MeasuredSrcFps =
+      ArcRateProbe.measuredSrcFps(ArcRateProbe.presentationDeltasUs(raw), 24);
+    assertEq(30, rate.num, `${name} 应精确测出 30/1 分子`);
+    assertEq(1, rate.den, `${name} 应精确测出 30/1 分母`);
+    assertFalse(ArcRepairSessionModel.decideNoNeed(rate, 24), `${name} 30 对 24 不得误判 NO_NEED`);
+    assertFalse(ArcRepairSessionModel.decideNoNeed(rate, 25), `${name} 30 对 25 不得误判 NO_NEED`);
+
+    const legacy: MeasuredSrcFps =
+      ArcRateProbe.measuredSrcFps(naiveDeltas(raw), 24);
+    assertTrue(legacy.roundedInt() <= 15, `${name} 旧解码序应误测 ≤15fps（实际=${legacy.roundedInt()}）`);
+    assertTrue(legacy.atMostInt(24) && legacy.atMostInt(25), `${name} 旧解码序必误判 24/25 NO_NEED`);
+  }
+});
+
+test('B帧解码序 29.97fps 经展示序帧距精确测出 NTSC', (): void => {
+  const rate: MeasuredSrcFps =
+    ArcRateProbe.measuredSrcFps(ArcRateProbe.presentationDeltasUs(decode2B(display2997(90))), 30);
+  assertEq(30000, rate.num, 'NTSC 分子');
+  assertEq(1001, rate.den, 'NTSC 分母');
+  assertFalse(ArcRepairSessionModel.decideNoNeed(rate, 24), '29.97 对 24 需修');
+  assertFalse(ArcRepairSessionModel.decideNoNeed(rate, 25), '29.97 对 25 需修');
+});
+
+test('接线 native 探针按展示序排序 PTS 防 B 帧误判低帧率', (): void => {
+  const cpp: string = codeOnly(readFileSync(resolve(srcRoot(), 'entry/src/main/cpp/arc_repair.cpp'), 'utf8'));
+  assertTrue(cpp.indexOf('std::sort(ptsList.begin(), ptsList.end())') >= 0,
+    'arc_repair.cpp 必须对收集的 PTS 按展示序升序排序再求帧距');
+  assertTrue(cpp.indexOf('if (HasEosFlag(attr))') >= 0, '探针循环应以 EOS 标志收尾');
+  assertTrue(cpp.indexOf('ptsList.push_back(attr.pts)') >= 0, '探针应收集原始 PTS 而非解码序直接做差');
 });

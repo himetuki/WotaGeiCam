@@ -405,7 +405,7 @@ private class ArcRepairSession(
         val vf = videoEx.getTrackFormat(vTrack)
         width = vf.intOr(MediaFormat.KEY_WIDTH, 0)
         height = vf.intOr(MediaFormat.KEY_HEIGHT, 0)
-        val containerFps = vf.intOr(MediaFormat.KEY_FRAME_RATE, FALLBACK_SRC_FPS)
+        val containerFps = vf.frameRateOr(MediaFormat.KEY_FRAME_RATE, FALLBACK_SRC_FPS)
         durationMs = vf.longOr(MediaFormat.KEY_DURATION, 0L) / 1000L
         val mime = vf.getString(MediaFormat.KEY_MIME) ?: MediaFormat.MIMETYPE_VIDEO_AVC
         // 容器旋转角双源：retriever 的 METADATA_KEY_VIDEO_ROTATION（= 显示所需旋转角）才是权威口径，
@@ -423,20 +423,20 @@ private class ArcRepairSession(
         // 一位、25.4 整成 25 会误判无需抽帧），整数视图只喂日志/进度/成片名前缀
         // M6-05：帧距保 **Long** 精度——>2³¹µs 的轨道断层若先降 Int 再进滤噪窗，回卷值可能恰好
         // 落进合法窗、毒化中位数；Long 判据把它原样挡在窗外（整数源逐点行为不变，见 ArcRateProbe）
-        val rawDeltas = ArrayList<Long>(512)
-        var prevSampleUs = -1L
+        var rawTimestamps = LongArray(1024)
         var scanned = 0
         // Y25：EOF 以**样本存在性**（sampleSize）判定，不看 sampleTime 的符号——B04 已确认
         // 负 PTS 前导是合法样本，旧条件 `sampleTime >= 0` 会在首枚负前导处提前收工、退回容器帧率。
+        // B 帧源的提取样本按解码序给出（PTS 非单调），必须收齐原始 PTS 后按展示序排序求帧距。
         while (scanned < MAX_SRC_FRAMES && videoEx.sampleSize >= 0L) {
-            val t = videoEx.sampleTime
-            if (prevSampleUs >= 0L) rawDeltas.add(t - prevSampleUs)
-            prevSampleUs = t
+            if (scanned == rawTimestamps.size) rawTimestamps = rawTimestamps.copyOf(rawTimestamps.size * 2)
+            rawTimestamps[scanned] = videoEx.sampleTime
             scanned++
             if (scanned % ABORT_CHECK_STRIDE == 0) checkAbort()
             if (!videoEx.advance()) break
         }
         checkAbort()
+        val rawDeltas = ArcRateProbe.presentationDeltasUs(rawTimestamps, scanned)
         srcRate = ArcRateProbe.measuredSrcFps(rawDeltas, containerFps.toLong(), 1L)
         srcFps = srcRate.roundedInt()
         videoEx.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
@@ -1551,6 +1551,13 @@ private class ArcRepairSession(
 
     private fun MediaFormat.intOr(key: String, fallback: Int): Int =
         if (containsKey(key)) getInteger(key) else fallback
+
+    private fun MediaFormat.frameRateOr(key: String, fallback: Int): Int {
+        if (!containsKey(key)) return fallback
+        runCatching { getInteger(key) }.getOrNull()?.let { if (it > 0) return it }
+        runCatching { kotlin.math.round(getFloat(key)).toInt() }.getOrNull()?.let { if (it > 0) return it }
+        return fallback
+    }
 
     private fun MediaFormat.longOr(key: String, fallback: Long): Long =
         if (containsKey(key)) getLong(key) else fallback

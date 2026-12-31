@@ -59,6 +59,118 @@ class ArcRateProbeRationalTest {
 
     // endregion
 
+    // region B 帧解码序 → 展示序帧距（presentationDeltasUs）
+
+    private fun display30(count: Int, startUs: Long = 0L): List<Long> =
+        List(count) { startUs + (it * 100_000L) / 3L }
+
+    private fun display2997(count: Int): List<Long> =
+        List(count) { (it * 1_001_000L) / 30L }
+
+    /** 1-B 帧解码序：0, 2, 1, 4, 3, …（末帧补齐） */
+    private fun decode1B(display: List<Long>): List<Long> {
+        val out = ArrayList<Long>(display.size)
+        if (display.isEmpty()) return out
+        out.add(display[0])
+        var p = 2
+        while (p < display.size) {
+            out.add(display[p])
+            out.add(display[p - 1])
+            p += 2
+        }
+        if (out.size < display.size) out.add(display.last())
+        return out
+    }
+
+    /** 2-B 帧解码序：0, 3, 1, 2, 6, 4, 5, … */
+    private fun decode2B(display: List<Long>): List<Long> {
+        val out = ArrayList<Long>(display.size)
+        if (display.isEmpty()) return out
+        out.add(display[0])
+        var anchor = 3
+        while (anchor < display.size) {
+            out.add(display[anchor])
+            for (k in anchor - 2 until anchor) {
+                if (k < display.size) out.add(display[k])
+            }
+            anchor += 3
+        }
+        for (k in out.size until display.size) out.add(display[k])
+        return out
+    }
+
+    /** 金字塔 3-B 帧解码序（每组 4 帧）：0, 4, 2, 1, 3, 8, 6, 5, 7, … */
+    private fun decodePyramid3B(display: List<Long>): List<Long> {
+        val out = ArrayList<Long>(display.size)
+        var i = 0
+        while (i < display.size) {
+            if (i + 4 < display.size) {
+                if (out.isEmpty()) out.add(display[i])
+                out.add(display[i + 4])
+                out.add(display[i + 2])
+                out.add(display[i + 1])
+                out.add(display[i + 3])
+                i += 4
+            } else {
+                out.add(display[i])
+                i += 1
+            }
+        }
+        return out
+    }
+
+    private fun decodedNaiveDeltas(raw: List<Long>): List<Long> =
+        buildList { for (i in 1 until raw.size) add(raw[i] - raw[i - 1]) }
+
+    @Test
+    fun `B帧解码序30fps经展示序帧距精确测出30fps_旧解码序必误判NO_NEED`() {
+        val cases = listOf(
+            "1-B" to decode1B(display30(90)),
+            "2-B" to decode2B(display30(90)),
+            "金字塔3-B" to decodePyramid3B(display30(90)),
+            "负PTS前导1-B" to decode1B(display30(90, startUs = -100_000L)),
+        )
+        for ((name, raw) in cases) {
+            val deltas = ArcRateProbe.presentationDeltasUs(raw)
+            val rate = ArcRateProbe.measuredSrcFps(deltas, 24L)
+            assertEquals("$name 必须精确测出 30/1", rate(30, 1), rate)
+            assertFalse("$name 30fps 对 24 不得误判 NO_NEED", rate.atMostInt(24))
+            assertFalse("$name 30fps 对 25 不得误判 NO_NEED", rate.atMostInt(25))
+
+            // 对照：旧解码序直接相邻差必把 30fps 误测为 ≤15fps 且误判 24/25 NO_NEED
+            val legacyRate = ArcRateProbe.measuredSrcFps(decodedNaiveDeltas(raw), 24L)
+            assertTrue("$name 旧解码序应误测 ≤15fps，实际=$legacyRate", legacyRate.roundedInt() <= 15)
+            assertTrue("$name 旧解码序必误判 24/25 NO_NEED", legacyRate.atMostInt(24) && legacyRate.atMostInt(25))
+        }
+    }
+
+    @Test
+    fun `B帧解码序29点97fps经展示序帧距精确测出NTSC_且不误判NO_NEED`() {
+        val raw = decode2B(display2997(90))
+        val rate = ArcRateProbe.measuredSrcFps(ArcRateProbe.presentationDeltasUs(raw), 30L)
+        assertEquals(rate(30_000, 1_001), rate)
+        assertFalse(rate.atMostInt(24))
+        assertFalse(rate.atMostInt(25))
+    }
+
+    @Test
+    fun `成对重复微抖样本加2秒断层_展示序帧距仍精确测出30fps`() {
+        val display = display30(90)
+        val noisy = ArrayList<Long>(display.size * 2)
+        val split = 20
+        for (i in display.indices) {
+            val base = if (i >= split) display[i] + 2_000_000L else display[i]
+            noisy.add(base)
+            noisy.add(base + 500L)
+        }
+        val rate = ArcRateProbe.measuredSrcFps(ArcRateProbe.presentationDeltasUs(noisy), 24L)
+        assertEquals(rate(30, 1), rate)
+        assertFalse(rate.atMostInt(24))
+        assertFalse(rate.atMostInt(25))
+    }
+
+    // endregion
+
     // region 回退与钳制
 
     @Test

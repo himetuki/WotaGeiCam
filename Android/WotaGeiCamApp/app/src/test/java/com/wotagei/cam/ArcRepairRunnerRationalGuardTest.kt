@@ -42,5 +42,9 @@ class ArcRepairRunnerRationalGuardTest {
             "成片名前缀应保持整数视图（convertNamePrefix 只看量级）",
             prefixBody.contains("ArcRateProbe.convertNamePrefix(srcFps, dstFps)")
         )
+        assertTrue(
+            "预扫必须经 presentationDeltasUs 按展示序求帧距（B 帧解码序直算会把 30fps 误测成低帧率判 NO_NEED）",
+            prefixBody.contains("ArcRateProbe.presentationDeltasUs(")
+        )
     }
 }

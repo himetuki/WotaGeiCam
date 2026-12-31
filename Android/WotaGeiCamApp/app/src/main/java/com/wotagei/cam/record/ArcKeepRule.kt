@@ -99,6 +99,36 @@ object ArcRateProbe {
     }
 
     /**
+     * 将样本原始 PTS（解码序，可能包含负前导与 B 帧非单调）转为**展示序**相邻帧距（µs）。
+     *
+     * B 帧解码序的相邻差会非线性失真（1-B 帧把 1× 周期吞成负差、只剩 2×/3× 周期），
+     * 直接量间隔会把 30fps 误测成 7.5–15fps 并误判 NO_NEED。升序排序后取相邻展示间隔，
+     * `< [CLEAN_RANGE_LONG].first` 的重复/微抖样本跳过且不推进锚点。
+     */
+    fun presentationDeltasUs(timestampsUs: LongArray, count: Int = timestampsUs.size): List<Long> {
+        val n = count.coerceIn(0, timestampsUs.size)
+        if (n < 2) return emptyList()
+        val sorted = timestampsUs.copyOf(n)
+        sorted.sort()
+        val deltas = ArrayList<Long>(n - 1)
+        var anchor = sorted[0]
+        for (i in 1 until n) {
+            val t = sorted[i]
+            val d = t - anchor
+            if (d < CLEAN_RANGE_LONG.first) continue
+            deltas.add(d)
+            anchor = t
+        }
+        return deltas
+    }
+
+    fun presentationDeltasUs(timestampsUs: List<Long>): List<Long> {
+        if (timestampsUs.size < 2) return emptyList()
+        val arr = LongArray(timestampsUs.size) { timestampsUs[it] }
+        return presentationDeltasUs(arr, arr.size)
+    }
+
+    /**
      * 由**原始**相邻样本帧距（微秒，[Long] **真值**）测源帧率（有理数版）：先按 [CLEAN_RANGE_LONG]
      * 滤噪，再取中位数吸附已知档位（[snapToKnownRate]）；有效样本不足退回 [fallbackNum]/[fallbackDen]。
      *
